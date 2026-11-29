@@ -679,7 +679,7 @@
   }
 
   .ll-anim-overlay[data-state="closed"] {
-    animation: ll-fade-out 0.16s ease-out both;
+    animation: ll-fade-out 0.2s cubic-bezier(0.3, 0, 0.8, 0.15) both;
   }
 
   .ll-anim-dialog[data-state="open"] {
@@ -687,7 +687,7 @@
   }
 
   .ll-anim-dialog[data-state="closed"] {
-    animation: ll-dialog-out 0.16s ease-out both;
+    animation: ll-dialog-out 0.18s cubic-bezier(0.3, 0, 0.8, 0.15) both;
   }
 
   .ll-anim-sheet[data-state="open"] {
@@ -695,7 +695,7 @@
   }
 
   .ll-anim-sheet[data-state="closed"] {
-    animation: ll-sheet-out 0.2s ease-out both;
+    animation: ll-sheet-out 0.24s cubic-bezier(0.3, 0, 0.8, 0.15) both;
   }
 
   @media (width >= 40rem) {
@@ -704,7 +704,7 @@
     }
 
     .ll-anim-sheet[data-state="closed"] {
-      animation: ll-dialog-out 0.16s ease-out both;
+      animation: ll-dialog-out 0.18s cubic-bezier(0.3, 0, 0.8, 0.15) both;
     }
   }
 

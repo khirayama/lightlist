@@ -165,6 +165,7 @@ Web の parser を正本とし、iOS / Android も対応言語・数字正規化
 - どの選択肢でも戻る階層の root はタスクリスト一覧とする（Web は history stack、iOS は NavigationStack path、Android は back stack）。`taskLists` は root に留まり自動遷移しない。
 - 起動判定は cache-first とする。Web は settings の読込完了（cache 含む）後に初期遷移を確定し、iOS は端末に保存した設定値（UserDefaults の `lightlist.startupView`。存在する settings snapshot で更新、ログアウトで削除）から同期的に初期 path / ペインを決める。Android は端末に保存した設定値（SharedPreferences。存在する settings snapshot で更新、ログアウトで削除、uid 不一致は無視）があれば初回フレームから起動画面を確定し、なければ settings listener の初回 snapshot 後に自動遷移する。起動時の自動遷移は画面切替アニメーションを付けない。
 - Android の compact 画面はヘッダーの戻る操作とシステムの予測型戻るジェスチャーで同じ戻り遷移を使う。戻り先画面は終了側から入り、現在画面は開始側へ退出する。
+- sheet / dialog（入れ子の確認 dialog を含む）を開いている間の戻る操作は、画面を戻さず最前面の sheet / dialog だけを閉じる（Web は開くたびに history を 1 段積み、Esc・閉じる操作で閉じたときはその段を取り除く。Android / iOS は標準の sheet / dialog が同じ挙動を持つ）。
 - Android は Firebase Auth の初回 state 通知を認証復元完了として扱い、通知前は認証画面を表示しない。UID が変わった場合は既存の back stack をタスクリスト一覧 root へ戻してから、そのユーザーの起動画面を判定する。
 - deep link（共有コード / 通知 / Web の URL ハッシュ指定）は `startupView` より優先する。
 - タブレット / wide layout では `calendar` のときだけ初期表示ペインをカレンダーにする。`taskList` / `taskLists` は通常のタスクリスト詳細ペインとする。

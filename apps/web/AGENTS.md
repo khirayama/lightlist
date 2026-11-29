@@ -28,6 +28,7 @@
 - ボタンは `BUTTON_*_CLASS` / `ICON_BUTTON_CLASS` 定数で指定する。layer は `ll-components` を utility より前に置き、utility で上書きできるようにする。
 - dark のセレクタ（`compiled-styles.css` の `:is(.dark *)`、`globals.css` の `.dark .ll-*`）は必ず `:not([data-colored-background] *)` を付ける。背景色付き領域の CSS 変数は `[data-colored-background]` で light の値へ戻す。
 - モーションは `@media (prefers-reduced-motion: no-preference)` の中で定義する。`ll-anim-task-enter` に fill mode を付けない（dnd-kit の inline `transform` / `opacity` と衝突する）。押下表現は `transform` ではなく独立した `scale` プロパティで行う。完了 ripple は checkbox の `:focus` 中に限定し、mount で発火させない。取り消し線は `ll-task-strike` の `background-size` で描く。
+- sheet / dialog の中身を `{state ? <Content /> : null}` で出し分けるときは、`useRetainedWhileClosing` で直前の値を保持して描画する（閉じた瞬間に中身が消えると Radix の `data-state="closed"` の退出アニメーションが再生されない）。フォームを持つ中身には対象 ID の `key` を付ける。
 - 確認 UI は `ConfirmDialog` を使い、`window.confirm` / `window.alert` を使わない。dialog 内からの確認は元の `DialogContent` の内側に入れ子にする。
 - safe area: アプリ側 HTML は `viewport-fit=cover`。下端の余白は `ll-safe-pb*`（通常の `ll-pb-*` ではなく）、左右は app ルートの `ll-safe-px`。`html` の背景色を指定しないと PWA のシステムバー領域が白く残る。`manifest.webmanifest` に `theme_color` を置かない（WebAPK がナビゲーションバー色を固定する）。
 - wide layout の詳細は `min-height: 100%` の入れ子では高さが伝わらないため、詳細コンテナと `Carousel` を flex column + `flex: 1` でつなぐ。
@@ -59,7 +60,8 @@
 ## ルーティング・アクセシビリティ
 
 - 認証後シェルは hash route（`/app/#/task-lists`・`#/task-lists/:taskListId`・`#/settings`・`#/calendar`）。`/app/` は mount 後に `#/task-lists` を積み、settings 読み込み後に `startupView` で初期遷移する。compact の横スライドは初期 route の確定後に有効化する（起動時のちらつき防止）。`/settings` の独立 route は持たない。
-- task action は狭幅で bottom sheet、広幅で dialog。`history.state` を 1 段積み、戻る操作と `Esc` のどちらでも閉じて起点のボタンへフォーカスを戻す。
+- task action は狭幅で bottom sheet、広幅で dialog。task ID を載せた `history.state` を 1 段積み、戻る操作と `Esc` のどちらでも閉じて起点のボタンへフォーカスを戻す（汎用の `Dialog` を通さず `DialogPrimitive.Root` を直接使う）。
+- それ以外の sheet / dialog は必ず `open` を渡す controlled な `Dialog` ラッパーを使う。開いている数だけ `lightlistSheetDepth` 付きの history を積み、戻る操作で最前面だけを閉じ、UI から閉じたら `history.go` で段を戻す。route の push は `buildAppHistoryState` で depth を 0 に戻す。dev では React Refresh が `entry.tsx` を `/@fs/...` で再 import してモジュールが 2 重に評価されるため、モジュールレベルの listener は「自分が開いた dialog がないときは history を動かさない」形を保つ。
 - compact layout と carousel は表示中の画面・スライドだけを Tab 順と accessibility tree に含める。画面切替時は main へフォーカスを移す（初回表示では奪わない）。
 - 各ページは `useDocumentTitle()` で「画面名 - Lightlist」を設定し、`main#main-content`（`MAIN_CONTENT_ID`）を 1 つ持つ（エラー・404 / 500 でも省略しない）。タスクリスト名の見出しは `h1`。
 - オンライン判定は `useIsOnline()`、オンライン必須操作の説明は `ConnectionRequiredNote`。

@@ -4486,7 +4486,87 @@ function TaskListFields({
   );
 }
 
-const Dialog = DialogPrimitive.Root;
+const openDialogClosers: { current: () => void }[] = [];
+let isDialogHistoryTraversing = false;
+let isDialogHistorySyncScheduled = false;
+
+const getDialogHistoryDepth = (state: unknown): number => {
+  const depth = isRecord(state) ? state.lightlistSheetDepth : undefined;
+  return typeof depth === "number" && Number.isInteger(depth) && depth > 0
+    ? depth
+    : 0;
+};
+
+const syncDialogHistory = () => {
+  isDialogHistorySyncScheduled = false;
+  if (isDialogHistoryTraversing) return;
+  const currentDepth = getDialogHistoryDepth(window.history.state);
+  if (currentDepth > openDialogClosers.length) {
+    isDialogHistoryTraversing = true;
+    window.history.go(openDialogClosers.length - currentDepth);
+    return;
+  }
+  for (
+    let depth = currentDepth + 1;
+    depth <= openDialogClosers.length;
+    depth += 1
+  ) {
+    window.history.pushState(
+      {
+        ...(isRecord(window.history.state) ? window.history.state : {}),
+        lightlistSheetDepth: depth,
+      },
+      "",
+      window.location.href,
+    );
+  }
+};
+
+const scheduleDialogHistorySync = () => {
+  if (isDialogHistorySyncScheduled) return;
+  isDialogHistorySyncScheduled = true;
+  queueMicrotask(syncDialogHistory);
+};
+
+window.addEventListener("popstate", () => {
+  isDialogHistoryTraversing = false;
+  openDialogClosers
+    .slice(getDialogHistoryDepth(window.history.state))
+    .reverse()
+    .forEach((closer) => closer.current());
+});
+
+function useRetainedWhileClosing<T>(value: T | null): T | null {
+  const [retained, setRetained] = useState(value);
+  if (value !== null && value !== retained) {
+    setRetained(value);
+  }
+  return value ?? retained;
+}
+
+function Dialog({
+  open = false,
+  onOpenChange,
+  ...props
+}: ComponentProps<typeof DialogPrimitive.Root>) {
+  const closerRef = useRef(() => onOpenChange?.(false));
+  useLayoutEffect(() => {
+    closerRef.current = () => onOpenChange?.(false);
+  });
+  useEffect(() => {
+    if (!open) return;
+    const closer = closerRef;
+    openDialogClosers.push(closer);
+    scheduleDialogHistorySync();
+    return () => {
+      openDialogClosers.splice(openDialogClosers.indexOf(closer), 1);
+      scheduleDialogHistorySync();
+    };
+  }, [open]);
+  return (
+    <DialogPrimitive.Root {...props} open={open} onOpenChange={onOpenChange} />
+  );
+}
 const DialogTrigger = DialogPrimitive.Trigger;
 const DialogClose = DialogPrimitive.Close;
 
@@ -7735,6 +7815,7 @@ function TaskListCard({
         : (tasks.find((task) => task.id === activeTaskActionTaskId) ?? null),
     [activeTaskActionTaskId, tasks],
   );
+  const shownTaskActionTask = useRetainedWhileClosing(activeTaskActionTask);
   useEffect(() => {
     const previousTaskActionTaskId = previousTaskActionTaskIdRef.current;
     previousTaskActionTaskIdRef.current = activeTaskActionTaskId ?? null;
@@ -8309,7 +8390,7 @@ function TaskListCard({
           </DragDropProvider>
         </div>
       </div>
-      <Dialog
+      <DialogPrimitive.Root
         open={isActive && activeTaskActionTask !== null}
         onOpenChange={(open: boolean) => {
           if (!open) {
@@ -8317,18 +8398,18 @@ function TaskListCard({
           }
         }}
       >
-        {activeTaskActionTask ? (
+        {shownTaskActionTask ? (
           <ActionSheetContent
             title={t("pages.tasklist.setDate")}
             description={[
-              activeTaskActionTask.pinned
+              shownTaskActionTask.pinned
                 ? t("pages.tasklist.unpinTask")
                 : t("pages.tasklist.pinTask"),
-              activeTaskActionTask.date
+              shownTaskActionTask.date
                 ? `${t("pages.tasklist.setDate")}: ${getTaskDateFormatter(
                     i18n.language,
                   ).format(
-                    parseTaskDateValue(activeTaskActionTask.date) ?? new Date(),
+                    parseTaskDateValue(shownTaskActionTask.date) ?? new Date(),
                   )}`
                 : t("pages.tasklist.setDate"),
             ].join(" / ")}
@@ -8336,18 +8417,17 @@ function TaskListCard({
             <div className="ll-flex ll-min-h-0 ll-flex-1 ll-flex-col ll-gap-3">
               <TaskSheetHeader
                 title={
-                  activeTaskActionTask.text.trim() ||
-                  t("pages.tasklist.setDate")
+                  shownTaskActionTask.text.trim() || t("pages.tasklist.setDate")
                 }
               />
               <div className="ll-flex ll-items-center ll-justify-between ll-gap-2">
                 <button
                   type="button"
-                  disabled={!activeTaskActionTask.date}
+                  disabled={!shownTaskActionTask.date}
                   onClick={() => {
-                    if (!activeTaskActionTask.date) return;
+                    if (!shownTaskActionTask.date) return;
                     updateTaskFromAction(
-                      activeTaskActionTask,
+                      shownTaskActionTask,
                       { date: "" },
                       "date",
                     );
@@ -8357,11 +8437,11 @@ function TaskListCard({
                   {t("pages.tasklist.clearDate")}
                 </button>
                 <PinToggleButton
-                  pinned={activeTaskActionTask.pinned}
+                  pinned={shownTaskActionTask.pinned}
                   onToggle={() => {
                     updateTaskFromAction(
-                      activeTaskActionTask,
-                      { pinned: !activeTaskActionTask.pinned },
+                      shownTaskActionTask,
+                      { pinned: !shownTaskActionTask.pinned },
                       "pinned",
                     );
                   }}
@@ -8370,11 +8450,11 @@ function TaskListCard({
               <div className="ll-sheet-calendar">
                 <Calendar
                   mode="single"
-                  selected={parseTaskDateValue(activeTaskActionTask.date)}
+                  selected={parseTaskDateValue(shownTaskActionTask.date)}
                   onSelect={(next) => {
                     const nextDate = next ? formatDate(next) : "";
                     updateTaskFromAction(
-                      activeTaskActionTask,
+                      shownTaskActionTask,
                       { date: nextDate },
                       "date",
                     );
@@ -8384,7 +8464,7 @@ function TaskListCard({
             </div>
           </ActionSheetContent>
         ) : null}
-      </Dialog>
+      </DialogPrimitive.Root>
       <ConfirmDialog
         isOpen={showDeleteCompletedConfirm}
         onClose={() => setShowDeleteCompletedConfirm(false)}
@@ -8440,6 +8520,7 @@ const buildAppHistoryState = (
     ? (currentState as Record<string, unknown>)
     : {}),
   lightlistMobileStackInitialized: true,
+  lightlistSheetDepth: 0,
   lightlistAppView: route.view,
   lightlistAppHistoryDepth: historyDepth,
   lightlistTaskListId: route.view === "detail" ? route.taskListId : null,
@@ -9062,6 +9143,7 @@ function CalendarScreen({
   const [taskSheet, setTaskSheet] = useState<
     { mode: "add"; date: Date } | { mode: "edit"; task: DatedTask } | null
   >(null);
+  const shownTaskSheet = useRetainedWhileClosing(taskSheet);
   const [taskSheetSaving, setTaskSheetSaving] = useState(false);
   const [taskSheetError, setTaskSheetError] = useState<string | null>(null);
   const [optimisticDatedTasks, setOptimisticDatedTasks] = useState<DatedTask[]>(
@@ -9649,25 +9731,32 @@ function CalendarScreen({
           }
         }}
       >
-        {taskSheet ? (
+        {shownTaskSheet ? (
           <TaskSheetContent
-            mode={taskSheet.mode}
+            key={
+              shownTaskSheet.mode === "add"
+                ? "add"
+                : getDatedTaskId(shownTaskSheet.task)
+            }
+            mode={shownTaskSheet.mode}
             taskLists={taskLists}
             initialTaskListId={
-              taskSheet.mode === "add"
+              shownTaskSheet.mode === "add"
                 ? (defaultTaskListId ?? taskLists[0]?.id ?? "")
-                : taskSheet.task.taskListId
+                : shownTaskSheet.task.taskListId
             }
             initialText={
-              taskSheet.mode === "add" ? "" : taskSheet.task.task.text
+              shownTaskSheet.mode === "add" ? "" : shownTaskSheet.task.task.text
             }
             initialPinned={
-              taskSheet.mode === "add" ? false : taskSheet.task.task.pinned
+              shownTaskSheet.mode === "add"
+                ? false
+                : shownTaskSheet.task.task.pinned
             }
             initialDate={
-              taskSheet.mode === "add"
-                ? taskSheet.date
-                : (parseTaskDateValue(taskSheet.task.task.date) ?? null)
+              shownTaskSheet.mode === "add"
+                ? shownTaskSheet.date
+                : (parseTaskDateValue(shownTaskSheet.task.task.date) ?? null)
             }
             submitting={taskSheetSaving}
             error={taskSheetError}
@@ -10435,6 +10524,7 @@ function RemindersView({ onBack }: { onBack?: () => void }) {
   const [sheet, setSheet] = useState<{ reminder: Reminder | null } | null>(
     null,
   );
+  const shownSheet = useRetainedWhileClosing(sheet);
   const [error, setError] = useState<string | null>(null);
   const [isEnablingNotifications, setIsEnablingNotifications] = useState(false);
   const notificationsEnabled = settings?.notifyReminders ?? false;
@@ -10608,25 +10698,26 @@ function RemindersView({ onBack }: { onBack?: () => void }) {
           if (!open) setSheet(null);
         }}
       >
-        {sheet && uid ? (
+        {shownSheet && uid ? (
           <ReminderSheetContent
-            reminder={sheet.reminder}
+            key={shownSheet.reminder?.id ?? "new"}
+            reminder={shownSheet.reminder}
             language={language}
             taskLists={taskLists}
             onSubmit={(values) => {
-              writeReminder(uid, sheet.reminder, values);
+              writeReminder(uid, shownSheet.reminder, values);
               logAppEvent(
-                sheet.reminder ? "reminder_update" : "reminder_create",
+                shownSheet.reminder ? "reminder_update" : "reminder_create",
                 { repeat: values.repeat.freq },
               );
               setSheet(null);
               if (!notificationsEnabled) void enableNotifications();
             }}
             onDelete={() => {
-              if (sheet.reminder) {
+              if (shownSheet.reminder) {
                 trackCommit(
                   deleteDoc(
-                    doc(getDbInstance(), "reminders", sheet.reminder.id),
+                    doc(getDbInstance(), "reminders", shownSheet.reminder.id),
                   ),
                 );
                 logAppEvent("reminder_delete");

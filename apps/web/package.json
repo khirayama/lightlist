@@ -67,6 +67,6 @@
     "esbuild@0.28.2": true,
     "fsevents@2.3.3": true,
     "protobufjs@7.6.6": true,
-    "workerd@1.20261113.1": true
+    "workerd@1.20261127.1": true
   }
 }

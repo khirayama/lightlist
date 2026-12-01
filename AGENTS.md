@@ -39,7 +39,7 @@
 
 ## 3 プラットフォーム共通ルール
 
-Web（`apps/web/src/entry.tsx`）をアプリ仕様の正とし、iOS / Android は同じ挙動・見た目へ揃える。仕様は docs（`task-lists.md` / `data-model.md` / `sharing.md` / `authentication.md` / `notifications.md` / `api.md`）にある。1 つのプラットフォームを変えたら、他の 2 つと docs も揃える。
+Web（`apps/web/src/entry.tsx`）をアプリ仕様の正とし、iOS / Android は同じ挙動・見た目へ揃える。仕様は docs（`task-lists.md` / `data-model.md` / `sharing.md` / `authentication.md` / `notifications.md` / `reminders.md` / `api.md`）にある。1 つのプラットフォームを変えたら、他の 2 つと docs も揃える。
 
 ### UI
 
@@ -64,7 +64,7 @@ Web（`apps/web/src/entry.tsx`）をアプリ仕様の正とし、iOS / Android 
 - 書き込み前の読み取りは cache 優先（Web `getDocFromCache` → `getDoc`、iOS / Android `cacheFirstDocument`）。server read はサーバー判定が必要な操作だけに使う。
 - taskLists は `memberKeys` の `array-contains` 単一クエリで購読し、taskListOrder の変化で張り直さない。listener の再試行は共通部品（Web `listenWithRetry` / iOS `ListenerRetryScheduler` / Android `SyncListenerRetryController`）を使い、同じ参照を同じ画面ツリーで二重に購読しない。
 - `createdAt` / `updatedAt` は server timestamp ではなく epoch milliseconds の number で書く（Rules の `int` 検証のため）。
-- Rules が要求する書き込み形を増やしたら、本番 Rules のデプロイを app 配布より先に行う（古い Rules のままだと batch 全体が `permission-denied` になる。2026-09 に発生）。
+- Rules が要求する書き込み形を増やしたら、本番 Rules のデプロイを app 配布より先に行う（古い Rules のままだと batch 全体が `permission-denied` になる）。
 - ログアウトで Firestore の cache を削除しない（未送信の書き込みは同じユーザーの再ログインで再送される）。
 
 ### Functions

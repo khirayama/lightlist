@@ -76,7 +76,7 @@ Firebase Auth ユーザー作成後、Firestore へ初期データを batch 作�
 
 ## deep link
 
-- 共有コードだけを扱う（[sharing.md](./sharing.md)）。custom scheme は持たない。
+- 共有コードと、通知 / Web の `?taskListId=` によるタスクリスト指定を扱う（[sharing.md](./sharing.md)）。custom scheme は持たない。
 
 ## サポート言語
 

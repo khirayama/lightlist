@@ -70,7 +70,7 @@
 ## タスク action
 
 - task action はピン留め切替、日付選択、日付クリアを同じ sheet / dialog にまとめる。
-- Web / iOS / Android の sheet / dialog は「タスク本文（空なら `pages.tasklist.setDate`）+ 閉じる」のヘッダー → 「日付クリア（開始側）+ ピン留めトグル（終了側）」の 1 行 → 淡い面・角丸 16 の月カレンダーの順とする。日付クリアは destructive 色にせず muted のテキスト action、ピン留めトグルは未設定時がトーン面・設定時が primary 塗りのボタンとする。用途はアクセシビリティ名でも伝える。閉じる操作、ピン留め、日付クリアは Web / iOS で 44pt/px 以上、Android で 48dp 以上の操作領域を確保する。
+- Web / iOS / Android の sheet / dialog は「タスク本文（空なら `pages.tasklist.setDate`）+ 閉じる」のヘッダー → 「日付クリア（開始側）+ ピン留めトグル（終了側）」の 1 行 → 淡い面・角丸 16 の月カレンダーの順とし、月カレンダーの下に `reminders.add` の muted テキスト action（ベルのアイコン付き。タスクの本文・日付を引き継いでリマインダーを作成する。[reminders.md](./reminders.md)）を置く。日付クリアは destructive 色にせず muted のテキスト action、ピン留めトグルは未設定時がトーン面・設定時が primary 塗りのボタンとする。用途はアクセシビリティ名でも伝える。閉じる操作、ピン留め、日付クリアは Web / iOS で 44pt/px 以上、Android で 48dp 以上の操作領域を確保する。
 - 月カレンダーの選択済み日付をもう一度選ぶと選択を解除し、task action では日付クリアとして即時保存する。
 - 日付クリアは対象 task に `date` がある場合だけ実行可能にする。日付未設定 task では disabled とし、no-op の保存を発生させない。
 - ピン留め切替、日付選択、日付クリアはいずれも即時保存し、Firestore SDK へ投入した時点で sheet / dialog を閉じる。サーバーでの失敗は local pending を解放し、同期失敗通知で知らせる。
@@ -102,7 +102,7 @@
 - 空または空白だけの `text` でも、日付あり・ピン留めの task はタスク一覧・カレンダー・タスクリスト件数に含める。本文・日付・ピンのすべてが空相当の task だけを除外する。
 - pinned task は強めの本文 weight で区別し、右端の task action はカレンダーではなくピンアイコンを表示する。
 - Web / iOS / Android の task 本文は URL などの長い連続文字列でも行幅内で折り返し、右端 action や周辺レイアウトを横方向へ押し出さない。
-- Web / iOS / Android のタスクリスト詳細では、drag handle・完了 checkbox・本文 1 行目・右端の日時 action を同じ縦の中心線へ揃え、行ピッチは 48 + 上下 2 の 52 とする。ヘッダーの共有・操作列のゴミ箱・行末の日時 action は、本文列の終了端から 12 はみ出した 48 幅の同じ列に中心を揃え、drag handle と並び替えアイコンも開始側の同じ列に揃える。追加ボタンは入力欄の内側末尾に置き、入力文字がある時だけ表示する。日付なし task は空の日付行を表示せず本文を 48px の操作領域中央へ置き、日付あり task は上段 20px の日付表示 + 下段 48px の本文・操作領域とする。日付・本文は行の開始側（LTR は左、RTL は右）へ揃え、handle・checkbox・本文の操作領域は 48px を保ちつつ、隣接する見た目の間隔は詰める。Android は handle と checkbox が重なる範囲の当たり判定を両者の中心の中点で分ける。Web の wide layout かつマウス等の精密ポインタでは drag handle を本文列の外側（開始側の余白）へ出し、行の hover / focus 時だけ表示する。それ以外（compact・タッチ）は常時表示する。未完了 task の本文は medium、ピン留めは bold で表示する。
+- Web / iOS / Android のタスクリスト詳細では、drag handle・完了 checkbox・本文 1 行目・右端の日時 action を同じ縦の中心線へ揃え、行ピッチは 48 + 上下 2 の 52 とする。ヘッダーの共有・操作列のゴミ箱・行末の日時 action は、本文列の終了端から 12 はみ出した 48 幅の同じ列に中心を揃え、drag handle と並び替えアイコンも開始側の同じ列に揃える。追加ボタンは入力欄の内側末尾に置き、入力文字がある時だけ表示する。日付なし task は空の日付行を表示せず本文を 48px の操作領域中央へ置き、日付あり task は上段 20px の日付表示 + 下段 48px の本文・操作領域とする。日付・本文は行の開始側（LTR は左、RTL は右）へ揃え、handle・checkbox・本文の操作領域は 48px を保ちつつ、隣接する見た目の間隔は詰める。iOS / Android は handle と checkbox が重なる範囲の当たり判定を両者の中心の中点で分け、見た目の幅を変えずに当たり判定だけを広げる。Web の wide layout かつマウス等の精密ポインタでは drag handle を本文列の外側（開始側の余白）へ出し、行の hover / focus 時だけ表示する。それ以外（compact・タッチ）は常時表示する。未完了 task の本文は medium、ピン留めは bold で表示する。
 - Web / iOS / Android の完了 checkbox は、未完了を前景色の半透明（light `#111827` 42% / dark `#F9FAFB` 45%）の 1px 枠、完了を gray-300 / gray-700 の塗り（枠なし）で表示し、drag handle などの補助アイコンと同じ半透明色に揃える。システムのアクセント色は使わない。
 
 ## 追加・削除・並び替えの演出
@@ -121,6 +121,7 @@
 - Web のドラッグ中と autoSort 等のドラッグ外配置変更は同じ sortable layout animation で処理し、独自の transform animation を重ねない。optimistic表示が同じ配置のlistener表示へ切り替わる場合は新しい配置アニメーションを生成しない。
 - OS / ブラウザの Reduce Motion 設定が有効な場合、追加・削除・並び替えの演出は無効化し、状態と配置を即時反映する。ドラッグ中の行は拡大（scale）だけをやめ、ドラッグ中であることを示す半透明（task `0.8` / タスクリスト `0.5`）は維持する。
 - iOS / Android は設定 `hapticsEnabled` がオンのとき、完了切替・ピン切替・タスク追加・完了済み削除・ドラッグ開始・並び替え中の入れ替え（task / taskList 共通）とカレンダーの日付選択で触覚 feedback を返し、両プラットフォームで種類を揃える。既定はオフ。完了切替は通常の完了 / 未完了で `ToggleOn` / `ToggleOff` 相当（iOS は light impact）、ピン切替も `ToggleOn` / `ToggleOff` 相当（iOS は light impact）、タスク追加は軽いクリック（iOS light impact / Android `HapticFeedbackType.ContextClick`）、完了済み削除の確定は警告（iOS `UINotificationFeedbackGenerator.warning` / Android `HapticFeedbackType.Reject`）、ドラッグ開始は持ち上げ（iOS medium impact / Android `HapticFeedbackType.LongPress`）、並び替えの入れ替えとカレンダーの日付選択は selection（iOS `UISelectionFeedbackGenerator` / Android `HapticFeedbackType.SegmentFrequentTick`）とする。
+- iOS のタスクリスト並び替えは標準 `List` の `.onMove` を使うため、並び替え中の入れ替えではなくドロップ時に 1 回だけ返す。
 - 触覚 feedback は操作が実際に状態を変えるときだけ 1 回返す。削除の警告は確認ダイアログを開いた時ではなく確定時に返し、ピン切替で二重に返さない。並び替えの入れ替えは連続しても buzz にならないよう約 50ms の間隔を空け、キーボード / スクリーンリーダーの並び替えでも同じ feedback を返す。Reduce Motion が有効なときは触覚 feedback を返さない。Web は `navigator.vibrate` を持つ環境で `hapticsEnabled` がオンのとき、同じ操作を短い振動（selection / light / medium / success / warning）で返す。
 - 操作時は約 80ms の ease-out で押し込み、離した後は減衰 spring で戻す。縮小率は通常ボタン `0.97`、アイコンボタン `0.94`、完了トグル `0.78` とし、完了にした瞬間は前景色 25% のリングを約 360ms で 10 相当広げて消す。
 - 送信ボタンの表示切替は opacity に scale `0.6` と回転 `-30°`（RTL は `+30°`）を併用し、スイッチの thumb も押下解除と同じ spring で動かす。これらの操作フィードバックも Reduce Motion 設定に従い無効化する。

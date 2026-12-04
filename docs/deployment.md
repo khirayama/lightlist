@@ -38,7 +38,7 @@ Web は `apps/web` をアプリケーション実装の正とし、Cloudflare Wo
 
 ## PWA
 
-- manifest は `apps/web/public/manifest.webmanifest`。`start_url` は `/app`、`scope` は `/`、`display` は `standalone`。screenshots は `apps/web/public/screenshots/store/wide/*.png`（`1920x1080`）と `apps/web/public/screenshots/store/narrow/*.png`（`750x1334`）、icons は `/icons/icon-192.png` / `/icons/icon-512.png` / `/icons/maskable-512.png`。
+- manifest は `apps/web/public/manifest.webmanifest`。`start_url` は `/app/`、`scope` は `/`、`display` は `standalone`。screenshots は `apps/web/public/screenshots/store/wide/*.png`（`1920x1080`）と `apps/web/public/screenshots/store/narrow/*.png`（`750x1334`）、icons は `/icons/icon-192.png` / `/icons/icon-512.png` / `/icons/maskable-512.png`。
 - service worker は root scope の `apps/web/public/sw.js` 1 本だけとし、offline shell と Web Push の両方を担う。LP とアプリ側 entry が `/sw.js` を登録する。
 - 同一オリジンの Vite assets / フォント / アイコン / manifest と、過去に表示した navigation response を cache し（navigation は query・hash を除いた origin + path を cache key にし、共有コードを含む URL を Cache Storage に残さない）、オフライン時は最後に取得した navigation を返す。navigation は network-first だが、3 秒以内に応答がなく cache がある場合は cache を返し、network 応答は裏で cache を更新する。cache version は build ごとに変わり、旧 cache は activate 時に削除する。
 - Firestore のデータ同期は Firestore SDK の永続 cache に任せ、service worker は静的 shell だけを扱う。更新通知 UI は持たず、`skipWaiting()` と `clients.claim()` で更新を適用する。

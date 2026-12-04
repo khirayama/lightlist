@@ -27,7 +27,7 @@ AI ツールや外部のプログラムからタスクリストとリマイン�
 - 発行は端末で乱数とハッシュを作り、クライアントが `apiTokens/{hash}` を Rules 経由で直接作成する。発行用の API は持たない。名前は任意で、前後の空白を除いた 50 文字（UTF-16）以内。入力欄も 50 文字までに制限する。
 - 書き込みがサーバーに確定してから平文を 1 回だけ表示し、エンドポイントと「AI ツールの設定例」を添える。設定例は Claude Code / Codex / Cursor / VS Code / Gemini CLI のクライアントごとに開閉式の一覧で並べ、トークンを埋め込んだ状態でコピーできる（内容は次節と同じ。3 プラットフォームの `mcpClientExamples` / `buildMcpClientExamples` で揃える）。画面を閉じると平文は再表示できない。
 - 発行と削除はオンライン必須の操作で、オフライン中は無効化して `common.requiresConnection` を表示する。一覧はオフラインでも cache から表示する。
-- 退会で Auth ユーザーが削除されると、Functions `deleteApiTokensOnUserDelete`（1st gen の Auth `onDelete` trigger）がその uid のトークンをすべて削除する。
+- 退会で Auth ユーザーが削除されると、Functions `deleteApiTokensOnUserDelete`（1st gen の Auth `onDelete` trigger）がその uid のトークンとリマインダーをすべて削除する。失敗時は retry（`failurePolicy`、1st gen は最大 7 日）で再実行するため、削除は冪等に保つ。
 
 ## クライアントの設定
 

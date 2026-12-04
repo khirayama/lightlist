@@ -8,6 +8,7 @@
 
 - タスクリスト一覧（Web の sidebar パネル / compact の一覧画面、iOS / Android の一覧・regular 幅のサイドバー）のカレンダーのナビゲーション行の下に、リマインダー画面へのナビゲーション行を置く。選択中は他の画面と同じく面色で示す。
 - リマインダー画面は、追加ボタンとリマインダーの行（設定画面と同じ面カードの中に区切り線で並べる）を置く。リマインダーがなければ `reminders.empty` / `reminders.emptyHint` を表示する。行は「本文 → 時刻と繰り返し → 終了側の有効 / 一時停止のスイッチ」とし、行をタップすると編集 sheet を開く。
+- タスクリスト詳細の task action sheet（月カレンダーの下）の `reminders.add` からも新規作成できる。押すと task action sheet を閉じてから、本文にタスクの本文（200 文字まで）、日付にタスクの日付（なければ今日）を入れた新規作成の編集 sheet を開く。時刻・繰り返し・タスクリストへの追加は通常の新規作成と同じ初期値（09:00・繰り返さない・追加しない）にする。リマインダーとタスクは紐付けず、作成後のタスクの変更はリマインダーに反映しない。共有コードのプレビュー画面では出さない。保存時の通知の許可の扱いはリマインダー画面と同じで、エラー文言はタスクリスト詳細（Web は画面内、iOS / Android は alert / dialog）に表示する。
 - 並び順は `time` の昇順、同じ時刻は `createdAt` の昇順。並び替え操作は持たない。
 - 編集 sheet は上から本文（200 文字まで）、時刻と繰り返しを横に並べた行、（カスタムなら）カスタムの設定、日付の行、タスクリストへの追加の行を置く。日付は繰り返さないときはその日、繰り返すときは開始日（最初の回）になる。新規作成の初期値は今日・09:00・繰り返さない。
 - 時刻は 1 分単位で、各プラットフォームの標準の時刻入力を使う（Web `<input type="time">`、iOS `DatePicker(.hourAndMinute)` の compact、Android は Material3 の `TimePicker` を dialog で開く）。12 / 24 時間表記は端末の設定に従う。繰り返しは時刻の横の残り幅に置き、長い文言は末尾を省略する（読み上げは全文）。
@@ -75,12 +76,12 @@
 ## 配信処理（Functions）
 
 - `reminders/{reminderId}` の書き込み trigger が、`date` / `time` / `repeat` / `timeZone` / `enabled` の変更時と作成時に `nextFireAt` を計算する。基準時刻は `updatedAt` を「現在 − 1 時間」〜「現在」に丸めた値とし、基準時刻以降の最初の該当時刻を書く（オフラインで作成・編集した内容が遅れて同期されても、配信期限内の回は送るため）。`enabled: false` なら `null`。`enabled: true` で該当時刻がない（過去の繰り返さないリマインダーなど）場合は `enabled: false` / `nextFireAt: null` にする。値が変わらないときは書き込まない。
-- 毎分の scheduled Function（`* * * * *`）が `nextFireAt <= 現在 + 10 秒` のリマインダーを `nextFireAt` 昇順で最大 500 件取得し、所有者ごとに `settings` を 1 回だけ読む。`notifyReminders` がオンなら、`taskListId` があればタスクを追加してから、端末登録があれば配信し、その後に `nextFireAt` を処理した回より後の最初の該当時刻へ進め、次の回がない（繰り返さない）ものは `enabled: false` / `nextFireAt: null` にする。取りきれなかった分は次回の実行で処理する。
+- 毎分の scheduled Function（`* * * * *`）が `nextFireAt <= 現在 + 10 秒` のリマインダーを `nextFireAt` 昇順で最大 500 件取得し、所有者ごとに `settings` を 1 回だけ読む。`notifyReminders` がオンなら、`taskListId` があればタスクを追加してから、端末登録があれば配信し、その後に `nextFireAt` を処理した回より後の最初の該当時刻へ進め、次の回がない（繰り返さない）ものは `enabled: false` / `nextFireAt: null` にする。取りきれなかった分と、実行開始から 40 秒を過ぎて着手しなかった分（次の毎分実行と重ならないため）は、`nextFireAt` を進めずに次回の実行で処理する。
 - 処理時点で `nextFireAt` が 1 時間以上過去のもの（Functions の停止明けなど）は配信せず、同じ手順で次の回へ進める。
 - 配信してから `nextFireAt` を進める順にする（途中で失敗した場合に取りこぼすより重複配信を選ぶ。重複は `reminderId` の上書きで 1 件になる）。重複抑止用の document は持たない。
 - 無効 token を示した端末登録は共有リスト更新通知と同じく削除する。
 - scheduled Function は `maxInstances: 1`、retry は有効にしない。trigger は共有リスト更新通知と同じ設定とする。
-- 配信またはタスクの追加をした実行だけ `reminder notification` として件数・成功件数・追加したタスク数・失敗した端末の error code を Cloud Logging に記録する。uid・token・本文・taskListId は記録しない。タスクの追加に失敗した場合は `reminder task failed` として error code だけを記録する。
+- 配信・タスクの追加・次回への持ち越しをした実行だけ `reminder notification` として件数・成功件数・追加したタスク数・持ち越した件数・失敗した端末の error code を Cloud Logging に記録する。uid・token・本文・taskListId は記録しない。タスクの追加に失敗した場合は `reminder task failed` として error code だけを記録する。
 - Auth ユーザーの削除時に、そのユーザーの `reminders` を削除する。
 
 ## 費用

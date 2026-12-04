@@ -292,7 +292,10 @@ type TaskListStore = {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-const isSafeId = (id: string): boolean => /^[A-Za-z0-9_-]{1,128}$/.test(id);
+const RESERVED_ID_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+const isSafeId = (id: string): boolean =>
+  /^[A-Za-z0-9_-]{1,128}$/.test(id) && !RESERVED_ID_KEYS.has(id);
 
 // For App
 // User, SettingsStore, TaskListOrderStore, TaskListStoreのデータを利用して、生成される
@@ -787,7 +790,8 @@ const getAnalyticsModule = () => {
 
 const getAnalyticsInstance = async (): Promise<Analytics | null> => {
   if (cached !== undefined) return cached;
-  const { getAnalytics, isSupported } = await getAnalyticsModule();
+  const { getAnalytics, initializeAnalytics, isSupported } =
+    await getAnalyticsModule();
   const supported = await isSupported();
   if (!supported) {
     cached = null;
@@ -800,7 +804,14 @@ const getAnalyticsInstance = async (): Promise<Analytics | null> => {
     webBootstrapState.analytics = cached;
     return null;
   }
-  cached = getAnalytics(apps[0]);
+  // 自動 page_view は共有コードや共有リスト名を page_location / page_title へ載せるため送らない
+  try {
+    cached = initializeAnalytics(apps[0], {
+      config: { send_page_view: false },
+    });
+  } catch {
+    cached = getAnalytics(apps[0]);
+  }
   webBootstrapState.analytics = cached;
   return cached;
 };
@@ -967,6 +978,8 @@ const changeAppLanguage = async (value: string): Promise<void> => {
   const language = normalizeLanguage(value);
   await loadLocaleResources(language).catch(() => {});
   await i18next.changeLanguage(language);
+  document.documentElement.lang = language;
+  document.documentElement.dir = getLanguageDirection(language);
 };
 
 const resources: Resource = {
@@ -1410,7 +1423,6 @@ class ErrorBoundaryBase extends Component<
           title={t("pages.error.title")}
           description={t("pages.error.description")}
           destructive
-          headingLevel="h2"
           actionLabel={t("pages.error.reload")}
           onAction={() => window.location.reload()}
         />
@@ -1494,11 +1506,12 @@ function AppWrapperBody({ children }: { children: ReactNode }) {
   const prevLanguageRef = useRef<string | null>(null);
   const settingsRef = useRef<ReturnType<typeof useSettings> | null>(null);
   const { t } = useTranslation();
-  const { activeUid, authStatus } = useSessionState();
+  const { activeUid, authStatus, isStartupSnapshotActive } = useSessionState();
   const settings = useSettings();
   settingsRef.current = settings;
   useEffect(() => {
-    if (authStatus === "loading") return;
+    // 404 / 500 は Auth を購読せず uid が null になるため、所有者の購読を解除しない
+    if (authStatus === "loading" || isAuthFreePage()) return;
     void releaseStaleWebNotificationToken(activeUid).catch(() => {});
   }, [activeUid, authStatus]);
 
@@ -1558,12 +1571,17 @@ function AppWrapperBody({ children }: { children: ReactNode }) {
     (settings?.notifyReminders ?? false);
   const registeredToken = settings?.notificationToken;
   useEffect(() => {
-    if (!activeUid || !notificationsEnabled) return;
+    if (!activeUid || !notificationsEnabled || isStartupSnapshotActive) return;
     void registerWebNotificationDevice(activeUid, {
       requestPermission: false,
       registeredToken,
     }).catch(() => {});
-  }, [activeUid, notificationsEnabled, registeredToken]);
+  }, [
+    activeUid,
+    isStartupSnapshotActive,
+    notificationsEnabled,
+    registeredToken,
+  ]);
 
   useEffect(() => {
     const language = normalizeLanguage(
@@ -1697,7 +1715,7 @@ function isCompleteTaskStoreTask(
     typeof task.date === "string" &&
     typeof task.order === "number" &&
     Number.isFinite(task.order) &&
-    typeof task.pinned === "boolean"
+    (task.pinned == null || typeof task.pinned === "boolean")
   );
 }
 
@@ -1753,7 +1771,7 @@ function scheduleMalformedTaskCleanup(
 }
 
 function normalizeTaskListStore(taskListData: TaskListStore): TaskListStore {
-  let didNormalizeDate = false;
+  let didNormalize = false;
   const normalizedTasks: TaskListStore["tasks"] = Object.fromEntries(
     Object.entries(taskListData.tasks).flatMap(
       ([taskId, task]): [string, TaskListStoreTask][] => {
@@ -1761,15 +1779,20 @@ function normalizeTaskListStore(taskListData: TaskListStore): TaskListStore {
 
         const normalizedDate =
           task.date && parseTaskDateValue(task.date) ? task.date : "";
-        if (normalizedDate === task.date) return [[taskId, task]];
+        const normalizedPinned = task.pinned === true;
+        if (normalizedDate === task.date && normalizedPinned === task.pinned) {
+          return [[taskId, task]];
+        }
 
-        didNormalizeDate = true;
-        return [[taskId, { ...task, date: normalizedDate }]];
+        didNormalize = true;
+        return [
+          [taskId, { ...task, date: normalizedDate, pinned: normalizedPinned }],
+        ];
       },
     ),
   );
   if (
-    !didNormalizeDate &&
+    !didNormalize &&
     Object.keys(normalizedTasks).length ===
       Object.keys(taskListData.tasks).length
   ) {
@@ -1838,7 +1861,11 @@ const readStartupSnapshot = (uid: string | null): StartupSnapshot | null => {
     if (!settings) return null;
     const taskListsById: Record<string, TaskListStore> = {};
     data.taskLists.forEach((taskListData: unknown) => {
-      if (!isRecord(taskListData) || typeof taskListData.id !== "string") {
+      if (
+        !isRecord(taskListData) ||
+        typeof taskListData.id !== "string" ||
+        !isSafeId(taskListData.id)
+      ) {
         throw new Error("Startup snapshot is malformed");
       }
       taskListsById[taskListData.id] = normalizeTaskListStore(
@@ -3048,11 +3075,11 @@ function assertTaskListStore(data: unknown, id: string): TaskListStore {
   if (!isRecord(data)) throw new Error(`TaskList not found: ${id}`);
   const tasks = isRecord(data.tasks) ? data.tasks : null;
   if (
+    !isSafeId(id) ||
     data.id !== id ||
     typeof data.name !== "string" ||
     tasks === null ||
     !Array.isArray(data.history) ||
-    !data.history.every((value) => typeof value === "string") ||
     (data.shareCode != null && typeof data.shareCode !== "string") ||
     (data.background != null && typeof data.background !== "string") ||
     typeof data.memberCount !== "number" ||
@@ -3068,14 +3095,17 @@ function assertTaskListStore(data: unknown, id: string): TaskListStore {
   const validTasks: Record<string, TaskListStoreTask> = {};
   for (const [taskId, task] of Object.entries(tasks)) {
     if (isCompleteTaskStoreTask(taskId, task)) {
-      validTasks[taskId] = task;
+      validTasks[taskId] = { ...task, pinned: task.pinned === true };
     }
   }
   return {
     id,
     name: data.name,
     tasks: validTasks,
-    history: data.history,
+    // 共有メンバーが書いた文字列以外の要素でリスト全体を捨てないよう、要素単位で除外する
+    history: data.history.filter(
+      (value): value is string => typeof value === "string",
+    ),
     shareCode: typeof data.shareCode === "string" ? data.shareCode : null,
     background: typeof data.background === "string" ? data.background : null,
     memberCount: data.memberCount,
@@ -3105,8 +3135,7 @@ function assertTaskListOrderStore(
   for (const [taskListId, value] of Object.entries(data)) {
     if (
       TASK_LIST_ORDER_METADATA_KEYS.has(taskListId) ||
-      taskListId.length === 0 ||
-      taskListId.includes("/")
+      !isSafeId(taskListId)
     ) {
       continue;
     }
@@ -3134,9 +3163,7 @@ function assertSettingsStore(data: unknown, uid: string): SettingsStore {
     typeof language !== "string" ||
     !SUPPORTED_LANGUAGE_SET.has(language as Language) ||
     (taskInsertPosition !== "top" && taskInsertPosition !== "bottom") ||
-    (data.autoSort != null && typeof data.autoSort !== "boolean") ||
-    (data.notifySharedListUpdates != null &&
-      typeof data.notifySharedListUpdates !== "boolean")
+    (data.autoSort != null && typeof data.autoSort !== "boolean")
   ) {
     throw new Error(`Settings data is malformed: ${uid}`);
   }
@@ -3145,7 +3172,10 @@ function assertSettingsStore(data: unknown, uid: string): SettingsStore {
     language: language as Language,
     taskInsertPosition: taskInsertPosition as TaskInsertPosition,
     autoSort: data.autoSort ?? true,
-    notifySharedListUpdates: data.notifySharedListUpdates ?? false,
+    notifySharedListUpdates:
+      typeof data.notifySharedListUpdates === "boolean"
+        ? data.notifySharedListUpdates
+        : false,
     notifyReminders:
       typeof data.notifyReminders === "boolean" ? data.notifyReminders : false,
     hapticsEnabled:
@@ -3190,7 +3220,9 @@ function assertShareCodeStore(
   }
   const tasks: Record<string, TaskListStoreTask> = {};
   for (const [taskId, task] of Object.entries(preview.tasks)) {
-    if (isCompleteTaskStoreTask(taskId, task)) tasks[taskId] = task;
+    if (isCompleteTaskStoreTask(taskId, task)) {
+      tasks[taskId] = { ...task, pinned: task.pinned === true };
+    }
   }
   return {
     taskListId: data.taskListId,
@@ -4203,18 +4235,18 @@ async function generateShareCode(taskListId: string): Promise<string> {
 
 const PENDING_WRITES_CHECK_MS = 1000;
 
-function updateSettings(settings: Partial<Settings>) {
+function updateSettings(settings: Partial<Settings>): Promise<void> {
   const uid = requireCurrentUserId();
-  trackCommit(
-    setDoc(
-      doc(getDbInstance(), "settings", uid),
-      {
-        ...settings,
-        updatedAt: Date.now(),
-      },
-      { merge: true },
-    ),
+  const committed = setDoc(
+    doc(getDbInstance(), "settings", uid),
+    {
+      ...settings,
+      updatedAt: Date.now(),
+    },
+    { merge: true },
   );
+  trackCommit(committed);
+  return committed;
 }
 
 async function hasPendingWrites(): Promise<boolean> {
@@ -5173,18 +5205,22 @@ function SettingsView({
   const [showApiTokens, setShowApiTokens] = useState(false);
   const [apiTokensDialogKey, setApiTokensDialogKey] = useState(0);
 
-  const updateSetting = (next: {
-    theme?: Theme;
-    language?: Language;
-    taskInsertPosition?: TaskInsertPosition;
-    autoSort?: boolean;
-    notifySharedListUpdates?: boolean;
-    hapticsEnabled?: boolean;
-    startupView?: StartupView;
-  }): boolean => {
+  const updateSetting = (
+    next: {
+      theme?: Theme;
+      language?: Language;
+      taskInsertPosition?: TaskInsertPosition;
+      autoSort?: boolean;
+      notifySharedListUpdates?: boolean;
+      hapticsEnabled?: boolean;
+      startupView?: StartupView;
+    },
+    onFailure?: () => void,
+  ): boolean => {
     setError(null);
     try {
-      updateSettings(next);
+      const committed = updateSettings(next);
+      if (onFailure) void committed.catch(onFailure);
       return true;
     } catch (err) {
       setError(resolveErrorMessage(err, t, "auth.error.general"));
@@ -5217,7 +5253,9 @@ function SettingsView({
   const handleAutoSortChange = (autoSort: boolean) => {
     const previousAutoSort = settings?.autoSort ?? true;
     setOptimisticAutoSort(autoSort);
-    if (updateSetting({ autoSort })) {
+    if (
+      updateSetting({ autoSort }, () => setOptimisticAutoSort(previousAutoSort))
+    ) {
       logAppEvent("settings_auto_sort_change", { enabled: autoSort });
     } else {
       setOptimisticAutoSort(previousAutoSort);
@@ -6191,6 +6229,56 @@ const getStringId = (id: UniqueIdentifier): string | null =>
 type AppView =
   "taskLists" | "detail" | "settings" | "licenses" | "calendar" | "reminders";
 
+// compact で常時マウントするパネル。他は表示中と退出アニメーション中だけマウントする
+const ALWAYS_MOUNTED_COMPACT_VIEWS: readonly AppView[] = [
+  "taskLists",
+  "detail",
+];
+const COMPACT_PANEL_RETAIN_MS = 350;
+
+function CompactPanel({
+  active,
+  transform,
+  enterFrom,
+  animationReady,
+  transitionClassName,
+  className,
+  children,
+}: {
+  active: boolean;
+  transform: string;
+  enterFrom: "left" | "right";
+  animationReady: boolean;
+  transitionClassName: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  // 表示中としてマウントされたパネルだけ、マウント時点の向きで 1 回入場させる
+  const [enterAnimation] = useState(
+    active && animationReady
+      ? enterFrom === "right"
+        ? "ll-anim-panel-enter-right"
+        : "ll-anim-panel-enter-left"
+      : null,
+  );
+  return (
+    <div
+      aria-hidden={!active}
+      inert={!active}
+      className={clsx(
+        "ll-absolute ll-inset-0 ll-h-full ll-overflow-hidden ll-will-change-transform",
+        transitionClassName,
+        active ? "ll-z-20" : "ll-pointer-events-none ll-z-10",
+        enterAnimation,
+        className,
+      )}
+      style={{ transform }}
+    >
+      {children}
+    </div>
+  );
+}
+
 type DatedTask = {
   taskListId: string;
   taskListName: string;
@@ -6236,10 +6324,10 @@ const parseAppHashRoute = (hash: string): AppHashRoute => {
     if (!encodedTaskListId) return { view: "unknown" };
 
     try {
-      return {
-        view: "detail",
-        taskListId: decodeURIComponent(encodedTaskListId),
-      };
+      const taskListId = decodeURIComponent(encodedTaskListId);
+      return isSafeId(taskListId)
+        ? { view: "detail", taskListId }
+        : { view: "unknown" };
     } catch {
       return { view: "unknown" };
     }
@@ -6439,7 +6527,11 @@ function Carousel({
       if (Math.abs(container.scrollLeft - targetScrollLeft) > 2) {
         container.scrollTo({
           left: targetScrollLeft,
-          behavior: skipSmoothSyncRef.current ? "auto" : "smooth",
+          behavior:
+            skipSmoothSyncRef.current ||
+            window.matchMedia("(prefers-reduced-motion: reduce)").matches
+              ? "instant"
+              : "smooth",
         });
       }
       skipSmoothSyncRef.current = false;
@@ -6647,7 +6739,6 @@ const useOptimisticReorder = <T extends { id: string }>(
     targetId: string,
     nextItems: T[],
   ) => Promise<void>,
-  { suspendExternalSync = false }: { suspendExternalSync?: boolean } = {},
 ) => {
   const [optimisticItems, setOptimisticItems] = useState<T[] | null>(null);
   const items = optimisticItems ?? initialItems;
@@ -6656,7 +6747,7 @@ const useOptimisticReorder = <T extends { id: string }>(
   const revisionRef = useRef(0);
 
   useEffect(() => {
-    if (suspendExternalSync || !optimisticItems) return;
+    if (!optimisticItems) return;
 
     const nextOptimisticItems = reconcileOptimisticItems(
       optimisticItems,
@@ -6671,7 +6762,7 @@ const useOptimisticReorder = <T extends { id: string }>(
     ) {
       setOptimisticItems(nextOptimisticItems);
     }
-  }, [initialItems, optimisticItems, suspendExternalSync]);
+  }, [initialItems, optimisticItems]);
 
   const reorder = useCallback(
     async (draggedId: string, targetId: string) => {
@@ -6779,12 +6870,14 @@ function Calendar({
   classNames,
   showOutsideDays = true,
   locale,
+  dotLabel,
   ...props
-}: ComponentProps<typeof DayPicker>) {
-  const { i18n } = useTranslation();
+}: ComponentProps<typeof DayPicker> & { dotLabel?: string }) {
+  const { t, i18n } = useTranslation();
   const language = normalizeLanguage(i18n.language);
   const loadedLocale = useDateFnsLocale(language);
   const resolvedLocale = locale ?? loadedLocale;
+  const dotColorsByDate = useContext(CalendarDotColorsContext);
 
   return (
     <DayPicker
@@ -6793,6 +6886,24 @@ function Calendar({
       className={clsx("ll-w-full", className)}
       locale={resolvedLocale}
       weekStartsOn={WEEK_STARTS_ON[language]}
+      labels={{
+        labelPrevious: () => t("app.calendarPreviousMonth"),
+        labelNext: () => t("app.calendarNextMonth"),
+        labelDayButton: (date, modifiers, _options, dateLib) => {
+          const parts = [
+            dateLib ? dateLib.format(date, "PPPP") : String(date.getDate()),
+          ];
+          if (modifiers.today) parts.push(t("a11y.today"));
+          if (
+            dotLabel &&
+            (dotColorsByDate[formatDate(date)] ?? []).length > 0
+          ) {
+            parts.push(dotLabel);
+          }
+          if (modifiers.selected) parts.push(t("common.selected"));
+          return parts.join(", ");
+        },
+      }}
       classNames={{
         months: "ll-flex ll-w-full ll-flex-col",
         month: "ll-calendar-month ll-w-full",
@@ -6962,15 +7073,16 @@ function TaskItemComponent({
   const taskActionLabel = task.pinned
     ? t("pages.tasklist.unpinTask")
     : dateTitle;
+  const taskAriaLabelFallback = dateDisplayValue ?? t("pages.tasklist.noDate");
 
   useEffect(() => {
     if (!isHandlePointerDown) return;
     const release = () => setIsHandlePointerDown(false);
-    document.addEventListener("pointerup", release);
-    document.addEventListener("pointercancel", release);
+    window.addEventListener("pointerup", release, true);
+    window.addEventListener("pointercancel", release, true);
     return () => {
-      document.removeEventListener("pointerup", release);
-      document.removeEventListener("pointercancel", release);
+      window.removeEventListener("pointerup", release, true);
+      window.removeEventListener("pointercancel", release, true);
     };
   }, [isHandlePointerDown]);
 
@@ -7038,7 +7150,8 @@ function TaskItemComponent({
           checked={task.completed}
           disabled={!canEdit}
           onChange={() => onToggle(task)}
-          aria-labelledby={taskTextId}
+          aria-labelledby={task.text.trim() ? taskTextId : undefined}
+          aria-label={task.text.trim() ? undefined : taskAriaLabelFallback}
           className="ll-peer ll-absolute ll-inset-0 ll-z-10 ll-h-full ll-w-full ll-cursor-pointer ll-opacity-0"
         />
         <div
@@ -7093,6 +7206,7 @@ function TaskItemComponent({
             type="button"
             data-completed={task.completed ? "true" : undefined}
             data-task-text=""
+            aria-label={task.text.trim() ? undefined : taskAriaLabelFallback}
             onClick={canEdit ? () => onEditStart(task) : undefined}
             className={
               task.completed
@@ -7529,6 +7643,7 @@ function TaskListCard({
   canDeleteTaskList = true,
   canManageShareCode = true,
   canEditTasks = true,
+  canAddReminders = true,
   activeTaskActionTaskId,
   onOpenTaskAction,
   onCloseTaskAction,
@@ -7546,9 +7661,10 @@ function TaskListCard({
   canDeleteTaskList?: boolean;
   canManageShareCode?: boolean;
   canEditTasks?: boolean;
+  canAddReminders?: boolean;
   activeTaskActionTaskId?: string | null;
   onOpenTaskAction?: (taskListId: string, taskId: string) => void;
-  onCloseTaskAction?: () => void;
+  onCloseTaskAction?: (onClosed?: () => void) => void;
 }) {
   const { t, i18n } = useTranslation();
   const reactId = useId();
@@ -7561,6 +7677,18 @@ function TaskListCard({
     [autoSort, i18n.language, taskInsertPosition],
   );
   const [taskError, setTaskError] = useState<string | null>(null);
+  const uid = useUser()?.uid ?? null;
+  const { taskLists } = useTaskListIndexState();
+  const {
+    error: reminderNotificationError,
+    notificationsEnabled,
+    enableNotifications,
+  } = useReminderNotifications(uid);
+  const [reminderDraft, setReminderDraft] = useState<Pick<
+    ReminderValues,
+    "text" | "date"
+  > | null>(null);
+  const shownReminderDraft = useRetainedWhileClosing(reminderDraft);
   const [pendingTasks, setPendingTasks] = useState<Task[] | null>(null);
   const pendingTasksRef = useRef<Task[] | null>(null);
   const baseTasks = useMemo(
@@ -8086,6 +8214,9 @@ function TaskListCard({
                 </div>
               </div>
               {taskError ? <Alert variant="error">{taskError}</Alert> : null}
+              {reminderNotificationError ? (
+                <Alert variant="error">{reminderNotificationError}</Alert>
+              ) : null}
             </div>
             {canEditTasks ? (
               <>
@@ -8183,6 +8314,7 @@ function TaskListCard({
                       {historyOpen && historyOptions.length > 0 ? (
                         <CommandPrimitive.List
                           id={historyListId}
+                          label={t("a11y.suggestions")}
                           className="ll-anim-pop ll-absolute ll-left-0 ll-right-0 ll-top-full ll-z-50 ll-mt-1 ll-rounded-xl ll-border ll-border-gray-300 ll-bg-white-b ll-p-1 ll-shadow-lg ll-dark-border-gray-700 ll-dark-bg-gray-900b"
                         >
                           {historyOptions.map((text, index) => (
@@ -8461,10 +8593,57 @@ function TaskListCard({
                   }}
                 />
               </div>
+              {canAddReminders && uid ? (
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const draft = {
+                        text: shownTaskActionTask.text.trim(),
+                        date: shownTaskActionTask.date,
+                      };
+                      onCloseTaskAction?.(() => setReminderDraft(draft));
+                    }}
+                    className={clsx(
+                      BUTTON_GHOST_CLASS,
+                      "ll-sheet-start-action",
+                    )}
+                  >
+                    <AppIcon
+                      name="notifications"
+                      size={18}
+                      aria-hidden="true"
+                      focusable="false"
+                    />
+                    {t("reminders.add")}
+                  </button>
+                </div>
+              ) : null}
             </div>
           </ActionSheetContent>
         ) : null}
       </DialogPrimitive.Root>
+      <Dialog
+        open={isActive && reminderDraft !== null}
+        onOpenChange={(open: boolean) => {
+          if (!open) setReminderDraft(null);
+        }}
+      >
+        {shownReminderDraft && uid ? (
+          <ReminderSheetContent
+            reminder={null}
+            draft={shownReminderDraft}
+            language={resolvedTaskSettings.language}
+            taskLists={taskLists}
+            onSubmit={(values) => {
+              writeReminder(uid, null, values);
+              logAppEvent("reminder_create", { repeat: values.repeat.freq });
+              setReminderDraft(null);
+              if (!notificationsEnabled) void enableNotifications();
+            }}
+          />
+        ) : null}
+      </Dialog>
       <ConfirmDialog
         isOpen={showDeleteCompletedConfirm}
         onClose={() => setShowDeleteCompletedConfirm(false)}
@@ -8789,6 +8968,7 @@ function CalendarTaskItem({
     if (!task.dateValue) return null;
     return getTaskDateFormatter(language).format(task.dateValue);
   }, [language, task.dateValue]);
+  const taskLabelFallback = dateDisplayValue ?? t("pages.tasklist.noDate");
 
   return (
     <div
@@ -8844,7 +9024,9 @@ function CalendarTaskItem({
             type="checkbox"
             checked={task.task.completed}
             onChange={onToggleComplete}
-            aria-label={task.task.text}
+            aria-label={
+              task.task.text.trim() ? task.task.text : taskLabelFallback
+            }
             className="ll-peer ll-absolute ll-inset-0 ll-z-10 ll-h-full ll-w-full ll-cursor-pointer ll-opacity-0"
           />
           <div
@@ -8856,6 +9038,7 @@ function CalendarTaskItem({
           <button
             type="button"
             data-completed={task.task.completed ? "true" : undefined}
+            aria-label={task.task.text.trim() ? undefined : taskLabelFallback}
             onClick={() => {
               const dateValue = task.dateValue;
               if (dateValue) onSelectDate(dateValue);
@@ -8888,7 +9071,9 @@ function CalendarTaskItem({
         )}
         <button
           type="button"
-          aria-label={`${t("a11y.editTask")}: ${task.task.text}`}
+          aria-label={`${t("a11y.editTask")}: ${
+            task.task.text.trim() ? task.task.text : taskLabelFallback
+          }`}
           title={t("a11y.editTask")}
           onClick={onOpenActions}
           className="ll-calendar-task-edit ll-pressable ll-muted-icon ll-flex ll-h-12 ll-w-12 ll-justify-center ll-rounded-lg ll-focus-visible-outline-1 ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-dark-focus-visible-outline-gray-300"
@@ -9149,6 +9334,20 @@ function CalendarScreen({
   const [optimisticDatedTasks, setOptimisticDatedTasks] = useState<DatedTask[]>(
     [],
   );
+  useEffect(() => {
+    // サーバーが書き込みを拒否した場合、listener が追いつくまで待って楽観タスクを回収する
+    const handleSyncFailure = () => {
+      window.setTimeout(() => {
+        setOptimisticDatedTasks((current) =>
+          current.length === 0 ? current : [],
+        );
+      }, 1500);
+    };
+    syncFailureListeners.add(handleSyncFailure);
+    return () => {
+      syncFailureListeners.delete(handleSyncFailure);
+    };
+  }, []);
   const [optimisticDatedTaskOverrides, setOptimisticDatedTaskOverrides] =
     useState<Record<string, OptimisticDatedTaskOverride>>({});
   const [exitingCalendarTaskIds, setExitingCalendarTaskIds] = useState<
@@ -9613,6 +9812,7 @@ function CalendarScreen({
                   }}
                   modifiers={{ hasTask: calendarTaskDates }}
                   components={CALENDAR_DOT_COMPONENTS}
+                  dotLabel={t("a11y.hasTasks")}
                 />
               </CalendarDotColorsContext.Provider>
               <button
@@ -10193,19 +10393,22 @@ function ReminderSelect<Value extends string | number>({
 
 function ReminderSheetContent({
   reminder,
+  draft,
   language,
   taskLists,
   onSubmit,
   onDelete,
 }: {
   reminder: Reminder | null;
+  draft?: Pick<ReminderValues, "text" | "date">;
   language: Language;
   taskLists: TaskList[];
   onSubmit: (values: ReminderValues) => void;
-  onDelete: () => void;
+  onDelete?: () => void;
 }) {
   const { t } = useTranslation();
-  const initialDate = parseTaskDateValue(reminder?.date) ?? new Date();
+  const initialDate =
+    parseTaskDateValue(reminder?.date ?? draft?.date) ?? new Date();
   const initialPreset = reminder
     ? detectRepeatPreset(reminder.repeat, initialDate)
     : "none";
@@ -10218,7 +10421,9 @@ function ReminderSheetContent({
           weekdays: [getIsoWeekday(initialDate)],
           monthlyBy: "day" as const,
         };
-  const [text, setText] = useState(reminder?.text ?? "");
+  const [text, setText] = useState(
+    reminder?.text ?? draft?.text.slice(0, REMINDER_TEXT_MAX_LENGTH) ?? "",
+  );
   const [time, setTime] = useState(reminder?.time ?? "09:00");
   const [date, setDate] = useState<Date>(initialDate);
   const [showsCalendar, setShowsCalendar] = useState(false);
@@ -10286,7 +10491,7 @@ function ReminderSheetContent({
                 {t("reminders.textPlaceholder")}
               </span>
               <input
-                autoFocus={!reminder}
+                autoFocus={!reminder && !draft?.text.trim()}
                 type="text"
                 value={text}
                 maxLength={REMINDER_TEXT_MAX_LENGTH}
@@ -10438,6 +10643,7 @@ function ReminderSheetContent({
                     month={displayedMonth}
                     onMonthChange={setDisplayedMonth}
                     components={CALENDAR_DOT_COMPONENTS}
+                    dotLabel={t("reminders.title")}
                     onSelect={(next) => {
                       if (!next) return;
                       setDate(next);
@@ -10501,7 +10707,7 @@ function ReminderSheetContent({
         onClose={() => setShowDeleteConfirm(false)}
         onConfirm={() => {
           setShowDeleteConfirm(false);
-          onDelete();
+          onDelete?.();
         }}
         title={t("reminders.deleteConfirm.title")}
         message={t("reminders.deleteConfirm.message")}
@@ -10513,18 +10719,9 @@ function ReminderSheetContent({
   );
 }
 
-function RemindersView({ onBack }: { onBack?: () => void }) {
-  const { t, i18n } = useTranslation();
-  const { user } = useSessionState();
+function useReminderNotifications(uid: string | null) {
+  const { t } = useTranslation();
   const { settings } = useSettingsState();
-  const { taskLists } = useTaskListIndexState();
-  const uid = user?.uid ?? null;
-  const { status, reminders } = useReminders(uid);
-  const language = normalizeLanguage(i18n.language);
-  const [sheet, setSheet] = useState<{ reminder: Reminder | null } | null>(
-    null,
-  );
-  const shownSheet = useRetainedWhileClosing(sheet);
   const [error, setError] = useState<string | null>(null);
   const [isEnablingNotifications, setIsEnablingNotifications] = useState(false);
   const notificationsEnabled = settings?.notifyReminders ?? false;
@@ -10541,6 +10738,34 @@ function RemindersView({ onBack }: { onBack?: () => void }) {
       setIsEnablingNotifications(false);
     }
   };
+
+  return {
+    settings,
+    error,
+    isEnablingNotifications,
+    notificationsEnabled,
+    enableNotifications,
+  };
+}
+
+function RemindersView({ onBack }: { onBack?: () => void }) {
+  const { t, i18n } = useTranslation();
+  const { user } = useSessionState();
+  const { taskLists } = useTaskListIndexState();
+  const uid = user?.uid ?? null;
+  const { status, reminders } = useReminders(uid);
+  const language = normalizeLanguage(i18n.language);
+  const [sheet, setSheet] = useState<{ reminder: Reminder | null } | null>(
+    null,
+  );
+  const shownSheet = useRetainedWhileClosing(sheet);
+  const {
+    settings,
+    error,
+    isEnablingNotifications,
+    notificationsEnabled,
+    enableNotifications,
+  } = useReminderNotifications(uid);
 
   const describeReminder = (reminder: Reminder): string => {
     const date = parseTaskDateValue(reminder.date) ?? new Date();
@@ -11154,13 +11379,26 @@ function AppShellPage() {
       );
     },
   );
-  const [isWideLayout, setIsWideLayout] = useState(false);
+  const [isWideLayout, setIsWideLayout] = useState(
+    () => window.innerWidth >= 1024,
+  );
   const [isTaskSorting, setIsTaskSorting] = useState(false);
   const [isTaskDragInteracting, setIsTaskDragInteracting] = useState(false);
   const [isCarouselScrolling, setIsCarouselScrolling] = useState(false);
   const [currentView, setCurrentView] = useState<AppView>("detail");
   const previousViewRef = useRef(currentView);
   const [isViewAnimationReady, setIsViewAnimationReady] = useState(false);
+  const [compactPanelViews, setCompactPanelViews] = useState<{
+    current: AppView;
+    leaving: AppView | null;
+  }>({ current: currentView, leaving: null });
+  // 退出するパネルを同じ描画で保持し、スライドアウトの途中でアンマウントしない
+  if (compactPanelViews.current !== currentView) {
+    setCompactPanelViews({
+      current: currentView,
+      leaving: compactPanelViews.current,
+    });
+  }
   const [viewTransitionDirection, setViewTransitionDirection] = useState<
     "forward" | "backward"
   >("forward");
@@ -11178,6 +11416,16 @@ function AppShellPage() {
       window.location.replace("/");
     }
   }, [authStatus]);
+
+  useEffect(() => {
+    if (!compactPanelViews.leaving) return;
+    const timeoutId = window.setTimeout(() => {
+      setCompactPanelViews((current) => ({ ...current, leaving: null }));
+    }, COMPACT_PANEL_RETAIN_MS);
+    return () => {
+      window.clearTimeout(timeoutId);
+    };
+  }, [compactPanelViews]);
 
   useEffect(() => {
     if (previousViewRef.current === currentView) return;
@@ -11475,21 +11723,24 @@ function AppShellPage() {
       toAppUrl(route),
     );
   };
-  const closeTaskAction = () => {
+  const closeTaskAction = (onClosed?: () => void) => {
     setActiveTaskAction(null);
     if (readTaskActionHistoryState(window.history.state) !== null) {
+      if (onClosed) {
+        window.addEventListener("popstate", onClosed, { once: true });
+      }
       window.history.back();
       return;
     }
     const route = getCurrentDetailRoute();
-    if (route === null) {
-      return;
+    if (route !== null) {
+      window.history.replaceState(
+        buildAppHistoryState(route, window.history.state, null),
+        "",
+        toAppUrl(route),
+      );
     }
-    window.history.replaceState(
-      buildAppHistoryState(route, window.history.state, null),
-      "",
-      toAppUrl(route),
-    );
+    onClosed?.();
   };
 
   const handleBackToTaskLists = () => {
@@ -11684,11 +11935,7 @@ function AppShellPage() {
     ? "translateX(-100%)"
     : "translateX(100%)";
   const compactBackTransform = isRtl ? "translateX(100%)" : "translateX(-100%)";
-  const getCompactPanelTransform = (view: AppView) => {
-    if (currentView === view) {
-      return "translateX(0%)";
-    }
-
+  const getCompactPanelOffscreenTransform = (view: AppView) => {
     if (view === "taskLists") {
       return viewTransitionDirection === "forward"
         ? compactBackTransform
@@ -11777,21 +12024,29 @@ function AppShellPage() {
     view: AppView,
     content: ReactNode,
     className?: string,
-  ) => (
-    <div
-      aria-hidden={currentView !== view}
-      inert={currentView !== view}
-      className={clsx(
-        "ll-absolute ll-inset-0 ll-h-full ll-overflow-hidden ll-will-change-transform",
-        mobileSlideTransitionClass,
-        currentView === view ? "ll-z-20" : "ll-pointer-events-none ll-z-10",
-        className,
-      )}
-      style={{ transform: getCompactPanelTransform(view) }}
-    >
-      {content}
-    </div>
-  );
+  ) => {
+    if (
+      view !== currentView &&
+      view !== compactPanelViews.leaving &&
+      !ALWAYS_MOUNTED_COMPACT_VIEWS.includes(view)
+    ) {
+      return null;
+    }
+    const offscreenTransform = getCompactPanelOffscreenTransform(view);
+    return (
+      <CompactPanel
+        key={view}
+        active={currentView === view}
+        transform={currentView === view ? "translateX(0%)" : offscreenTransform}
+        enterFrom={offscreenTransform === "translateX(100%)" ? "right" : "left"}
+        animationReady={isViewAnimationReady}
+        transitionClassName={mobileSlideTransitionClass}
+        className={className}
+      >
+        {content}
+      </CompactPanel>
+    );
+  };
 
   const detailContent = (
     <div
@@ -11845,12 +12100,14 @@ function AppShellPage() {
           showIndicators={!isWideLayout}
           indicatorPosition="top"
           ariaLabel={t("app.taskListLocator.label")}
-          getIndicatorLabel={(index, total) =>
-            t("app.taskListLocator.goTo", {
+          getIndicatorLabel={(index, total) => {
+            const taskList = taskLists[index];
+            const position = t("a11y.listPosition", {
               index: index + 1,
               total,
-            })
-          }
+            });
+            return taskList ? `${taskList.name}, ${position}` : position;
+          }}
         >
           {taskLists.map((taskList) => (
             <div
@@ -11949,6 +12206,7 @@ function AppShellPage() {
 
   const taskListsRootContent = (
     <div className="ll-h-full ll-overflow-y-auto ll-bg-white-b ll-p-4 ll-safe-pb-4 ll-dark-bg-gray-900b">
+      <h1 className="ll-sr-only">{t("app.drawerTitle")}</h1>
       {error ? <Alert variant="error">{error}</Alert> : null}
       {isSessionPending || isTaskListsHydrating
         ? taskListsPanelSkeleton
@@ -11978,6 +12236,11 @@ function AppShellPage() {
         {isWideLayout ? (
           <aside className="ll-sticky ll-top-0 ll-w-360px ll-max-w-420px ll-shrink-0b ll-self-stretch">
             <div className="ll-flex ll-h-full ll-flex-col ll-overflow-y-auto ll-bg-white-b ll-p-4 ll-safe-pb-4 ll-dark-bg-gray-900b">
+              {error ? (
+                <Alert variant="error" className="ll-mb-3">
+                  {error}
+                </Alert>
+              ) : null}
               {isSessionPending || isTaskListsHydrating
                 ? taskListsPanelSkeleton
                 : drawerPanel}
@@ -12604,6 +12867,35 @@ function ShareCodePreviewPage() {
     log("share", { method: "share_code", content_type: "task_list" });
   }, [sharedTaskListId]);
 
+  const openShareTaskAction = (taskId: string) => {
+    setActiveTaskAction(taskId);
+    if (!sharedTaskListId) return;
+    window.history.pushState(
+      {
+        ...(isRecord(window.history.state) ? window.history.state : {}),
+        lightlistTaskActionTaskListId: sharedTaskListId,
+        lightlistTaskActionTaskId: taskId,
+      },
+      "",
+      window.location.href,
+    );
+  };
+  const closeShareTaskAction = () => {
+    setActiveTaskAction(null);
+    if (readTaskActionHistoryState(window.history.state) !== null) {
+      window.history.back();
+    }
+  };
+  useEffect(() => {
+    const handlePopState = () => {
+      setActiveTaskAction(
+        readTaskActionHistoryState(window.history.state)?.taskId ?? null,
+      );
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
+
   const handleAddToOrder = async () => {
     if (!sharedTaskListId || !user || !sharecode) return;
 
@@ -12613,6 +12905,7 @@ function ShareCodePreviewPage() {
       await addSharedTaskListToOrder(sharedTaskListId, sharecode);
       logAppEvent("share_code_join");
       setJoinedTaskListId(sharedTaskListId);
+      setAddToOrderLoading(false);
     } catch (err) {
       setAddToOrderError(
         resolveErrorMessage(err, t, "pages.sharecode.addToOrderError"),
@@ -12687,9 +12980,10 @@ function ShareCodePreviewPage() {
             canDeleteTaskList={isMember}
             canManageShareCode={isMember}
             canEditTasks={isMember}
+            canAddReminders={false}
             activeTaskActionTaskId={activeTaskAction}
-            onOpenTaskAction={(_, taskId) => setActiveTaskAction(taskId)}
-            onCloseTaskAction={() => setActiveTaskAction(null)}
+            onOpenTaskAction={(_, taskId) => openShareTaskAction(taskId)}
+            onCloseTaskAction={closeShareTaskAction}
           />
         </div>
       </main>

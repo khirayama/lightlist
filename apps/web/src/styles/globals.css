@@ -528,6 +528,24 @@
   }
 }
 
+@keyframes ll-panel-in-right {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@keyframes ll-panel-in-left {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: none;
+  }
+}
+
 @keyframes ll-task-in {
   from {
     opacity: 0;
@@ -630,6 +648,15 @@
 @media (prefers-reduced-motion: no-preference) {
   .ll-anim-task-enter {
     animation: ll-task-in 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  /* compact の遅延マウントしたパネルは transition の始点を持たないため、同じ時間・曲線の animation で入る */
+  .ll-anim-panel-enter-right {
+    animation: ll-panel-in-right 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .ll-anim-panel-enter-left {
+    animation: ll-panel-in-left 0.3s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .ll-anim-task-exit {

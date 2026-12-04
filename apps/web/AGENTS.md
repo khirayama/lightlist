@@ -16,6 +16,7 @@
 ## 初期 payload・chunk
 
 - Firebase Analytics と date-fns の locale は dynamic import のまま保ち、静的 import に戻さない。アプリ翻訳は `ja` だけを静的 import し、他言語は `LOCALE_LOADERS` で読む。言語変更は必ず `changeAppLanguage()` を通す（`i18next.changeLanguage` を直接呼ばない）。
+- Analytics は `initializeAnalytics(app, { config: { send_page_view: false } })` で初期化する（`getAnalytics(app)` は設定を受け取らないため、既に初期化済みなら `getAnalytics` にフォールバックする）。自動 `page_view` は共有コード・共有リスト名を送るため無効にする。
 - chunk 分割は Rolldown の `build.rolldownOptions.output.codeSplitting.groups` + `includeDependenciesRecursively: false`。明示した group の UI 依存は推移依存ごと同じ group に入れ、entry へ戻る import や循環を作らない（再帰取り込みにすると共通依存が Analytics 側へ移り、初期 HTML から読まれる）。`rollupOptions.output.manualChunks` に戻さない。
 - Auth は `initializeAuth` に persistence だけを渡し、popup / redirect resolver を同梱しない。導入するときは CSP・preconnect も見直す。
 - フォント CSS は bundle に入れず、全 HTML entry で非同期 preload（`onload` で stylesheet 化 + `<noscript>`）にする。
@@ -40,6 +41,7 @@
 
 - `@dnd-kit/react` + `@dnd-kit/dom` + `@dnd-kit/abstract` だけを使い、旧 `@dnd-kit/core` / `sortable` / `modifiers` / `utilities` を入れない。
 - sensor は task が `TASK_SORTABLE_SENSORS`、taskList が `SORTABLE_SENSORS`。長押しは `[data-task-text]` 上のタッチだけで開始し、行全体に `touch-action: none` を付けない（縦スクロールと carousel が止まる）。
+- `PointerSensor` はドラッグ中の `pointerup` を document の capture phase で `stopPropagation` する。ドラッグ終了を自前で拾う listener は `window` の capture phase に登録する（document に置くと届かず、carousel のスクロール無効化などが解除されない）。
 - drop 位置は `operation.source.initialIndex` / `operation.source.index` を正とし、`operation.target.id` から再計算しない（楽観表示とずれてちらつく）。
 - 配置のアニメーションは `useSortable` の `transition`（`idle: true`）に一本化し、独自の `transform` FLIP を重ねない。
 - 読み上げは `DragDropProvider` の `plugins` に `buildDndAccessibility()`（`a11y.drag*` をローカライズ）を渡す。

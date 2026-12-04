@@ -60,7 +60,9 @@
   "overrides": {
     "@grpc/grpc-js": "^1.14.7",
     "glob": "^14.0.3",
-    "minimatch": "^11.0.4"
+    "minimatch": "^11.0.4",
+    "tar": "^8.1.0",
+    "ws": "^8.23.1"
   },
   "allowScripts": {
     "@firebase/util@1.15.3": true,

@@ -1,6 +1,30 @@
 const CACHE_NAME = "lightlist-static-__BUILD_ID__";
 const NAVIGATION_TIMEOUT_MS = 3000;
 
+const OFFLINE_MESSAGES = {
+  ja: "オフラインのため Lightlist を表示できません。",
+  en: "Lightlist is unavailable offline.",
+  es: "Lightlist no está disponible sin conexión.",
+  de: "Lightlist ist offline nicht verfügbar.",
+  fr: "Lightlist est indisponible hors ligne.",
+  ko: "오프라인에서는 Lightlist를 사용할 수 없습니다.",
+  "zh-CN": "离线时无法使用 Lightlist。",
+  hi: "ऑफ़लाइन होने पर Lightlist उपलब्ध नहीं है।",
+  ar: "Lightlist غير متاح دون اتصال.",
+  "pt-BR": "O Lightlist não está disponível offline.",
+  id: "Lightlist tidak tersedia saat offline.",
+};
+
+const offlineMessage = () => {
+  const language = (self.navigator.language || "en").toLowerCase();
+  const key = language.startsWith("zh")
+    ? "zh-CN"
+    : language.startsWith("pt")
+      ? "pt-BR"
+      : language.slice(0, 2);
+  return OFFLINE_MESSAGES[key] ?? OFFLINE_MESSAGES.en;
+};
+
 const isCacheableStaticRequest = (request) => {
   const url = new URL(request.url);
   return (
@@ -60,7 +84,7 @@ self.addEventListener("fetch", (event) => {
       return response;
     });
     const offlineResponse = () =>
-      new Response("Lightlist is unavailable offline.", {
+      new Response(offlineMessage(), {
         status: 503,
         headers: { "Content-Type": "text/plain; charset=utf-8" },
       });

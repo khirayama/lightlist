@@ -30,7 +30,7 @@
 ## タスクリスト詳細・並び替え
 
 - 横ページャー（`TabView(.page)`）は戻るスワイプを横取りするため、`PagerBackSwipeEnabler` が先頭ページでの右スワイプ（LTR のみ）を pop に割り当てる。ページャーの pan / swipe recognizer にはこの recognizer と `interactivePopGestureRecognizer` の失敗を要求する。
-- compact のインジケータは `safeAreaInset(edge: .top)` に固定し、各ページはその下端で `mask` してタスクがインジケータの下へスクロールしないようにする（背景色は `mask` の外側に付ける）。スクロール量は `@Observable` の `TaskListPagerProgress` をインジケータだけが読み、ページを再描画しない。
+- compact のインジケータは `safeAreaInset(edge: .top)` に固定し、各ページはその下端で `mask` してタスクがインジケータの下へスクロールしないようにする（背景色は `mask` の外側に付ける）。スクロール量は `@Observable` の `TaskListPagerProgress` をインジケータとその背景（`TaskListTopChromeBackground`。ページの背景はインジケータ行へ届かないため、スワイプ中の 2 色分割はここで描く）だけが読み、ページを再描画しない。
 - タスクリスト一覧は `List` + `.onMove` + `.environment(\.editMode, .constant(.active))` で行末に標準ハンドルを常時表示する（`onDelete` は付けない）。行内に `NavigationLink` を置くと disclosure が付くため、遷移は `Button` で path を操作する。
 - タスク一覧は `List` にしない（行頭に handle を置けず、常時編集モードでは本文の長押しドラッグが無効になり、ドラッグ中に横ページャーが切り替わる）。`ScrollView` 内の `LazyVStack` で描き、`.contextMenu` も付けない。
 - ドラッグは親 `ScrollView` の named coordinate space を基準に追跡し、swap 判定は `GeometryReader` で集めた隣接行の高さ（`taskItemHeights`、未計測は現在行の高さで代用）だけを使う。`frame(in:)` の位置監視を drag state に戻さない。
@@ -44,7 +44,7 @@
 ## 状態・Firebase
 
 - 認証状態の監視と認証画面の表示は `RootView` に集約する。子 view は `currentUserId` を引数で受け取り、`onAppear` と `onChange(of: currentUserId)` で view model を bind する。settings は `RootView` の `SettingsViewModel` 1 つだけが購読し（テーマ・言語・UserDefaults キャッシュ・通知端末の登録・初期データの自己修復を担う）、子は `environmentObject` で参照する。
-- `TaskListsView` は `onDisappear` で listener を解除しない（push / pop で再購読させない）。`OrderedTaskListViewModel` は `deinit` で解放し、`CalendarViewModel` は `CalendarScreenView` 自身が bind する。task の mutation queue は view ではなく `TaskListMutationQueues`（プロセス内の taskListId 登録）で保持する。
+- `taskListOrder` / `taskLists` の listener は `TaskListsSource.shared` の 1 組だけにし、`RootView` が認証状態に合わせて bind する。一覧・詳細・カレンダー・リマインダーの `OrderedTaskListViewModel`（`CalendarViewModel` を含む）は source を購読して map するだけで、自前の listener を持たない。`TaskListsView` は `onDisappear` で購読を解除しない（push / pop で再購読させない）。task の mutation queue は view ではなく `TaskListMutationQueues`（プロセス内の taskListId 登録）で保持する。
 - 起動: `LightlistApp.init` で `FirebaseApp.configure()` 直後に `PersistentCacheSettings`（無制限）を設定し、`warmUpStartupData()` で cache 読み取りを並列に始める。settings は `StartupSettingsCache`（UserDefaults、uid 付き）の保存値を bind 時に使い、言語・テーマ・起動画面は同じ保存値（`lightlist.language` / `lightlist.theme` / `lightlist.startupView`）を初回フレームで使う。初期 path は `AppRoute.startupPath()` で決める。`publishTaskLists` は `.loading` 中でも非空になれば `.ready` にする。
 - `Translations` は `locales.json` の parse 結果を static にキャッシュし、`t()` は load 時に平坦化した key で引く。未ログイン時の言語は `resolveDeviceLanguage()` で決める。`RootView` が locale・gregorian calendar・`layoutDirection` をルート環境に設定する。
 - deep link は `PendingDeepLink` へ変換して `RootView` で振り分ける。

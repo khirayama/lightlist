@@ -20,6 +20,7 @@ private let shareCodePattern = #"^[A-Z0-9]{8}$"#
 
 nonisolated private func isSafeId(_ id: String) -> Bool {
     id.range(of: #"^[A-Za-z0-9_-]{1,128}$"#, options: .regularExpression) != nil
+        && id != "__proto__" && id != "constructor" && id != "prototype"
 }
 
 private func normalizedShareCode(_ rawValue: String) -> String? {
@@ -618,16 +619,24 @@ private func shareCodeURLString(_ code: String) -> String {
     "https://lightlist.app/sharecodes/?code=\(code)"
 }
 
-private func shareQRCodeImage(_ code: String) -> UIImage? {
+@MainActor private var shareQRCodeCache: [String: UIImage] = [:]
+@MainActor private let shareQRCodeContext = CIContext()
+
+@MainActor private func shareQRCodeImage(_ code: String) -> UIImage? {
+    if let cached = shareQRCodeCache[code] {
+        return cached
+    }
     let filter = CIFilter.qrCodeGenerator()
     filter.message = Data(shareCodeURLString(code).utf8)
     filter.correctionLevel = "M"
     guard let outputImage = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 8, y: 8)),
-        let cgImage = CIContext().createCGImage(outputImage, from: outputImage.extent)
+        let cgImage = shareQRCodeContext.createCGImage(outputImage, from: outputImage.extent)
     else {
         return nil
     }
-    return UIImage(cgImage: cgImage)
+    let image = UIImage(cgImage: cgImage)
+    shareQRCodeCache[code] = image
+    return image
 }
 
 private struct FittedPresentationSizing: ViewModifier {
@@ -1099,6 +1108,11 @@ private func stringAnyDictionary(_ value: Any?) -> [String: Any]? {
     return result
 }
 
+// 共有メンバーが書いた文字列以外の要素でリスト全体を捨てないよう、要素単位で除外する
+private func filteredStringArray(_ value: Any?) -> [String]? {
+    (value as? NSArray)?.compactMap { stringValue($0) }
+}
+
 private func stringArray(_ value: Any?) -> [String]? {
     if let value = value as? [String] {
         return value
@@ -1146,20 +1160,20 @@ private struct FirestoreTaskRecord {
             let completed,
             let date,
             let order,
-            order.isFinite,
-            let pinned
+            order.isFinite
         else {
             return nil
         }
+        let resolvedPinned = pinned ?? false
         let normalizedDate = date.isEmpty || parseTaskInputDate(date) != nil ? date : ""
-        guard hasTaskContent(text: text, date: normalizedDate, pinned: pinned) else { return nil }
+        guard hasTaskContent(text: text, date: normalizedDate, pinned: resolvedPinned) else { return nil }
         return TaskSummary(
             id: taskId,
             text: text,
             completed: completed,
             date: normalizedDate,
             order: order,
-            pinned: pinned
+            pinned: resolvedPinned
         )
     }
 }
@@ -1178,7 +1192,7 @@ private struct FirestoreTaskListRecord {
             guard let task = stringAnyDictionary(value) else { return nil }
             return FirestoreTaskRecord(data: task)
         }
-        history = stringArray(data["history"])
+        history = filteredStringArray(data["history"])
         memberCount = (data["memberCount"] as? NSNumber)?.intValue
         background = stringValue(data["background"])
         shareCode = stringValue(data["shareCode"])
@@ -1189,6 +1203,15 @@ private struct FirestoreTaskListRecord {
             task.taskSummary(taskId: taskId)
         }
         .sorted(by: isTaskOrderedBefore)
+    }
+
+    nonisolated func incompleteTaskCount() -> Int {
+        (tasks ?? [:]).reduce(0) { count, entry in
+            guard let summary = entry.value.taskSummary(taskId: entry.key), !summary.completed else {
+                return count
+            }
+            return count + 1
+        }
     }
 }
 
@@ -1201,6 +1224,50 @@ private struct FirestoreSettingsRecord: Decodable {
     let notifyReminders: Bool?
     let hapticsEnabled: Bool?
     let startupView: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case theme
+        case language
+        case taskInsertPosition
+        case autoSort
+        case notifySharedListUpdates
+        case notifyReminders
+        case hapticsEnabled
+        case startupView
+    }
+
+    init(
+        theme: String?,
+        language: String?,
+        taskInsertPosition: String?,
+        autoSort: Bool?,
+        notifySharedListUpdates: Bool?,
+        notifyReminders: Bool?,
+        hapticsEnabled: Bool?,
+        startupView: String?
+    ) {
+        self.theme = theme
+        self.language = language
+        self.taskInsertPosition = taskInsertPosition
+        self.autoSort = autoSort
+        self.notifySharedListUpdates = notifySharedListUpdates
+        self.notifyReminders = notifyReminders
+        self.hapticsEnabled = hapticsEnabled
+        self.startupView = startupView
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        theme = try container.decodeIfPresent(String.self, forKey: .theme)
+        language = try container.decodeIfPresent(String.self, forKey: .language)
+        taskInsertPosition = try container.decodeIfPresent(String.self, forKey: .taskInsertPosition)
+        autoSort = try container.decodeIfPresent(Bool.self, forKey: .autoSort)
+        // 通知設定は不正な型を false として扱う
+        notifySharedListUpdates = (try? container.decodeIfPresent(Bool.self, forKey: .notifySharedListUpdates)) ?? false
+        notifyReminders = (try? container.decodeIfPresent(Bool.self, forKey: .notifyReminders)) ?? false
+        hapticsEnabled = (try? container.decodeIfPresent(Bool.self, forKey: .hapticsEnabled)) ?? false
+        startupView = try container.decodeIfPresent(String.self, forKey: .startupView)
+    }
 }
 
 private func isOptionalStringValue(_ value: Any?) -> Bool {
@@ -1214,20 +1281,36 @@ private func isOptionalNumberValue(_ value: Any?) -> Bool {
     return String(cString: number.objCType) != "c"
 }
 
-private func isValidTaskListRecordData(_ data: [String: Any]) -> Bool {
+private func isValidTaskListRecordData(
+    _ data: [String: Any],
+    requireTaskListFields: Bool = false
+) -> Bool {
     let nameValid = isOptionalStringValue(data["name"])
     let tasksValid = data["tasks"].map { $0 is NSNull || stringAnyDictionary($0) != nil } ?? true
-    let historyValid = data["history"].map { $0 is NSNull || stringArray($0) != nil } ?? true
+    let historyValid = data["history"].map { $0 is NSNull || $0 is NSArray } ?? true
     let memberCountValid = isOptionalNumberValue(data["memberCount"])
     let backgroundValid = isOptionalStringValue(data["background"])
     let shareCodeValid = isOptionalStringValue(data["shareCode"])
-    return nameValid && tasksValid && historyValid && memberCountValid && backgroundValid && shareCodeValid
+    guard nameValid && tasksValid && historyValid && memberCountValid && backgroundValid && shareCodeValid
+    else { return false }
+    guard requireTaskListFields else { return true }
+    guard data["id"] is String,
+        data["name"] is String,
+        stringAnyDictionary(data["tasks"]) != nil,
+        data["history"] is NSArray,
+        let memberCount = numberValue(data["memberCount"]), memberCount >= 1,
+        stringArray(data["memberKeys"]) != nil,
+        numberValue(data["createdAt"]) != nil,
+        numberValue(data["updatedAt"]) != nil
+    else { return false }
+    return true
 }
 
 private func decodeTaskListRecord(from document: DocumentSnapshot) -> FirestoreTaskListRecord? {
     guard document.exists,
         let data = document.data(),
-        isValidTaskListRecordData(data)
+        (data["id"] as? String) == document.documentID,
+        isValidTaskListRecordData(data, requireTaskListFields: true)
     else { return nil }
     return FirestoreTaskListRecord(data: data)
 }
@@ -1383,7 +1466,6 @@ private struct TaskListSummary: Identifiable, Hashable {
     let id: String
     let name: String
     let remainingTaskCount: Int
-    let memberCount: Int
     let background: String?
 }
 
@@ -1434,7 +1516,6 @@ private struct TaskListDetail: Identifiable, Hashable {
     let name: String
     let tasks: [TaskSummary]
     let history: [String]
-    let memberCount: Int
     let background: String?
     let shareCode: String?
 }
@@ -1707,7 +1788,7 @@ private func isCompleteTaskData(taskId: String, value: Any) -> Bool {
         task["date"] is String,
         let order = numberValue(task["order"]),
         order.isFinite,
-        boolValue(task["pinned"]) != nil
+        task["pinned"] == nil || task["pinned"] is NSNull || boolValue(task["pinned"]) != nil
     else { return false }
     return true
 }
@@ -1749,22 +1830,19 @@ private func scheduleMalformedTaskCleanup(
 }
 
 nonisolated private func mapTaskListSummary(id: String, data: FirestoreTaskListRecord) -> TaskListSummary {
-    let memberCount = data.memberCount ?? 1
     let name = (data.name ?? "").precomposedStringWithCanonicalMapping
     let background = data.background
 
     return TaskListSummary(
         id: id,
         name: name,
-        remainingTaskCount: data.taskSummaries().filter { !$0.completed }.count,
-        memberCount: memberCount,
+        remainingTaskCount: data.incompleteTaskCount(),
         background: background
     )
 }
 
 nonisolated private func mapTaskListDetail(id: String, data: FirestoreTaskListRecord) -> TaskListDetail {
     let name = (data.name ?? "").precomposedStringWithCanonicalMapping
-    let memberCount = data.memberCount ?? 1
     let background = data.background
     let history = (data.history ?? []).map {
         $0.precomposedStringWithCanonicalMapping
@@ -1776,7 +1854,6 @@ nonisolated private func mapTaskListDetail(id: String, data: FirestoreTaskListRe
         name: name,
         tasks: tasks,
         history: history,
-        memberCount: memberCount,
         background: background,
         shareCode: data.shareCode
     )
@@ -1816,60 +1893,56 @@ private final class ListenerRetryScheduler {
     }
 }
 
-@MainActor private class OrderedTaskListViewModel<Item: Equatable>: ObservableObject {
-    @Published private(set) var taskLists: [Item] = []
-    @Published private(set) var status: LoadStatus = .idle
+// 同一 uid の taskListOrder / taskLists を 1 組の listener で購読し、一覧・詳細・カレンダー・リマインダーへ配る。
+// RootView が認証状態に合わせて bind する
+@MainActor private final class TaskListsSource {
+    struct State {
+        var uid: String?
+        var orderedIds: [String] = []
+        var records: [String: FirestoreTaskListRecord] = [:]
+        var orderLoaded = false
+        var taskListsLoaded = false
+        var orderFailed = false
+        var taskListsFailed = false
+    }
+
+    static let shared = TaskListsSource()
+
+    private(set) var state = State()
     private let db = Firestore.firestore()
-    private let mapper: (String, FirestoreTaskListRecord) -> Item
     private var taskListOrderListener: ListenerRegistration?
     private var taskListsListener: ListenerRegistration?
     private let orderRetry = ListenerRetryScheduler()
     private let taskListsRetry = ListenerRetryScheduler()
-    private var orderFailed = false
-    private var taskListsFailed = false
-    private var currentUid: String?
-    private var orderedIds: [String] = []
-    private var taskListsById: [String: Item] = [:]
     private var listenerGeneration = 0
-    private var orderLoaded = false
-    private var taskListsLoaded = false
-
-    init(mapper: @escaping (String, FirestoreTaskListRecord) -> Item) {
-        self.mapper = mapper
-    }
+    // handler は購読を続ける間 true を返す（view model の解放後は false で取り除く）
+    private var subscribers: [(State) -> Bool] = []
 
     func bind(uid: String?) {
-        guard currentUid != uid else { return }
-        reset()
-        currentUid = uid
-        guard let uid else { return }
-        status = .loading
-        installTaskListsListener(uid: uid)
-        installOrderListener(uid: uid)
-    }
-
-    deinit {
-        taskListOrderListener?.remove()
-        taskListsListener?.remove()
-    }
-
-    func reset() {
+        guard state.uid != uid else { return }
         orderRetry.cancel()
         taskListsRetry.cancel()
-        orderFailed = false
-        taskListsFailed = false
         listenerGeneration += 1
         taskListOrderListener?.remove()
         taskListOrderListener = nil
         taskListsListener?.remove()
         taskListsListener = nil
-        currentUid = nil
-        orderedIds = []
-        taskListsById = [:]
-        orderLoaded = false
-        taskListsLoaded = false
-        taskLists = []
-        status = .idle
+        state = State(uid: uid)
+        if let uid {
+            installTaskListsListener(uid: uid)
+            installOrderListener(uid: uid)
+        }
+        emit()
+    }
+
+    func subscribe(_ handler: @escaping (State) -> Bool) {
+        if handler(state) {
+            subscribers.append(handler)
+        }
+    }
+
+    private func emit() {
+        subscribers = subscribers.filter { $0(state) }
     }
 
     private func installOrderListener(uid: String) {
@@ -1881,20 +1954,20 @@ private final class ListenerRetryScheduler {
             if let error {
                 self.taskListOrderListener?.remove()
                 self.taskListOrderListener = nil
-                self.orderFailed = true
+                self.state.orderFailed = true
                 self.orderRetry.fail(source: "task_list_order", error: error) { [weak self] in
                     self?.installOrderListener(uid: uid)
                 }
-                self.publishTaskLists()
+                self.emit()
                 return
             }
-            self.orderedIds = orderedTaskListIds(from: snapshot?.data())
-            self.orderLoaded = true
+            self.state.orderedIds = orderedTaskListIds(from: snapshot?.data())
+            self.state.orderLoaded = true
             if snapshot.map({ !$0.metadata.isFromCache && !$0.metadata.hasPendingWrites }) ?? false {
-                self.orderFailed = false
+                self.state.orderFailed = false
                 self.orderRetry.markHealthy()
             }
-            self.publishTaskLists()
+            self.emit()
         }
     }
 
@@ -1907,14 +1980,14 @@ private final class ListenerRetryScheduler {
                 if let error {
                     self.taskListsListener?.remove()
                     self.taskListsListener = nil
-                    self.taskListsFailed = true
+                    self.state.taskListsFailed = true
                     self.taskListsRetry.fail(source: "task_lists", error: error) { [weak self] in
                         self?.installTaskListsListener(uid: uid)
                     }
-                    self.publishTaskLists()
+                    self.emit()
                     return
                 }
-                var nextTaskListsById: [String: Item] = [:]
+                var records: [String: FirestoreTaskListRecord] = [:]
                 for document in snapshot?.documents ?? [] {
                     scheduleMalformedTaskCleanup(
                         taskListId: document.documentID,
@@ -1923,28 +1996,66 @@ private final class ListenerRetryScheduler {
                         hasPendingWrites: document.metadata.hasPendingWrites
                     )
                     if let record = decodeTaskListRecord(from: document) {
-                        nextTaskListsById[document.documentID] = self.mapper(document.documentID, record)
+                        records[document.documentID] = record
                     }
                 }
-                self.taskListsById = nextTaskListsById
-                self.taskListsLoaded = true
+                self.state.records = records
+                self.state.taskListsLoaded = true
                 if snapshot.map({ !$0.metadata.isFromCache && !$0.metadata.hasPendingWrites }) ?? false {
-                    self.taskListsFailed = false
+                    self.state.taskListsFailed = false
                     self.taskListsRetry.markHealthy()
                 }
-                self.publishTaskLists()
+                self.emit()
             }
     }
+}
 
-    private func publishTaskLists() {
-        let nextTaskLists = orderedIds.compactMap { taskListsById[$0] }
+@MainActor private class OrderedTaskListViewModel<Item: Equatable>: ObservableObject {
+    @Published private(set) var taskLists: [Item] = []
+    @Published private(set) var status: LoadStatus = .idle
+    private let mapper: (String, FirestoreTaskListRecord) -> Item
+    private var currentUid: String?
+    private var subscriptionGeneration = 0
+
+    init(mapper: @escaping (String, FirestoreTaskListRecord) -> Item) {
+        self.mapper = mapper
+    }
+
+    func bind(uid: String?) {
+        guard currentUid != uid else { return }
+        reset()
+        currentUid = uid
+        guard let uid else { return }
+        status = .loading
+        let generation = subscriptionGeneration
+        TaskListsSource.shared.subscribe { [weak self] state in
+            guard let self, generation == self.subscriptionGeneration else { return false }
+            // RootView の bind より先に購読した場合は、同じ uid の状態が届くまで待つ
+            if state.uid == uid {
+                self.publishTaskLists(state)
+            }
+            return true
+        }
+    }
+
+    func reset() {
+        subscriptionGeneration += 1
+        currentUid = nil
+        taskLists = []
+        status = .idle
+    }
+
+    private func publishTaskLists(_ state: TaskListsSource.State) {
+        let nextTaskLists = state.orderedIds.compactMap { id in
+            state.records[id].map { mapper(id, $0) }
+        }
         if nextTaskLists != taskLists {
             taskLists = nextTaskLists
         }
         let nextStatus: LoadStatus
-        if orderFailed || (taskListsFailed && taskLists.isEmpty) {
+        if state.orderFailed || (state.taskListsFailed && taskLists.isEmpty) {
             nextStatus = .error
-        } else if (orderLoaded && taskListsLoaded) || !taskLists.isEmpty {
+        } else if (state.orderLoaded && state.taskListsLoaded) || !taskLists.isEmpty {
             nextStatus = .ready
         } else {
             nextStatus = status
@@ -2877,7 +2988,7 @@ struct RootView: View {
         : .taskList
     @State private var splitViewVisibility: NavigationSplitViewVisibility = .all
     @State private var pendingSharePreviewCode: String?
-    @State private var pendingShareCode: String?
+    @State private var hasAppliedRemoteStartupView = false
     @StateObject private var translations = Translations()
     @Binding private var pendingDeepLink: PendingDeepLink?
 
@@ -3013,9 +3124,30 @@ struct RootView: View {
         if let settings {
             theme = settings.theme
             translations.load(language: settings.language)
+            applyRemoteStartupView(settings.startupView)
         } else if settingsStore.hasError {
             theme = "system"
             translations.load(language: "ja")
+        }
+    }
+
+    private func applyRemoteStartupView(_ startupView: String) {
+        guard !hasAppliedRemoteStartupView else { return }
+        hasAppliedRemoteStartupView = true
+        let isAtDefault =
+            selectedRegularPane == .taskList
+            && selectedTaskListId == "__initial__"
+            && (path.isEmpty || path == AppRoute.initialPath)
+        guard isAtDefault else { return }
+        switch normalizedStartupView(startupView) {
+        case "calendar":
+            path = [.calendar]
+            selectedRegularPane = .calendar
+        case "taskLists":
+            path = []
+            selectedRegularPane = .taskList
+        default:
+            break
         }
     }
 
@@ -3084,16 +3216,15 @@ struct RootView: View {
         NavigationStack(path: $path) {
             TaskListsView(
                 path: $path,
-                pendingShareCode: $pendingShareCode,
                 isLoggedIn: isLoggedIn,
                 currentUserId: currentUserId
             )
+            .id(currentUserId)
             .navigationDestination(for: AppRoute.self) { route in
                 switch route {
                 case .taskLists:
                     TaskListsView(
                         path: $path,
-                        pendingShareCode: $pendingShareCode,
                         isLoggedIn: isLoggedIn,
                         currentUserId: currentUserId
                     )
@@ -3119,7 +3250,6 @@ struct RootView: View {
         NavigationSplitView(columnVisibility: $splitViewVisibility) {
             TaskListsView(
                 path: $path,
-                pendingShareCode: $pendingShareCode,
                 isLoggedIn: isLoggedIn,
                 currentUserId: currentUserId,
                 selectedTaskListId: selectedRegularPane == .taskList ? selectedTaskListId : nil,
@@ -3140,6 +3270,7 @@ struct RootView: View {
                     selectedRegularPane = .reminders
                 }
             )
+            .id(currentUserId)
             .navigationSplitViewColumnWidth(360)
         } detail: {
             ZStack {
@@ -3180,9 +3311,18 @@ struct RootView: View {
         guard authHandle == nil else { return }
         authHandle = Auth.auth().addStateDidChangeListener { _, user in
             Task { @MainActor in
+                let uidChanged = user?.uid != currentUserId
                 isLoggedIn = user != nil
                 currentUserId = user?.uid
                 settingsStore.bind(uid: user?.uid, initialLanguage: translations.language)
+                TaskListsSource.shared.bind(uid: user?.uid)
+                if uidChanged {
+                    path = AppRoute.initialPath
+                    selectedTaskListId = "__initial__"
+                    selectedRegularPane = .taskList
+                    pendingSharePreviewCode = nil
+                    hasAppliedRemoteStartupView = false
+                }
                 if user == nil {
                     AutoSortOverrideStore.shared.clearAll()
                     theme = "system"
@@ -3195,6 +3335,7 @@ struct RootView: View {
 
     private func stopListening() {
         settingsStore.reset()
+        TaskListsSource.shared.bind(uid: nil)
         if let handle = authHandle {
             Auth.auth().removeStateDidChangeListener(handle)
             authHandle = nil
@@ -3270,11 +3411,28 @@ private enum TaskListDetailMetrics {
     static let completionTouchHeight: CGFloat = 48
     static let completionTouchWidth: CGFloat = 32
     static let completionDotSize: CGFloat = 20
+    // 当たり判定は handle・checkbox それぞれの中心から 48 の列を取り、重なる範囲を両者の中心の中点で分ける
+    // （見た目の幅は変えない。checkbox は本文の開始側 8 に重ねる）
+    static let dragHitLeadingOutset: CGFloat = 12
+    static let dragHitTrailingOutset: CGFloat = 2
+    static let completionHitLeadingOutset: CGFloat = -2
+    static let completionHitTrailingOutset: CGFloat = 8
     static let trailingDateButtonWidth: CGFloat = 48
     static let trailingDateButtonHeight: CGFloat = 48
     static let trailingDateIconSize: CGFloat = AppIconMetrics.compactActionIconSize
     static let contentHorizontalPadding: CGFloat = 16
     static let contentBottomPadding: CGFloat = 40
+}
+
+nonisolated private struct TaskRowHitShape: Shape {
+    let leading: CGFloat
+    let trailing: CGFloat
+
+    var layoutDirectionBehavior: LayoutDirectionBehavior { .mirrors }
+
+    func path(in rect: CGRect) -> Path {
+        Path(CGRect(x: rect.minX - leading, y: rect.minY, width: rect.width + leading + trailing, height: rect.height))
+    }
 }
 
 private struct ScreenScaffold<Content: View>: View {
@@ -3347,6 +3505,7 @@ private struct AuthTextField: View {
             .textContentType(contentType)
             .disabled(disabled)
             .appField()
+            .accessibilityLabel(label)
         }
     }
 }
@@ -3433,6 +3592,29 @@ private struct TaskListIndicatorRow: View {
     }
 }
 
+// ページの背景はインジケータ行の下へ届かないため、スワイプ量に合わせて移動元・移動先の 2 色に分けて描く
+private struct TaskListTopChromeBackground: View {
+    let taskLists: [TaskListDetail]
+    let progress: TaskListPagerProgress
+
+    var body: some View {
+        GeometryReader { proxy in
+            let base = Int(progress.value.rounded(.down))
+            let fraction = progress.value - Double(base)
+            HStack(spacing: 0) {
+                resolveTaskListBackgroundColor(background(at: base))
+                    .frame(width: proxy.size.width * CGFloat(1 - fraction))
+                resolveTaskListBackgroundColor(background(at: base + 1))
+            }
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func background(at index: Int) -> String? {
+        taskLists.indices.contains(index) ? taskLists[index].background : nil
+    }
+}
+
 private struct TaskListTopChrome: View {
     let showsIndicator: Bool
     let taskLists: [TaskListDetail]
@@ -3461,6 +3643,7 @@ private struct TaskListTopChrome: View {
             }
         }
         .frame(maxWidth: .infinity)
+        .background(TaskListTopChromeBackground(taskLists: taskLists, progress: progress))
     }
 }
 
@@ -3972,7 +4155,6 @@ private struct TaskListColorPicker: View {
 
 private struct TaskListsView: View {
     @Binding var path: [AppRoute]
-    @Binding var pendingShareCode: String?
     let isLoggedIn: Bool
     let currentUserId: String?
     let selectedTaskListId: String?
@@ -3986,7 +4168,7 @@ private struct TaskListsView: View {
     @EnvironmentObject var translations: Translations
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var viewModel = OrderedTaskListViewModel<TaskListSummary>(mapper: mapTaskListSummary)
-    @State private var pendingTaskListOrder: [TaskListSummary]? = nil
+    @State private var pendingTaskListOrder: [String]? = nil
     @State private var taskListOrderMutationRevision = 0
     @State private var showCreateSheet = false
     @State private var awaitingTaskList: (id: String, failureRevision: Int)?
@@ -4001,7 +4183,6 @@ private struct TaskListsView: View {
 
     init(
         path: Binding<[AppRoute]>,
-        pendingShareCode: Binding<String?>,
         isLoggedIn: Bool,
         currentUserId: String?,
         selectedTaskListId: String? = nil,
@@ -4014,7 +4195,6 @@ private struct TaskListsView: View {
         onOpenReminders: (() -> Void)? = nil
     ) {
         _path = path
-        _pendingShareCode = pendingShareCode
         self.isLoggedIn = isLoggedIn
         self.currentUserId = currentUserId
         self.selectedTaskListId = selectedTaskListId
@@ -4028,7 +4208,11 @@ private struct TaskListsView: View {
     }
 
     private var displayTaskLists: [TaskListSummary] {
-        pendingTaskListOrder ?? viewModel.taskLists
+        guard let ids = pendingTaskListOrder else { return viewModel.taskLists }
+        let taskListsById = Dictionary(uniqueKeysWithValues: viewModel.taskLists.map { ($0.id, $0) })
+        let ordered = ids.compactMap { taskListsById[$0] }
+        let orderedIds = Set(ordered.map(\.id))
+        return ordered + viewModel.taskLists.filter { !orderedIds.contains($0.id) }
     }
 
     private func openTaskList(_ taskListId: String) {
@@ -4238,14 +4422,6 @@ private struct TaskListsView: View {
 
             onSelectTaskList(taskLists[0].id)
         }
-        .onChange(of: pendingShareCode, initial: true) { _, shareCode in
-            consumePendingShareCode(shareCode)
-        }
-        .onChange(of: isLoggedIn) { _, nextIsLoggedIn in
-            if nextIsLoggedIn {
-                consumePendingShareCode(pendingShareCode)
-            }
-        }
         .sheet(isPresented: $showCreateSheet) {
             AppDialog(
                 title: translations.t("app.createTaskList"),
@@ -4262,6 +4438,7 @@ private struct TaskListsView: View {
                             text: $createName,
                             prompt: Text(translations.t("app.taskListNamePlaceholder")).foregroundStyle(AppPalette.placeholder)
                         )
+                        .accessibilityLabel(translations.t("app.taskListName"))
                         .submitLabel(.done)
                         .onSubmit(submitCreateTaskList)
                         .appField()
@@ -4294,6 +4471,7 @@ private struct TaskListsView: View {
                             text: $joinListInput,
                             prompt: Text(translations.t("app.shareCodePlaceholder")).foregroundStyle(AppPalette.placeholder)
                         )
+                        .accessibilityLabel(translations.t("taskList.shareCode"))
                         .textInputAutocapitalization(.characters)
                         .disableAutocorrection(true)
                         .submitLabel(.join)
@@ -4404,7 +4582,7 @@ private struct TaskListsView: View {
         guard target >= 0 && target < ordered.count else { return }
         ordered.swapAt(index, target)
         triggerSelectionFeedback()
-        pendingTaskListOrder = ordered
+        pendingTaskListOrder = ordered.map(\.id)
         persistTaskListOrder(ordered.map(\.id))
     }
 
@@ -4413,7 +4591,7 @@ private struct TaskListsView: View {
         ordered.move(fromOffsets: source, toOffset: destination)
         guard ordered.map(\.id) != displayTaskLists.map(\.id) else { return }
         triggerSelectionFeedback()
-        pendingTaskListOrder = ordered
+        pendingTaskListOrder = ordered.map(\.id)
         persistTaskListOrder(ordered.map(\.id))
     }
 
@@ -4427,7 +4605,7 @@ private struct TaskListsView: View {
             updateFields["\(id).order"] = Double(i + 1)
         }
         let updates = updateFields
-        pendingTaskListOrder = displayTaskLists
+        pendingTaskListOrder = ids
         TaskListMutationQueues.queue(for: "taskListOrder:\(uid)").enqueue(
             { completion in
                 Firestore.firestore().collection("taskListOrder").document(uid).updateData(updates, completion: completion)
@@ -4494,40 +4672,6 @@ private struct TaskListsView: View {
             openTaskList(awaitingTaskList.id)
         } else if syncFailures.failureRevision != awaitingTaskList.failureRevision {
             self.awaitingTaskList = nil
-        }
-    }
-
-    private func consumePendingShareCode(_ shareCode: String?) {
-        guard isLoggedIn, let shareCode else {
-            return
-        }
-
-        guard let normalized = normalizedShareCode(shareCode) else {
-            pendingShareCode = nil
-            return
-        }
-
-        pendingShareCode = nil
-        Task {
-            do {
-                guard let taskListId = try await fetchTaskListIdByShareCode(normalized) else {
-                    joinListInput = normalized
-                    joinListError = translations.t("pages.sharecode.notFound")
-                    showJoinSheet = true
-                    return
-                }
-                if !viewModel.taskLists.contains(where: { $0.id == taskListId }) {
-                    try await addSharedTaskListToOrder(taskListId: taskListId, joinCode: normalized)
-                    logShareCodeJoin()
-                }
-                showJoinSheet = false
-                joinListError = nil
-                openTaskList(taskListId)
-            } catch {
-                joinListInput = normalized
-                joinListError = translations.t("pages.sharecode.addToOrderError")
-                showJoinSheet = true
-            }
         }
     }
 }
@@ -4604,6 +4748,7 @@ private struct DetailPagerContent: View {
     let autoSort: Bool
     let showsIndicator: Bool
     let ignoresSafeAreaBackground: Bool
+    let onAddReminder: (ReminderDraft) -> Void
 
     var body: some View {
         VStack(spacing: 0) {
@@ -4613,7 +4758,8 @@ private struct DetailPagerContent: View {
                         taskList: taskList,
                         taskInsertPosition: taskInsertPosition,
                         autoSort: autoSort,
-                        focusedNewTaskListId: $focusedNewTaskListId
+                        focusedNewTaskListId: $focusedNewTaskListId,
+                        onAddReminder: onAddReminder
                     )
                     .mask {
                         if showsIndicator {
@@ -4710,6 +4856,8 @@ private struct TaskListDetailPagerBody: View {
     @Binding var selectedTaskListId: String
     let showsIndicator: Bool
     let ignoresSafeAreaBackground: Bool
+    @State private var reminderTarget: ReminderEditTarget? = nil
+    @State private var reminderNotificationError: String? = nil
 
     var body: some View {
         Group {
@@ -4735,19 +4883,57 @@ private struct TaskListDetailPagerBody: View {
                         fallback: settingsViewModel.settings?.autoSort ?? true
                     ),
                     showsIndicator: showsIndicator,
-                    ignoresSafeAreaBackground: ignoresSafeAreaBackground
+                    ignoresSafeAreaBackground: ignoresSafeAreaBackground,
+                    onAddReminder: { reminderTarget = .draft($0) }
                 )
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .sheet(item: $reminderTarget) { target in
+            ReminderEditorSheet(
+                reminder: nil,
+                draft: target.draft,
+                taskLists: viewModel.taskLists.map {
+                    TaskListSummary(
+                        id: $0.id,
+                        name: $0.name,
+                        remainingTaskCount: 0,
+                        background: $0.background
+                    )
+                },
+                onSubmit: submitReminder,
+                onDelete: {},
+                onCancel: { reminderTarget = nil }
+            )
+            .environmentObject(translations)
+        }
+        .alert(
+            reminderNotificationError ?? "",
+            isPresented: Binding(
+                get: { reminderNotificationError != nil },
+                set: { if !$0 { reminderNotificationError = nil } }
+            )
+        ) {
+            Button(translations.t("common.close"), role: .cancel) {}
+        }
         .onAppear {
             viewModel.bind(uid: currentUserId)
         }
         .onChange(of: currentUserId) { _, nextUid in
             viewModel.bind(uid: nextUid)
         }
-        .onDisappear {
-            viewModel.reset()
+    }
+
+    private func submitReminder(_ values: ReminderValues) {
+        guard let uid = currentUserId else { return }
+        writeReminder(uid: uid, reminder: nil, values: values)
+        logReminderCreate(repeat: values.recurrence.freq)
+        reminderTarget = nil
+        guard settingsViewModel.settings.map({ !$0.notifyReminders }) ?? false else { return }
+        Task { @MainActor in
+            if let messageKey = await enableNotificationPreference(uid: uid, preference: "notifyReminders") {
+                reminderNotificationError = translations.t(messageKey)
+            }
         }
     }
 }
@@ -4900,11 +5086,13 @@ private struct TaskListDetailPage: View {
     let allowsTaskEditing: Bool
     let allowsTaskListDeletion: Bool
     let allowsShareCodeManagement: Bool
+    let onAddReminder: ((ReminderDraft) -> Void)?
     @FocusState.Binding var focusedNewTaskListId: String?
     @State private var newTaskText = ""
     @State private var editingTaskId: String? = nil
     @State private var editingText: String = ""
     @State private var actionSheetState: ActionSheetState? = nil
+    @State private var pendingReminderDraft: ReminderDraft? = nil
     @State private var showDeleteCompletedAlert = false
     @State private var draggingTaskId: String? = nil
     @State private var taskDragOffset: CGFloat = 0
@@ -4933,8 +5121,10 @@ private struct TaskListDetailPage: View {
         focusedNewTaskListId: FocusState<String?>.Binding,
         allowsTaskEditing: Bool = true,
         allowsTaskListDeletion: Bool = true,
-        allowsShareCodeManagement: Bool = true
+        allowsShareCodeManagement: Bool = true,
+        onAddReminder: ((ReminderDraft) -> Void)? = nil
     ) {
+        self.onAddReminder = onAddReminder
         self.taskList = taskList
         self.taskInsertPosition = taskInsertPosition
         self.autoSort = autoSort
@@ -5051,6 +5241,7 @@ private struct TaskListDetailPage: View {
     }
 
     private func handleTaskDragChanged(task: TaskSummary, displayTasks: [TaskSummary], fingerY: CGFloat) {
+        guard allowsTaskEditing else { return }
         if draggingTaskId == nil {
             triggerMediumImpact()
             heldTaskRevision += 1
@@ -5108,6 +5299,14 @@ private struct TaskListDetailPage: View {
         return calendarTaskDateLabel(date, language: translations.language)
     }
 
+    private func taskAccessibilityText(_ task: TaskSummary) -> String {
+        if !task.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return task.text
+        }
+        return task.date.isEmpty
+            ? translations.t("pages.tasklist.noDate") : formatDateDisplay(task.date)
+    }
+
     @ViewBuilder
     private func completionButton(_ task: TaskSummary) -> some View {
         let strokeWidth = task.completed ? 0.0 : 1.0
@@ -5135,14 +5334,21 @@ private struct TaskListDetailPage: View {
                     .frame(width: TaskListDetailMetrics.completionDotSize, height: TaskListDetailMetrics.completionDotSize)
             }
             .frame(width: TaskListDetailMetrics.completionTouchWidth, height: TaskListDetailMetrics.completionTouchHeight)
+            .contentShape(
+                TaskRowHitShape(
+                    leading: TaskListDetailMetrics.completionHitLeadingOutset,
+                    trailing: TaskListDetailMetrics.completionHitTrailingOutset
+                )
+            )
             .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.65), value: task.completed)
         }
         .buttonStyle(CompletionPressStyle())
+        .zIndex(1)
         .disabled(!allowsTaskEditing)
         .alignmentGuide(.taskRowContentCenter) { dimensions in
             dimensions[VerticalAlignment.center]
         }
-        .accessibilityLabel(task.text)
+        .accessibilityLabel(taskAccessibilityText(task))
         .accessibilityValue(accessibilityValue)
     }
 
@@ -5206,6 +5412,7 @@ private struct TaskListDetailPage: View {
                 else {
                     await MainActor.run {
                         removingList = false
+                        removeListError = translations.t("common.error")
                     }
                     return
                 }
@@ -5298,9 +5505,16 @@ private struct TaskListDetailPage: View {
             )
         } else {
             let displayTaskIds = displayTasks.map(\.id)
+            let displayTaskIndexes = Dictionary(
+                uniqueKeysWithValues: displayTasks.enumerated().map { ($0.element.id, $0.offset) })
             LazyVStack(spacing: TaskListDetailMetrics.taskRowGap) {
                 ForEach(holdTaskPositions(displayTasks, heldIndexes: heldTaskIndexes)) { task in
-                    taskRow(task, displayTasks: displayTasks, displayTaskIds: displayTaskIds)
+                    taskRow(
+                        task,
+                        displayTasks: displayTasks,
+                        displayTaskIds: displayTaskIds,
+                        displayTaskIndexes: displayTaskIndexes
+                    )
                 }
             }
             if displayTasks.allSatisfy(\.completed) {
@@ -5310,48 +5524,57 @@ private struct TaskListDetailPage: View {
         }
     }
 
-    private func taskRow(_ task: TaskSummary, displayTasks: [TaskSummary], displayTaskIds: [String]) -> some View {
+    private func taskRow(
+        _ task: TaskSummary,
+        displayTasks: [TaskSummary],
+        displayTaskIds: [String],
+        displayTaskIndexes: [String: Int]
+    ) -> some View {
         HStack(alignment: .taskRowContentCenter, spacing: TaskListDetailMetrics.taskRowSpacing) {
-            DragHandleIcon()
-                .foregroundStyle(mutedIconColor)
-                .frame(width: TaskListDetailMetrics.dragTouchWidth, height: TaskListDetailMetrics.dragTouchHeight)
-                .alignmentGuide(.taskRowContentCenter) { dimensions in
-                    dimensions[VerticalAlignment.center]
-                }
-                .contentShape(Rectangle())
-                .accessibilityLabel(translations.t("app.dragHint"))
-                .accessibilityActions {
-                    if allowsTaskEditing {
-                        if let index = displayTasks.firstIndex(where: { $0.id == task.id }),
+            if allowsTaskEditing {
+                DragHandleIcon()
+                    .foregroundStyle(mutedIconColor)
+                    .frame(width: TaskListDetailMetrics.dragTouchWidth, height: TaskListDetailMetrics.dragTouchHeight)
+                    .alignmentGuide(.taskRowContentCenter) { dimensions in
+                        dimensions[VerticalAlignment.center]
+                    }
+                    .contentShape(
+                        TaskRowHitShape(
+                            leading: TaskListDetailMetrics.dragHitLeadingOutset,
+                            trailing: TaskListDetailMetrics.dragHitTrailingOutset
+                        )
+                    )
+                    .accessibilityLabel(translations.t("app.dragHint"))
+                    .accessibilityActions {
+                        if let index = displayTaskIndexes[task.id],
                             index > 0,
                             canReorderTasks(task, displayTasks[index - 1], autoSort: autoSort)
                         {
                             Button(translations.t("a11y.moveUp")) { moveTask(task, by: -1) }
                         }
-                        if let index = displayTasks.firstIndex(where: { $0.id == task.id }),
+                        if let index = displayTaskIndexes[task.id],
                             index + 1 < displayTasks.count,
                             canReorderTasks(task, displayTasks[index + 1], autoSort: autoSort)
                         {
                             Button(translations.t("a11y.moveDown")) { moveTask(task, by: 1) }
                         }
                     }
-                }
-                .focusable()
-                .disabled(!allowsTaskEditing)
-                .onKeyPress(keys: [.upArrow, .downArrow]) { press in
-                    guard press.modifiers.contains(.option) else { return .ignored }
-                    moveTask(task, by: press.key == .upArrow ? -1 : 1)
-                    return .handled
-                }
-                .gesture(
-                    DragGesture(minimumDistance: 2, coordinateSpace: .named("taskList"))
-                        .onChanged { value in
-                            handleTaskDragChanged(task: task, displayTasks: displayTasks, fingerY: value.location.y)
-                        }
-                        .onEnded { _ in
-                            handleTaskDragEnded()
-                        }
-                )
+                    .focusable()
+                    .onKeyPress(keys: [.upArrow, .downArrow]) { press in
+                        guard press.modifiers.contains(.option) else { return .ignored }
+                        moveTask(task, by: press.key == .upArrow ? -1 : 1)
+                        return .handled
+                    }
+                    .gesture(
+                        DragGesture(minimumDistance: 2, coordinateSpace: .named("taskList"))
+                            .onChanged { value in
+                                handleTaskDragChanged(task: task, displayTasks: displayTasks, fingerY: value.location.y)
+                            }
+                            .onEnded { _ in
+                                handleTaskDragEnded()
+                            }
+                    )
+            }
 
             completionButton(task)
 
@@ -5367,6 +5590,7 @@ private struct TaskListDetailPage: View {
                     if editingTaskId == task.id {
                         TextField("", text: $editingText, axis: .vertical)
                             .focused($isTextFieldFocused)
+                            .accessibilityLabel(translations.t("a11y.editTask"))
                             .submitLabel(.done)
                             .onChange(of: editingText) { _, text in
                                 guard text.contains("\n") else { return }
@@ -5397,7 +5621,7 @@ private struct TaskListDetailPage: View {
                                 }
                             )
                             .accessibilityAddTraits(.isButton)
-                            .accessibilityLabel("\(translations.t("a11y.editTask")): \(task.text)")
+                            .accessibilityLabel("\(translations.t("a11y.editTask")): \(taskAccessibilityText(task))")
                     } else {
                         Button {
                             startEdit(task)
@@ -5406,7 +5630,7 @@ private struct TaskListDetailPage: View {
                         }
                         .buttonStyle(.plain)
                         .disabled(!allowsTaskEditing)
-                        .accessibilityLabel("\(translations.t("a11y.editTask")): \(task.text)")
+                        .accessibilityLabel("\(translations.t("a11y.editTask")): \(taskAccessibilityText(task))")
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: TaskListDetailMetrics.taskContentHeight, alignment: .leading)
@@ -5570,7 +5794,6 @@ private struct TaskListDetailPage: View {
             commitEdit(task)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .focusEffectDisabled()
         .taskListColorScheme(taskList.background)
         .alert(translations.t("pages.tasklist.deleteCompletedConfirmTitle"), isPresented: $showDeleteCompletedAlert) {
             Button(translations.t("auth.button.delete"), role: .destructive) { confirmDeleteCompleted() }
@@ -5586,7 +5809,14 @@ private struct TaskListDetailPage: View {
         .sheet(isPresented: $showEditSheet) {
             editSheet
         }
-        .sheet(item: $actionSheetState) { actionState in
+        .sheet(
+            item: $actionSheetState,
+            onDismiss: {
+                guard let draft = pendingReminderDraft else { return }
+                pendingReminderDraft = nil
+                onAddReminder?(draft)
+            }
+        ) { actionState in
             taskActionSheet(actionState)
         }
         .sheet(isPresented: $showShareSheet) {
@@ -5604,6 +5834,7 @@ private struct TaskListDetailPage: View {
             text: $newTaskText,
             prompt: Text(translations.t("pages.tasklist.addTaskPlaceholder")).foregroundStyle(AppPalette.placeholder)
         )
+        .accessibilityLabel(translations.t("pages.tasklist.addTaskPlaceholder"))
         .focused($focusedNewTaskListId, equals: taskList.id)
         .onSubmit { addTask() }
         .onChange(of: focusedNewTaskListId) { _, _ in
@@ -5751,6 +5982,7 @@ private struct TaskListDetailPage: View {
                         text: $editName,
                         prompt: Text(translations.t("app.taskListNamePlaceholder")).foregroundStyle(AppPalette.placeholder)
                     )
+                    .accessibilityLabel(translations.t("app.taskListName"))
                     .submitLabel(.done)
                     .onSubmit(saveTaskListDetails)
                     .appField()
@@ -5803,6 +6035,20 @@ private struct TaskListDetailPage: View {
                 }
                 SheetCalendar(selectedDate: parseTaskInputDate(task.date)) { date in
                     commitDate(task, dateStr: date.map { formatTaskInputDate($0) } ?? "") { actionSheetState = nil }
+                }
+                if onAddReminder != nil {
+                    Button {
+                        pendingReminderDraft = ReminderDraft(text: trimmedText, date: task.date)
+                        actionSheetState = nil
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "bell")
+                                .accessibilityHidden(true)
+                            Text(translations.t("reminders.add"))
+                        }
+                    }
+                    .buttonStyle(AppButtonStyle(variant: .ghost))
+                    .padding(.leading, -12)
                 }
             }
             .padding(.horizontal, 16)
@@ -5924,6 +6170,7 @@ private struct TaskListDetailPage: View {
     }
 
     private func startEdit(_ task: TaskSummary) {
+        guard allowsTaskEditing else { return }
         if let currentId = editingTaskId, currentId != task.id,
             let currentTask = displayTasks.first(where: { $0.id == currentId })
         {
@@ -6062,7 +6309,13 @@ private struct TaskListDetailPage: View {
 
     private func commitDeleteCompleted(_ completedIds: Set<String>) {
         let previousTasks = displayTasks
-        let remaining = previousTasks.filter { !completedIds.contains($0.id) }
+        let deletableIds = Set(
+            previousTasks.filter { $0.completed && completedIds.contains($0.id) }.map(\.id))
+        guard !deletableIds.isEmpty else {
+            exitingTaskIds = []
+            return
+        }
+        let remaining = previousTasks.filter { !deletableIds.contains($0.id) }
         let normalized = normalizeTasks(remaining, autoSort: autoSort)
         setPendingTasks(normalized)
         exitingTaskIds = []
@@ -6070,11 +6323,12 @@ private struct TaskListDetailPage: View {
             buildTaskUpdateData(
                 previousTasks: previousTasks,
                 tasks: normalized,
-                deletedTaskIds: Array(completedIds)
+                deletedTaskIds: Array(deletableIds)
             ))
     }
 
     private func moveTask(_ task: TaskSummary, by delta: Int) {
+        guard allowsTaskEditing else { return }
         var ordered = displayTasks
         guard let index = ordered.firstIndex(where: { $0.id == task.id }) else { return }
         let target = index + delta
@@ -6088,6 +6342,7 @@ private struct TaskListDetailPage: View {
     }
 
     private func persistTaskOrder(_ ids: [String]) {
+        guard allowsTaskEditing else { return }
         let currentTasks = displayTasks
         guard ids.count == currentTasks.count,
             Set(ids).count == currentTasks.count
@@ -6581,6 +6836,14 @@ private final class SettingsViewModel: ObservableObject {
         installSettingsListener(uid: uid)
     }
 
+    func refreshUserEmail() {
+        guard currentUid != nil else { return }
+        let email = Auth.auth().currentUser?.email ?? ""
+        if email != userEmail {
+            userEmail = email
+        }
+    }
+
     func reset() {
         retry.cancel()
         settingsListener?.remove()
@@ -6865,6 +7128,7 @@ private struct SettingsView: View {
     @State private var isCheckingPendingWrites = false
     @State private var hasUnsyncedChanges = false
     @ObservedObject private var networkStatus = NetworkStatus.shared
+    @Environment(\.scenePhase) private var scenePhase
 
     private var actionsDisabled: Bool {
         isSigningOut || isDeletingAccount || isCheckingPendingWrites
@@ -7163,6 +7427,7 @@ private struct SettingsView: View {
                         text: $newEmail,
                         prompt: Text(translations.t("settings.emailChange.newEmailPlaceholder")).foregroundStyle(AppPalette.placeholder)
                     )
+                    .accessibilityLabel(translations.t("settings.emailChange.newEmailLabel"))
                     .textContentType(.emailAddress)
                     .keyboardType(.emailAddress)
                     .textInputAutocapitalization(.never)
@@ -7190,6 +7455,11 @@ private struct SettingsView: View {
             }
         }
         .padding(.vertical, 4)
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                viewModel.refreshUserEmail()
+            }
+        }
     }
 
     private func requestSignOut() {
@@ -7474,6 +7744,7 @@ private struct ApiTokensView: View {
                         text: $name,
                         prompt: Text(translations.t("settings.apiTokens.namePlaceholder")).foregroundStyle(AppPalette.placeholder)
                     )
+                    .accessibilityLabel(translations.t("settings.apiTokens.nameLabel"))
                     .textInputAutocapitalization(.never)
                     .disableAutocorrection(true)
                     .disabled(isCreating || isDeleting)
@@ -7797,7 +8068,7 @@ private struct CalendarDayCell: View {
     }
 
     private var dayAccessibilityLabel: String {
-        var parts = ["\(calendar.component(.day, from: day))"]
+        var parts = [calendarDayAccessibilityLabel(day, language: translations.language)]
         if isToday { parts.append(translations.t("a11y.today")) }
         if !dots.isEmpty { parts.append(translations.t("a11y.hasTasks")) }
         return parts.joined(separator: ", ")
@@ -8009,6 +8280,22 @@ private enum CalendarTaskRowMetrics {
     static let rowBottomPadding: CGFloat = 4
 }
 
+@MainActor private var calendarDayLabelFormatters: [String: DateFormatter] = [:]
+
+@MainActor private func calendarDayAccessibilityLabel(_ date: Date, language: String) -> String {
+    let identifier = localeIdentifier(for: language)
+    if let cached = calendarDayLabelFormatters[identifier] {
+        return cached.string(from: date)
+    }
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: identifier)
+    formatter.calendar = currentGregorianCalendar(locale: formatter.locale)
+    formatter.timeZone = .autoupdatingCurrent
+    formatter.setLocalizedDateFormatFromTemplate("yMMMMEEEEd")
+    calendarDayLabelFormatters[identifier] = formatter
+    return formatter.string(from: date)
+}
+
 @MainActor private var calendarTaskDateFormatters: [String: DateFormatter] = [:]
 
 @MainActor private func calendarTaskDateLabel(_ date: Date, language: String) -> String {
@@ -8078,6 +8365,16 @@ private struct CalendarTaskRow: View {
     let onToggleComplete: () -> Void
     let onOpenActions: () -> Void
 
+    private var taskAccessibilityText: String {
+        if !task.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return task.text
+        }
+        if let dateValue = task.dateValue {
+            return calendarTaskDateLabel(dateValue, language: translations.language)
+        }
+        return translations.t("pages.tasklist.noDate")
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .center, spacing: 0) {
@@ -8099,7 +8396,7 @@ private struct CalendarTaskRow: View {
                         Image(systemName: "pin.fill")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(AppPalette.subtleText)
-                            .accessibilityLabel(translations.t("pages.tasklist.unpinTask"))
+                            .accessibilityHidden(true)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -8154,7 +8451,7 @@ private struct CalendarTaskRow: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(CompletionPressStyle())
-                .accessibilityLabel(task.text)
+                .accessibilityLabel(taskAccessibilityText)
                 .accessibilityValue(translations.t(task.completed ? "pages.tasklist.markIncomplete" : "pages.tasklist.markComplete"))
 
                 Group {
@@ -8187,7 +8484,7 @@ private struct CalendarTaskRow: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(translations.t("a11y.editTask")): \(task.text)")
+                .accessibilityLabel("\(translations.t("a11y.editTask")): \(taskAccessibilityText)")
             }
         }
         .padding(.bottom, CalendarTaskRowMetrics.rowBottomPadding)
@@ -8311,6 +8608,7 @@ private struct CalendarTaskSheet: View {
                         text: $text,
                         prompt: Text(translations.t("pages.tasklist.addTaskPlaceholder")).foregroundStyle(AppPalette.placeholder)
                     )
+                    .accessibilityLabel(translations.t("pages.tasklist.addTaskPlaceholder"))
                     .focused($isTextFieldFocused)
                     .submitLabel(.done)
                     .onSubmit(submit)
@@ -8747,19 +9045,31 @@ private final class RemindersViewModel: ObservableObject {
     }
 }
 
+private struct ReminderDraft: Hashable {
+    let text: String
+    let date: String
+}
+
 private enum ReminderEditTarget: Identifiable {
     case new
     case existing(ReminderItem)
+    case draft(ReminderDraft)
 
     var id: String {
         switch self {
         case .new: return "new"
         case .existing(let reminder): return reminder.id
+        case .draft: return "draft"
         }
     }
 
     var reminder: ReminderItem? {
         if case .existing(let reminder) = self { return reminder }
+        return nil
+    }
+
+    var draft: ReminderDraft? {
+        if case .draft(let draft) = self { return draft }
         return nil
     }
 }
@@ -8814,6 +9124,7 @@ private struct RemindersView: View {
         .sheet(item: $editTarget) { target in
             ReminderEditorSheet(
                 reminder: target.reminder,
+                draft: target.draft,
                 taskLists: taskListsViewModel.taskLists,
                 onSubmit: { values in submit(target: target, values: values) },
                 onDelete: {
@@ -8967,6 +9278,7 @@ private struct ReminderEditorSheet: View {
 
     init(
         reminder: ReminderItem?,
+        draft: ReminderDraft? = nil,
         taskLists: [TaskListSummary],
         onSubmit: @escaping (ReminderValues) -> Void,
         onDelete: @escaping () -> Void,
@@ -8977,13 +9289,13 @@ private struct ReminderEditorSheet: View {
         self.onSubmit = onSubmit
         self.onDelete = onDelete
         self.onCancel = onCancel
-        let initialDate = reminder.flatMap { parseTaskInputDate($0.date) } ?? Date()
+        let initialDate = parseTaskInputDate(reminder?.date ?? draft?.date ?? "") ?? Date()
         let initialPreset = reminder.map { detectRepeatPreset($0.recurrence, date: initialDate) } ?? .none
         let custom =
             initialPreset == .custom
             ? reminder?.recurrence ?? .none
             : ReminderRecurrence(freq: "weekly", interval: 1, weekdays: [isoWeekday(of: initialDate)], monthlyBy: "day")
-        _text = State(initialValue: reminder?.text ?? "")
+        _text = State(initialValue: reminder?.text ?? draft.map { String($0.text.prefix(reminderTextMaxLength)) } ?? "")
         let timeParts = (reminder?.time ?? "09:00").split(separator: ":").compactMap { Int($0) }
         _time = State(
             initialValue: currentGregorianCalendar().date(
@@ -9269,9 +9581,6 @@ private struct CalendarScreenView: View {
         calendarContent
             .onAppear {
                 viewModel.bind(uid: currentUserId)
-            }
-            .onDisappear {
-                viewModel.reset()
             }
             .onChange(of: currentUserId) { _, nextUid in
                 viewModel.bind(uid: nextUid)
@@ -9743,7 +10052,8 @@ private func disabledNotificationFields(key: String, settings: SettingsViewModel
     let otherEnabled = key == "notifyReminders" ? settings.notifySharedListUpdates : settings.notifyReminders
     var fields: [String: Any] = [key: false]
     if !otherEnabled {
-        fields["notificationDevices"] = [String: Any]()
+        // setData(merge:) は空の map で既存の端末を消さないため、field ごと削除する
+        fields["notificationDevices"] = FieldValue.delete()
     }
     return fields
 }

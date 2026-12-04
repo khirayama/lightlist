@@ -39,7 +39,12 @@ export const notifySharedTaskListUpdates = onDocumentWrittenWithAuthContext(
       return;
     }
     if (!hasVisibleTaskListChange(before, after)) return;
-    await notifyTaskListMembers(taskListId, after, actorUid);
+    await notifyTaskListMembers(taskListId, after, actorUid).catch((error: unknown) => {
+      logger.error("task list notification failed", {
+        taskListId,
+        code: isRecord(error) && typeof error.code === "string" ? error.code : "unknown",
+      });
+    });
   },
 );
 
@@ -65,7 +70,7 @@ export const deliverReminders = onSchedule(
 
 export const deleteApiTokensOnUserDelete = functionsV1
   .region("asia-northeast1")
-  .runWith({ maxInstances: 1, memory: "256MB", timeoutSeconds: 30 })
+  .runWith({ maxInstances: 1, memory: "256MB", timeoutSeconds: 30, failurePolicy: true })
   .auth.user()
   .onDelete(async (user) => {
     const db = getFirestore();

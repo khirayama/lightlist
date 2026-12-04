@@ -31,8 +31,8 @@ export const stopLightlistBilling = onMessagePublished<BudgetNotification>(
   },
   async (event) => {
     if (
-      event.data.message.attributes.billingAccountId !== billingAccountId ||
-      event.data.message.attributes.budgetId !== "80977236-bfe3-482a-8e44-17e4b5374896"
+      event.data.message.attributes?.billingAccountId !== billingAccountId ||
+      event.data.message.attributes?.budgetId !== "80977236-bfe3-482a-8e44-17e4b5374896"
     ) return;
     let notification: BudgetNotification;
     try {

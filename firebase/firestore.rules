@@ -25,29 +25,43 @@ service cloud.firestore {
         return getAfter(/databases/$(database)/documents/taskLists/$(taskListId)).data.shareCode == shareCode;
       }
 
+      function isValidShareTaskListId(value) {
+        return value is string
+          && value.matches('^[A-Za-z0-9_-]{1,128}$')
+          && value != '__proto__' && value != 'constructor' && value != 'prototype';
+      }
+
       // read ではなく get にすることで、一括取得(list)を禁止
       allow get: if resource == null
-        || (resource.data.taskListId is string
-          && resource.data.taskListId.matches('^[A-Za-z0-9_-]{1,128}$')
+        || (isValidShareTaskListId(resource.data.taskListId)
           && get(/databases/$(database)/documents/taskLists/$(resource.data.taskListId)).data.shareCode == shareCode);
       allow create: if request.auth != null
         && request.resource.data.keys().hasOnly(['taskListId', 'createdAt'])
-        && request.resource.data.taskListId is string
-        && request.resource.data.taskListId.matches('^[A-Za-z0-9_-]{1,128}$')
+        && isValidShareTaskListId(request.resource.data.taskListId)
         && request.resource.data.createdAt is int
         && canAccessTaskList(request.resource.data.taskListId)
         && isBoundToTaskList(request.resource.data.taskListId);
       allow update: if false;
+      // 単独削除で taskList.shareCode と不整合にならないよう、解除・回転・リスト削除の同時更新だけを許可する
       allow delete: if request.auth != null
-        && resource.data.taskListId is string
-        && resource.data.taskListId.matches('^[A-Za-z0-9_-]{1,128}$')
-        && canAccessTaskList(resource.data.taskListId);
+        && isValidShareTaskListId(resource.data.taskListId)
+        && canAccessTaskList(resource.data.taskListId)
+        && (
+          !existsAfter(/databases/$(database)/documents/taskLists/$(resource.data.taskListId))
+          || getAfter(/databases/$(database)/documents/taskLists/$(resource.data.taskListId)).data.shareCode != shareCode
+        );
     }
 
     // タスクリスト
     match /taskLists/{taskListId} {
       function allowedTaskListKeys() {
         return ['id', 'name', 'tasks', 'history', 'shareCode', 'background', 'memberCount', 'memberKeys', 'createdAt', 'updatedAt'];
+      }
+
+      function isValidTaskListId(value) {
+        return value is string
+          && value.matches('^[A-Za-z0-9_-]{1,128}$')
+          && value != '__proto__' && value != 'constructor' && value != 'prototype';
       }
 
       // uid を公開せずに membership を表す key。共有コードのプレビュー読み取りにも露出するため生の uid は置かない
@@ -122,8 +136,7 @@ service cloud.firestore {
 
       function hasValidTaskListFields() {
         let background = request.resource.data.get('background', null);
-        return request.resource.data.id is string
-          && request.resource.data.id.matches('^[A-Za-z0-9_-]{1,128}$')
+        return isValidTaskListId(request.resource.data.id)
           && request.resource.data.name is string
           && request.resource.data.tasks is map
           && !request.resource.data.tasks.keys().hasAny(['', '__proto__', 'constructor', 'prototype'])
@@ -255,7 +268,9 @@ service cloud.firestore {
       function hasValidTaskListId(data) {
         let taskListId = data.get('taskListId', null);
         return taskListId == null
-          || (taskListId is string && taskListId.matches('^[A-Za-z0-9_-]{1,128}$'));
+          || (taskListId is string
+            && taskListId.matches('^[A-Za-z0-9_-]{1,128}$')
+            && taskListId != '__proto__' && taskListId != 'constructor' && taskListId != 'prototype');
       }
 
       function repeatKeys() {

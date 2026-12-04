@@ -17,6 +17,8 @@ import {
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 const MAX_REPEAT_STEPS = 200;
+// 次の毎分実行と重ならないよう、この時間を過ぎたら新しい配信を始めず残りを次回へ回す
+const DELIVERY_BUDGET_MS = 40 * 1000;
 const TASK_LIST_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 
 export type Repeat = {
@@ -237,6 +239,14 @@ const errorCodeOf = (error: unknown): string =>
     ? String(error.code)
     : "unknown";
 
+// 配信中にドキュメントが更新・削除された場合の precondition 失敗は、次の配信で処理されるため無視する
+const isIgnorableUpdateFailure = (error: unknown): boolean =>
+  isRecord(error) &&
+  (error.code === 5 ||
+    error.code === 9 ||
+    error.code === "NOT_FOUND" ||
+    error.code === "FAILED_PRECONDITION");
+
 type ReminderTaskResult = "added" | "exists" | null;
 
 const addReminderTask = async (
@@ -351,18 +361,24 @@ export const deliverDueReminders = async () => {
   let delivered = 0;
   let attempted = 0;
   let tasksAdded = 0;
+  let deferred = 0;
   const failureCodes: string[] = [];
-  const batch = db.batch();
+  const pendingUpdates: Promise<unknown>[] = [];
   const results = await Promise.allSettled(
     [...remindersByOwner].map(async ([ownerUid, reminderSnapshots]) => {
       const settings = (await db.collection("settings").doc(ownerUid).get()).data();
       const notifies = settings?.notifyReminders === true;
       let registrations = notifies ? getRegistrations(settings.notificationDevices) : [];
       for (const reminderSnapshot of reminderSnapshots) {
+        if (Date.now() - now > DELIVERY_BUDGET_MS) {
+          deferred += 1;
+          continue;
+        }
         const data = reminderSnapshot.data() ?? {};
         const fireAt = typeof data.nextFireAt === "number" ? data.nextFireAt : now;
         const text = typeof data.text === "string" ? data.text : "";
-        const isDue = notifies && fireAt >= now - HOUR_MS && text.length > 0;
+        const enabled = data.enabled === true;
+        const isDue = enabled && notifies && fireAt >= now - HOUR_MS && text.length > 0;
         const taskResult = isDue
           ? await addReminderTask(ownerUid, settings, reminderSnapshot.id, data, fireAt, text)
           : null;
@@ -386,11 +402,25 @@ export const deliverDueReminders = async () => {
           const invalidDeviceIds = await removeInvalidRegistrations(ownerUid, registrations, response);
           registrations = registrations.filter(({ deviceId }) => !invalidDeviceIds.includes(deviceId));
         }
+        if (!enabled && data.nextFireAt == null) continue;
         const reminder = readReminder(data);
-        const nextFireAt = reminder ? nextFireAtOf(reminder, Math.max(fireAt + 1, now - HOUR_MS)) : null;
-        batch.update(
-          reminderSnapshot.ref,
-          nextFireAt === null ? { enabled: false, nextFireAt: null } : { nextFireAt },
+        const nextFireAt =
+          enabled && reminder
+            ? nextFireAtOf(reminder, Math.max(fireAt + 1, now - HOUR_MS))
+            : null;
+        const update =
+          nextFireAt === null
+            ? enabled
+              ? { enabled: false, nextFireAt: null }
+              : { nextFireAt: null }
+            : { nextFireAt };
+        // 配信中の編集を上書きしないよう、読み取った更新時刻を precondition にする
+        pendingUpdates.push(
+          reminderSnapshot.ref
+            .update(update, { lastUpdateTime: reminderSnapshot.updateTime })
+            .catch((error: unknown) => {
+              if (!isIgnorableUpdateFailure(error)) failureCodes.push(errorCodeOf(error));
+            }),
         );
       }
     }),
@@ -403,12 +433,13 @@ export const deliverDueReminders = async () => {
       );
     }
   }
-  await batch.commit();
-  if (attempted > 0 || tasksAdded > 0) {
+  await Promise.all(pendingUpdates);
+  if (attempted > 0 || tasksAdded > 0 || deferred > 0) {
     logger.info("reminder notification", {
       reminders: attempted,
       delivered,
       tasksAdded,
+      deferred,
       failureCodes,
     });
   }

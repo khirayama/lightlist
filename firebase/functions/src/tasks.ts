@@ -47,7 +47,7 @@ export const isCompleteTask = (taskId: string, value: unknown): value is Task =>
   typeof value.date === "string" &&
   typeof value.order === "number" &&
   Number.isFinite(value.order) &&
-  typeof value.pinned === "boolean";
+  (value.pinned == null || typeof value.pinned === "boolean");
 
 export const hasTaskContent = (task: Pick<Task, "date" | "pinned" | "text">): boolean =>
   task.text.trim().length > 0 || Boolean(task.date) || task.pinned;
@@ -57,7 +57,7 @@ export const readTasks = (data: unknown): Task[] => {
   return Object.entries(tasks).flatMap(([taskId, task]) => {
     if (!isCompleteTask(taskId, task)) return [];
     const date = task.date && isValidDateKey(task.date) ? task.date : "";
-    return [{ ...task, date }];
+    return [{ ...task, date, pinned: task.pinned === true }];
   });
 };
 

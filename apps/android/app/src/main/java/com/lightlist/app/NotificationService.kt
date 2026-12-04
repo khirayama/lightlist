@@ -177,6 +177,8 @@ internal suspend fun removeSharedListNotificationToken(
 class LightlistMessagingService : FirebaseMessagingService() {
     @Suppress("OVERRIDE_DEPRECATION")
     override fun onNewToken(token: String) {
+        // Activity より先にプロセスが起動しても、Firestore の初回利用前に設定を済ませる
+        configureFirestore()
         val uid = Firebase.auth.currentUser?.uid ?: return
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             runCatching {

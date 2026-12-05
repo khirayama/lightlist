@@ -11,7 +11,7 @@
 
 - bundle identifier は `com.lightlist.app` を正とする。
 - 一度 App Store Connect でアプリに紐づけた bundle identifier は実質変更不可。変更したい場合は別アプリとして新規作成する前提になる。
-- Firebase iOS app、App Store Connect、Universal Links / custom scheme の設定は `com.lightlist.app` に揃える。
+- Firebase iOS app、App Store Connect、Universal Links の設定は `com.lightlist.app` に揃える。
 
 ### 対応デバイスと言語
 

@@ -24,7 +24,7 @@
 
 ## ローカル検証
 
-リポジトリルートから実行する。Functions 系の recipe（`check-functions` / `audit-functions` / `deploy-firebase` / `deploy-billing`）は fnm があれば各ディレクトリの `.node-version` へ自動で切り替える。Web と fnm のない環境では、対象に対応する Node.js / npm を選択して実行する。
+リポジトリルートから実行する。Web・Functions 系の recipe は fnm があれば各ディレクトリの `.node-version` へ自動で切り替える。fnm のない環境では、対象に対応する Node.js / npm を選択して実行する。
 
 | コマンド | 検証対象 |
 | --- | --- |

@@ -15,7 +15,7 @@ Android 宛ては `priority: "high"` で送り、Doze 中の端末でも待た�
 - `settings/{uid}.notifySharedListUpdates`: 通知のユーザー単位設定。
 - `settings/{uid}.notificationDevices.{deviceId}`: 端末ごとの `{ token, platform, updatedAt }`。`deviceId` は端末内で生成・保存する UUID。
 - 端末登録は `notifySharedListUpdates` と `notifyReminders` のどちらかがオンのときに行い、両方をオフにすると、そのユーザーの端末登録 map を空にする。
-- ログアウト時は、オンラインなら現在の端末登録の削除と端末側の FCM token 削除を最大 3 秒待ってからサインアウトする。オフライン時や待機期限内に削除が終わらなかった場合は、サーバー上の登録と端末の token が残ることがある。
+- ログアウト時は、登録済みなら現在の端末登録の削除書き込みを Firestore SDK へ投入する。オンライン時はこの削除と端末側の FCM token 削除を最大 3 秒待ってからサインアウトし、オフライン時は待機せずローカルキャッシュへ積んでサインアウトする。オフライン時や待機期限内に削除が終わらなかった場合は、サーバー上の登録と端末の token が残ることがある。
 - 端末は取得した FCM token の所有ユーザー（uid）を端末内に保存する。認証状態の確定時と端末登録の前に、所有ユーザーが現在のログインユーザーと異なれば（未ログインを含む）端末の token を破棄する（iOS / Android は FCM token の削除、Web は service worker の push subscription の解除）。破棄に失敗した場合は端末登録を行わず、次回の起動・ログイン時に再試行する。前のユーザーに残った登録は次回配信時に無効 token として削除される。
 - 配信結果が無効 token を示した場合、Functions が該当端末登録を削除する。
 - 端末登録の書き込みは、settings の購読結果にある登録済み token と端末の token が異なるときだけ行う。起動のたびに書き込まない。

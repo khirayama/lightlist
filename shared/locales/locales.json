@@ -130,7 +130,7 @@
           "offset": 2
         },
         {
-          "pattern": "^بعد\\s+(\\d+)\\s+أيام?(?:[\\s　]|$)",
+          "pattern": "^بعد\\s+(\\d+)\\s+(?:أيام|يومًا|يوما|يوم)(?:[\\s　]|$)",
           "offsetGroup": 1
         },
         {
@@ -1274,19 +1274,26 @@
           "options": "i"
         },
         {
-          "pattern": "^(mon|tue|wed|thu|fri|sat|sun)(?:day)?(?:[\\s　]|$)",
+          "pattern": "^(monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tue|wed|thu|fri|sat|sun)(?:[\\s　]|$)",
           "weekdayGroup": 1,
           "options": "i"
         }
       ],
       "weekdays": {
         "sun": 0,
+        "sunday": 0,
         "mon": 1,
+        "monday": 1,
         "tue": 2,
+        "tuesday": 2,
         "wed": 3,
+        "wednesday": 3,
         "thu": 4,
+        "thursday": 4,
         "fri": 5,
-        "sat": 6
+        "friday": 5,
+        "sat": 6,
+        "saturday": 6
       }
     },
     "pinPrefixes": [

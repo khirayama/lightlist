@@ -63,7 +63,7 @@
 - `tasks` は `id` / `text` / `completed` / `date` / `order` / `pinned` を持つ。`pinned` 未設定の既存 task は `false` として扱う。
 - 順序の唯一の正本は `order`。`pinOrder` のような別フィールドは持たない。
 - `addTask()`: 入力先頭を解析して `text` / `date` / `pinned` に分離する。解析後の `text` が空でも `date` がある、または `pinned == true` なら追加する。3 項目すべてが空相当なら追加しない。`order` は top で「先頭 `order` - 1」、bottom で「末尾 `order` + 1」。`taskInsertPosition` の既定（settings 未取得・欠損時）は `top`。
-- `updateTask()`: 対象 task の変更だけを反映する。`pinned` 解除時は未完了 unpinned グループの先頭へ入るよう再採番する。
+- `updateTask()`: 対象 task の変更だけを反映する。`autoSort` 有効時はソート結果に合わせて再採番し、無効時は既存順を維持する。
 - `deleteCompletedTasks()`: 完了済みを削除し、残りを再採番する。
 - Firestore へは差分だけ書き込む。新規 task は full object、削除 task は `tasks.<id>` delete、既存 task は変化した field と `order` だけ。
 
@@ -149,7 +149,7 @@ Web の parser を正本とし、iOS / Android も対応言語・数字正規化
 - カレンダーのタスク追加とタスク編集は共通のタスクシートを使う。構成は「タイトル + 閉じる → 追加先タスクリスト → 本文入力 → 『日付クリア（左端）+ ピン留め（右端）』の 1 行 → 月カレンダー → 横幅いっぱいの確定ボタン（追加 / 保存）」の順とし、確定ボタンはスクロール領域の外でシート下部に固定して常に表示する。タスクリスト選択に可視ラベルは付けず、アクセシビリティ名だけで用途を伝える。角丸・入力面・余白・文字階層はタスクリスト詳細の task action sheet を正として 3 プラットフォームで揃える。
 - カレンダー下の主ボタンは常に表示し、日付選択中は「選択日の表示 + タスクを追加」、未選択時は「タスクを追加」とする。主ボタンはタスクシートを追加モードで開き、選択日（未選択時は今日）をシート内カレンダーの初期値にする。日付付きタスクがない月でも追加できる。
 - タスクシートの変更（追加先タスクリスト・本文・ピン留め・日付）は確定ボタンでまとめて保存する。日付クリアはシート内の選択状態だけを消し、確定時に `date` を空にする。新規追加では本文・日付・ピンがすべて空の場合は確定できない。既存編集では確定でき、そのタスクを削除する。移動先を変えていても空タスクは移動先へ作らない。
-- 追加は通常のタスク追加と同じ `taskInsertPosition` / `autoSort` / pin prefix / `history` / taskList 単位 mutation queue を使い、シートで指定したピン留め・日付は parser の解決結果より優先する。日付付きで追加したタスクは listener 反映前からカレンダーへ楽観表示し、保存失敗時だけ取り除く。
+- 追加は通常のタスク追加と同じ `taskInsertPosition` / `autoSort` / pin prefix / `history` / taskList 単位 mutation queue を使い、本文に日付表現や pin prefix があれば parser の解決結果を優先し、なければシートで指定したピン留め・日付を使う。日付付きで追加したタスクは listener 反映前からカレンダーへ楽観表示し、保存失敗時だけ取り除く。
 - カレンダーのタスク行は先頭に完了操作、末尾に編集操作を持つ。完了操作はタスクを完了にし（カレンダーは未完了タスクだけを表示するため行は一覧から消える）、編集操作はタスクシートを編集モード（現在のタスクリスト・本文・ピン留め・日付を初期値）で開く。
 - 編集の保存はタスクリスト詳細の本文編集と同じ入力 parser と `history` 更新を使い、シートで指定した `date` / `pinned` は明示値として適用する。追加先タスクリストを変更した場合はタスクをリスト間移動する（元リストの `tasks.<id>` を削除し、移動先へ `taskInsertPosition` / `autoSort` に従って挿入、`history` は移動先へ追加。1 つの batch write で行い、送信元・移動先の両 `taskListId` をID順に取得した mutation queue で3プラットフォーム共通に直列化する）。失敗時は画面内にエラーを表示する。
 
@@ -168,7 +168,7 @@ Web の parser を正本とし、iOS / Android も対応言語・数字正規化
 - Android の compact 画面はヘッダーの戻る操作とシステムの予測型戻るジェスチャーで同じ戻り遷移を使う。戻り先画面は終了側から入り、現在画面は開始側へ退出する。
 - sheet / dialog（入れ子の確認 dialog を含む）を開いている間の戻る操作は、画面を戻さず最前面の sheet / dialog だけを閉じる（Web は開くたびに history を 1 段積み、Esc・閉じる操作で閉じたときはその段を取り除く。Android / iOS は標準の sheet / dialog が同じ挙動を持つ）。
 - Android は Firebase Auth の初回 state 通知を認証復元完了として扱い、通知前は認証画面を表示しない。UID が変わった場合は既存の back stack をタスクリスト一覧 root へ戻してから、そのユーザーの起動画面を判定する。
-- deep link（共有コード / 通知 / Web の URL ハッシュ指定）は `startupView` より優先する。
+- deep link（共有コード / 通知 / Web の URL ハッシュ・`?taskListId=` 指定）は `startupView` より優先する。
 - タブレット / wide layout では `calendar` のときだけ初期表示ペインをカレンダーにする。`taskList` / `taskLists` は通常のタスクリスト詳細ペインとする。
 
 ## 同期の制約

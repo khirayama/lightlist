@@ -1,6 +1,6 @@
 # データモデル
 
-Cloud Firestore に 6 つのトップレベルコレクションを持つ。ルール本体は `firebase/firestore.rules`を正とする。
+Cloud Firestore に 7 つのトップレベルコレクションを持つ。ルール本体は `firebase/firestore.rules`を正とする。
 
 ## コレクション
 
@@ -130,7 +130,7 @@ Rules はクライアントに本人の uid での作成（3 field だけ）、`
 - taskLists の購読は taskListOrder に依存しないため、起動時は taskListOrder と taskLists のクエリを同時に開始する。
 - Web の通常購読は listener が返す初回 cache snapshot をそのまま hydrate に使い、同じ参照への明示的な cache get を重ねない。起動前 warm-up の cache get は IndexedDB と Firestore client の初期化だけを目的とする。
 - Web の認証後シェルは、直近の settings / taskListOrder / taskLists を端末の localStorage に起動スナップショットとして保存し、次回起動の初回描画に使う（Firestore の cache 読み取りが認証の再検証を待つ間も内容を表示するため）。スナップショットは表示専用とし、表示中は操作を受け付けず、Firestore の購読が初回の内容またはエラーを返した時点で通常の表示へ切り替える。保存は認証済みかつ全購読が読み込み済みのときだけ行い、ログアウト・別ユーザー・不正な内容・保存失敗では破棄する。
-- settings listener は metadata change を受け取り、cache snapshot で即時表示を更新する。server 確定かつ pending write なしの snapshot だけを同期復旧の確定点とする。iOS / Android は起動用にテーマ・言語・追加位置・autoSort・共有リストの通知・触覚フィードバック・起動画面を uid 付きで端末（iOS は UserDefaults、Android は SharedPreferences）へ保存し、初回フレームの表示と起動画面の判定に使う（uid 不一致は無視し、ログアウトで削除する）。保存値は cache / pending を含む存在する settings snapshot に追従させ、書き込みがサーバーに拒否された場合も後続 snapshot で元へ戻る。保存値で表示している間も通知端末の登録は settings listener の初回 snapshot を待つ。設定変更はサーバー応答を待たずに次の変更を受け付け、書き込み失敗は後述の同期失敗通知で知らせる。
+- settings listener は metadata change を受け取り、cache snapshot で即時表示を更新する。server 確定かつ pending write なしの snapshot だけを同期復旧の確定点とする。iOS / Android は起動用にテーマ・言語・追加位置・autoSort・共有リストの通知・リマインダー通知・触覚フィードバック・起動画面を uid 付きで端末（iOS は UserDefaults、Android は SharedPreferences）へ保存し、初回フレームの表示と起動画面の判定に使う（uid 不一致は無視し、ログアウトで削除する）。保存値は cache / pending を含む存在する settings snapshot に追従させ、書き込みがサーバーに拒否された場合も後続 snapshot で元へ戻る。保存値で表示している間も通知端末の登録は settings listener の初回 snapshot を待つ。設定変更はサーバー応答を待たずに次の変更を受け付け、書き込み失敗は後述の同期失敗通知で知らせる。
 - `taskLists` クエリは cache / live snapshot とも snapshot 全体で置き換える（差分適用しない）。
 - Firestore listener がエラーを返した場合は、現在の購読を解除して同じ参照を再登録する。再試行は 1 秒から始め、2 倍ずつ最大 30 秒まで待ち、画面・ユーザーの購読スコープが終了するまで継続する。cache snapshot と pending write を含む snapshot は復旧扱いにせず、server 確定かつ pending write なしの snapshot の受信で、その参照だけの失敗状態と待ち時間を初期化する。順序とリストの listener は metadata change も受け取る。
 - 背景から前景へ戻ったときの接続の張り直しは SDK ごとに異なる。iOS の SDK は前景復帰のたびに張り直す。Android の SDK は自身を接続中と判定している間は張り直さず、Web の SDK はブラウザーの online / offline だけを契機にするため、背景中に切れた接続に気付くまで他端末の更新が届かず、書き込みの応答も返らない。Android は Activity が 30 秒以上停止した後の再開時、Web は page が 30 秒以上 hidden だった後に visible へ戻ったときに、`disableNetwork` → `enableNetwork` で接続を張り直す。listener と未送信の書き込みは維持され、張り直しの間は cache 由来の snapshot が届く。iOS には追加しない。
@@ -155,7 +155,7 @@ Rules はクライアントに本人の uid での作成（3 field だけ）、`
 
 ## Firestore ルール
 
-- `settings/{uid}` と `taskListOrder/{uid}` は本人のみ読み書き可能。
+- `settings/{uid}` と `taskListOrder/{uid}` は本人のみ読み書き可能。`settings` は既知の key だけを許可し、各 field の型・値を検証する。`taskListOrder` は `createdAt` / `updatedAt` の型を検証する。更新は変更した field だけを検証し、既存文書に古い形式の値が残っていても他の field の書き込みを拒否しない。
 - `reminders/{reminderId}` は `ownerUid` が自分のものだけを読み書きでき、一覧は `ownerUid` で絞ったクエリだけを許可する。作成は全 field（`taskListId` は省略可）を持ち `ownerUid` が自分・`nextFireAt == null` の場合に限り、更新は `ownerUid` / `createdAt` / `nextFireAt` の変更を禁止する（クライアントは update 系 API で変更 field だけを書く）。各 field の形式と、`repeat` の key・値と `freq` に応じた `weekdays` の有無を検証する（`repeat` は map ごと書き換える）。
 - `shareCodes/{shareCode}` は `get` のみ誰でも可能で、`list` は不可。リストの現在のコードと一致しない文書の取得は拒否する。作成は認証済みかつ対象リストを保持しているユーザーに限り、キーは `taskListId` / `createdAt` だけ、さらに同一 commit で `taskLists/{taskListId}.shareCode == shareCode` になることを要求する。クライアントからの更新は不可（`preview` は Functions だけが書く）。
 - `taskLists/{taskListId}` は `memberKeys` に自分の key がある場合だけ読み書きできる（参加の commit だけは同時に作る自分の membership document で判定する）。`memberKeys` は必須 field。共有コードの有無では読み取りを許可しない（`taskListId` を知っているだけの旧コード保持者や元メンバーが、コードの再発行後も読み続けられないようにするため）。

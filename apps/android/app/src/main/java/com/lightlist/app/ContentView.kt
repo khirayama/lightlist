@@ -221,9 +221,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.SnapshotMetadata
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
@@ -1242,9 +1240,30 @@ private object TaskListMutationQueues {
         try {
             val write = block()
             val ids = taskListIds.distinct().sorted()
+            if (ids.isEmpty()) {
+                scope.launch {
+                    try {
+                        write.await()
+                    } catch (error: Exception) {
+                        SyncFailureState.report()
+                        onError(error)
+                    } finally {
+                        onIdle()
+                    }
+                }
+                return
+            }
+            var remainingQueues = ids.size
+            val handleIdle = {
+                remainingQueues -= 1
+                if (remainingQueues == 0) {
+                    onIdle()
+                }
+            }
             ids.forEachIndexed { index, id ->
                 queueFor(id).enqueue(
-                    onIdle = if (index == 0) onIdle else ({}),
+                    reportsFailure = index == 0,
+                    onIdle = handleIdle,
                     onError = if (index == 0) onError else ({})
                 ) { write }
             }
@@ -2421,6 +2440,7 @@ private fun resolveDeviceLanguage(context: Context): String {
         languageTag == "pt-BR" -> "pt-BR"
         language == "zh" -> "zh-CN"
         language == "pt" -> "pt-BR"
+        language == "in" -> "id"
         Translations.isSupported(language) -> language
         else -> "ja"
     }
@@ -2937,7 +2957,6 @@ fun RootScreen(
     var pendingSharePreviewCode by rememberSaveable { mutableStateOf<String?>(null) }
     var requestedTaskListId by rememberSaveable { mutableStateOf<String?>(null) }
     var requestedReminders by rememberSaveable { mutableStateOf(false) }
-    val reduceMotion = rememberReduceMotion()
 
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
@@ -2978,7 +2997,6 @@ fun RootScreen(
             }
         }.onFailure { error ->
             recordNonFatalException("notification_token_register", error)
-            SyncFailureState.report()
         }
     }
     val startupLanguage = remember(currentUserId, settingsState.language, context) {
@@ -3035,6 +3053,7 @@ fun RootScreen(
     }
 
     LightlistTheme(darkTheme = darkTheme) {
+    val reduceMotion = LocalReduceMotion.current
     key(startupLanguage) {
     CompositionLocalProvider(
         LocalTranslations provides translations,
@@ -3164,10 +3183,16 @@ fun RootScreen(
                             popUpTo(navController.graph.startDestinationId)
                             launchSingleTop = true
                         }
-                        when (settingsState.startupView) {
-                            "calendar" -> navController.navigate(AppRoute.Calendar.createRoute(initial = true))
-                            "taskLists" -> Unit
-                            else -> navController.navigate(AppRoute.TaskList.createRoute("__initial__"))
+                        val hasDeepLink = requestedTaskListId != null ||
+                            requestedReminders ||
+                            pendingDeepLink is PendingDeepLink.TaskList ||
+                            pendingDeepLink is PendingDeepLink.Reminders
+                        if (!hasDeepLink) {
+                            when (settingsState.startupView) {
+                                "calendar" -> navController.navigate(AppRoute.Calendar.createRoute(initial = true))
+                                "taskLists" -> Unit
+                                else -> navController.navigate(AppRoute.TaskList.createRoute("__initial__"))
+                            }
                         }
                     }
 
@@ -3181,6 +3206,7 @@ fun RootScreen(
                             return@LaunchedEffect
                         }
                         navController.navigate(AppRoute.TaskList.createRoute(taskListId)) {
+                            popUpTo(navController.graph.startDestinationId)
                             launchSingleTop = true
                         }
                         requestedTaskListId = null
@@ -3189,6 +3215,7 @@ fun RootScreen(
                     LaunchedEffect(requestedReminders, isLoggedIn, settingsState.isStartupPending) {
                         if (!requestedReminders || !isLoggedIn || settingsState.isStartupPending) return@LaunchedEffect
                         navController.navigate(AppRoute.Reminders.route) {
+                            popUpTo(navController.graph.startDestinationId)
                             launchSingleTop = true
                         }
                         requestedReminders = false
@@ -3385,54 +3412,56 @@ private fun SharedTaskListPreviewScreen(
                 }
             }
 
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .align(Alignment.TopCenter)
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
             ) {
-                AppIconButton(
-                    icon = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = t.t("common.back"),
-                    onClick = onDismiss,
-                    modifier = Modifier.bleed(start = 12.dp)
-                )
-
-                if (userId != null && !previewUiState.isAdded && previewUiState.taskListId != null) {
-                    AppButton(
-                        text = if (isJoining) t.t("common.loading") else t.t("pages.sharecode.addToOrder"),
-                        onClick = {
-                            scope.launch {
-                                isJoining = true
-                                addToOrderError = null
-                                try {
-                                    addSharedTaskListToOrder(previewUiState.taskListId, shareCode)
-                                    logShareCodeJoin()
-                                    onAdded(previewUiState.taskListId)
-                                } catch (_: Exception) {
-                                    addToOrderError = t.t("pages.sharecode.addToOrderError")
-                                } finally {
-                                    isJoining = false
-                                }
-                            }
-                        },
-                        enabled = !isJoining && isOnline
-                    )
-                }
-            }
-
-            if (userId != null && !previewUiState.isAdded && previewUiState.taskListId != null && !isOnline) {
-                ConnectionRequiredNote(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-            }
-            if (addToOrderError != null) {
-                Box(
+                Row(
                     modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 72.dp, start = 16.dp, end = 16.dp)
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    AppAlert(addToOrderError!!, isError = true)
+                    AppIconButton(
+                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = t.t("common.back"),
+                        onClick = onDismiss,
+                        modifier = Modifier.bleed(start = 12.dp)
+                    )
+
+                    if (userId != null && !previewUiState.isAdded && previewUiState.taskListId != null) {
+                        AppButton(
+                            text = if (isJoining) t.t("common.loading") else t.t("pages.sharecode.addToOrder"),
+                            onClick = {
+                                scope.launch {
+                                    isJoining = true
+                                    addToOrderError = null
+                                    try {
+                                        addSharedTaskListToOrder(previewUiState.taskListId, shareCode)
+                                        logShareCodeJoin()
+                                        onAdded(previewUiState.taskListId)
+                                    } catch (_: Exception) {
+                                        addToOrderError = t.t("pages.sharecode.addToOrderError")
+                                    } finally {
+                                        isJoining = false
+                                    }
+                                }
+                            },
+                            enabled = !isJoining && isOnline
+                        )
+                    }
+                }
+
+                if (userId != null && !previewUiState.isAdded && previewUiState.taskListId != null && !isOnline) {
+                    ConnectionRequiredNote(Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                }
+                if (addToOrderError != null) {
+                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        AppAlert(addToOrderError!!, isError = true)
+                    }
                 }
             }
         }
@@ -3722,7 +3751,7 @@ private fun rememberSharedTaskListPreviewState(
                 } else {
                     db.collection("shareCodes").document(normalized)
                 }
-                listener = reference.addSnapshotListener { snapshot, error ->
+                listener = reference.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
                     if (error != null) {
                         listener?.remove()
                         listener = null
@@ -3754,7 +3783,7 @@ private fun rememberSharedTaskListPreviewState(
                     } else {
                         uiState.copy(taskList = parseTaskListDetail(taskListId, record), isLoading = false, errorKey = null)
                     }
-                    retry.markHealthy(!snapshot.metadata.isFromCache)
+                    retry.markHealthy(snapshot.metadata.isServerConfirmed)
                 }
             }
             retry = SyncListenerRetryController(scope, ::install, ::recordSyncListenerError)
@@ -3779,7 +3808,7 @@ private fun rememberSharedTaskListPreviewState(
                 listener?.remove()
                 listener = db.collection("taskLists").document(taskListId)
                     .collection("members").document(userId)
-                    .addSnapshotListener { snapshot, error ->
+                    .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
                         if (error != null) {
                             listener?.remove()
                             listener = null
@@ -3787,7 +3816,7 @@ private fun rememberSharedTaskListPreviewState(
                             return@addSnapshotListener
                         }
                         uiState = uiState.copy(isAdded = snapshot?.exists() == true)
-                        retry.markHealthy(snapshot?.metadata?.isFromCache == false)
+                        retry.markHealthy(snapshot?.metadata?.isServerConfirmed == true)
                     }
             }
             retry = SyncListenerRetryController(scope, ::install, ::recordSyncListenerError)
@@ -3817,7 +3846,12 @@ private suspend fun generateShareCode(taskListId: String): String {
         attempts += 1
         val code = generateRandomShareCode()
         val shareCodeRef = db.collection("shareCodes").document(code)
-        val shareCodeSnap = shareCodeRef.get().await()
+        val shareCodeSnap = try {
+            shareCodeRef.get(Source.SERVER).await()
+        } catch (error: FirebaseFirestoreException) {
+            if (error.isPermissionDenied()) continue
+            throw error
+        }
         if (shareCodeSnap.exists()) continue
 
         val taskListRef = db.collection("taskLists").document(taskListId)
@@ -4066,7 +4100,7 @@ private fun RollingCountText(
     color: Color,
     modifier: Modifier = Modifier
 ) {
-    val reduceMotion = rememberReduceMotion()
+    val reduceMotion = LocalReduceMotion.current
     val countText = count.toString()
     val countIndex = label.indexOf(countText)
     if (reduceMotion || countIndex < 0) {
@@ -4189,7 +4223,8 @@ private fun TaskLoadingPlaceholder(modifier: Modifier = Modifier, detail: Boolea
 }
 
 private fun remainingCountLabel(t: Translations, count: Int): String {
-    val pluralKey = if (count == 1) "taskList.remainingCount_one" else "taskList.remainingCount_other"
+    val isOne = count == 1 || (count == 0 && t.languageTag() in setOf("fr", "pt-BR"))
+    val pluralKey = if (isOne) "taskList.remainingCount_one" else "taskList.remainingCount_other"
     val vars = mapOf("count" to count.toString())
     val plural = t.t(pluralKey, vars)
     return if (plural != pluralKey) plural else t.t("taskList.remainingCount", vars)
@@ -5189,7 +5224,7 @@ private fun CalendarScreen(
     externalSettingsState: SettingsState? = null
 ) {
     val t = LocalTranslations.current
-    val reduceMotion = rememberReduceMotion()
+    val reduceMotion = LocalReduceMotion.current
     val settingsState = resolvedSettingsState(
         userId,
         externalSettingsState ?: rememberSettingsState(userId)
@@ -6029,7 +6064,7 @@ private fun TaskListsScreen(
     val isOnline = rememberIsOnline()
     val t = LocalTranslations.current
     val haptic = rememberAppHapticFeedback(hapticsEnabled)
-    val reduceMotion = rememberReduceMotion()
+    val reduceMotion = LocalReduceMotion.current
     val uiState =
         externalTaskListsState ?: rememberOrderedTaskListsState(userId, ::parseTaskListSummary)
 
@@ -6430,11 +6465,13 @@ private fun TaskListsScreen(
                                                 taskListDragOffset = 0f
                                             },
                                             onDragCancel = {
-                                                taskListAutoScrollSpeed = 0f
-                                                draggingTaskListId = null
-                                                dragOrderedTaskLists = null
-                                                taskListDragStartIds = emptyList()
-                                                taskListDragOffset = 0f
+                                                if (draggingTaskListId == taskList.id) {
+                                                    taskListAutoScrollSpeed = 0f
+                                                    draggingTaskListId = null
+                                                    dragOrderedTaskLists = null
+                                                    taskListDragStartIds = emptyList()
+                                                    taskListDragOffset = 0f
+                                                }
                                             },
                                             onDrag = { change, dragAmount ->
                                                 change.consume()
@@ -7107,7 +7144,8 @@ private fun TaskListDetailPagerScreen(
     reminderNotifications.errorMessage?.let { message ->
         AppDialog(
             onDismissRequest = { reminderNotifications.errorMessage = null },
-            title = message,
+            title = t.t("settings.reminderNotifications.title"),
+            description = message,
             footer = {
                 AppButton(
                     t.t("common.close"),
@@ -7663,7 +7701,7 @@ private fun TaskListDetailContent(
     val isOnline = rememberIsOnline()
     val t = LocalTranslations.current
     val haptic = rememberAppHapticFeedback(hapticsEnabled)
-    val reduceMotion = rememberReduceMotion()
+    val reduceMotion = LocalReduceMotion.current
     val scope = rememberCoroutineScope()
     val db = Firebase.firestore
     var newTaskText by remember { mutableStateOf("") }
@@ -7780,6 +7818,8 @@ private fun TaskListDetailContent(
     val currentNewTaskInputBounds = rememberUpdatedState(newTaskInputBoundsInRoot)
     val currentTaskListCoordinates = rememberUpdatedState(taskListCoordinates)
     val currentFocusManager = rememberUpdatedState(focusManager)
+    val currentDisplayTasks by rememberUpdatedState(displayTasks)
+    val currentAutoSort by rememberUpdatedState(autoSort)
     val mutationQueue = remember(taskList.id) {
         TaskListMutationQueues.queueFor(taskList.id)
     }
@@ -7944,11 +7984,12 @@ private fun TaskListDetailContent(
 
     fun toggleCompletion(task: TaskSummary) {
         logTaskUpdate(fields = "completed")
-        val completesAllTasks = !task.completed && displayTasks.all { it.id == task.id || it.completed }
+        val currentTask = displayTasks.firstOrNull { it.id == task.id } ?: task
+        val completesAllTasks = !currentTask.completed && displayTasks.all { it.id == task.id || it.completed }
         haptic.performHapticFeedback(
             when {
                 completesAllTasks -> HapticFeedbackType.Confirm
-                task.completed -> HapticFeedbackType.ToggleOff
+                currentTask.completed -> HapticFeedbackType.ToggleOff
                 else -> HapticFeedbackType.ToggleOn
             }
         )
@@ -8050,13 +8091,14 @@ private fun TaskListDetailContent(
 
     fun togglePinned(task: TaskSummary) {
         logTaskUpdate(fields = "pinned")
+        val currentTask = displayTasks.firstOrNull { it.id == task.id } ?: task
         haptic.performHapticFeedback(
-            if (task.pinned) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn
+            if (currentTask.pinned) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn
         )
         performTaskMutation(
             buildNextTasks = { currentTasks ->
-                val currentTask = currentTasks.firstOrNull { it.id == task.id } ?: task
-                val nextPinned = !currentTask.pinned
+                val latestTask = currentTasks.firstOrNull { it.id == task.id } ?: task
+                val nextPinned = !latestTask.pinned
                 currentTasks.map { current ->
                     if (current.id == task.id) current.copy(pinned = nextPinned) else current
                 }
@@ -8077,15 +8119,18 @@ private fun TaskListDetailContent(
         if (completed.isEmpty()) return
         logTaskDeleteCompleted(count = completed.size)
         haptic.performHapticFeedback(HapticFeedbackType.Reject)
-        val previousTasks = displayTasks
         val completedIds = completed.mapTo(mutableSetOf()) { it.id }
         fun commitDeletion() {
-            val remaining = previousTasks.filter { !completedIds.contains(it.id) }
-            val normalizedTasks = normalizeTasks(remaining, autoSort)
-            setPendingTasks(normalizedTasks)
+            val latestTasks = currentDisplayTasks
+            val deletedIds = latestTasks.filter { it.completed && completedIds.contains(it.id) }.map { it.id }
             exitingTaskIds = emptySet()
+            if (deletedIds.isEmpty()) return
+            val deletedIdSet = deletedIds.toSet()
+            val remaining = latestTasks.filterNot { deletedIdSet.contains(it.id) }
+            val normalizedTasks = normalizeTasks(remaining, currentAutoSort)
+            setPendingTasks(normalizedTasks)
             persistTaskListUpdate(
-                buildTaskUpdateData(previousTasks, normalizedTasks, completedIds.toList())
+                buildTaskUpdateData(latestTasks, normalizedTasks, deletedIds)
             )
         }
         if (reduceMotion) {
@@ -8937,7 +8982,7 @@ private fun TaskListDetailContent(
 private val supportedLanguages = listOf(
     "ja" to "日本語", "en" to "English", "es" to "Español",
     "de" to "Deutsch", "fr" to "Français", "ko" to "한국어",
-    "zh-CN" to "中文(简体)", "hi" to "हिन्दी", "ar" to "العربية",
+    "zh-CN" to "简体中文", "hi" to "हिन्दी", "ar" to "العربية",
     "pt-BR" to "Português (Brasil)", "id" to "Bahasa Indonesia"
 )
 
@@ -9275,7 +9320,7 @@ private fun disabledNotificationFields(key: String, settings: SettingsState): Ma
     return if (otherEnabled) {
         mapOf(key to false)
     } else {
-        mapOf(key to false, "notificationDevices" to emptyMap<String, Any>())
+        mapOf(key to false, "notificationDevices" to FieldValue.delete())
     }
 }
 
@@ -9721,7 +9766,7 @@ private fun rememberRemindersState(userId: String?): RemindersUiState {
         fun install() {
             listener?.remove()
             listener = Firebase.firestore.collection("reminders").whereEqualTo("ownerUid", uid)
-                .addSnapshotListener { snapshot, error ->
+                .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
                     if (error != null) {
                         listener?.remove()
                         listener = null
@@ -9733,7 +9778,7 @@ private fun rememberRemindersState(userId: String?): RemindersUiState {
                         .mapNotNull { reminderFromMap(it.id, it.data.orEmpty()) }
                         .sortedWith(compareBy<ReminderItem> { it.time }.thenBy { it.createdAt })
                     state = RemindersUiState(reminders = reminders, isLoading = false, hasError = false)
-                    retry.markHealthy(snapshot?.metadata?.isFromCache == false)
+                    retry.markHealthy(snapshot?.metadata?.isServerConfirmed == true)
                 }
         }
         retry = SyncListenerRetryController(scope, onRetry = ::install, onError = ::recordSyncListenerError)
@@ -10142,7 +10187,7 @@ private fun ReminderEditorSheet(
             freq = customFreq,
             interval = interval,
             weekdays = if (customFreq == "weekly") weekdays.sorted() else emptyList(),
-            monthlyBy = monthlyBy
+            monthlyBy = if (customFreq == "monthly") monthlyBy else "day"
         )
     } else {
         presetRecurrence(preset, date)
@@ -10169,6 +10214,7 @@ private fun ReminderEditorSheet(
                 value = text,
                 onValueChange = { text = it.take(ReminderTextMaxLength) },
                 placeholder = t.t("reminders.textPlaceholder"),
+                contentDescription = t.t("reminders.textPlaceholder"),
                 modifier = Modifier.fillMaxWidth()
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -10712,6 +10758,9 @@ private fun SettingsView(
                         enabled = updatingNotificationKey == null && isOnline,
                         onCheckedChange = { updateNotifications("notifyReminders", it) }
                     )
+                    if (!isOnline) {
+                        ConnectionRequiredNote(Modifier.padding(bottom = 12.dp))
+                    }
                 }
                 SettingsSectionCard(title = t.t("settings.legal.title")) {
                     SettingsNavigationRow(label = t.t("settings.licenses.openSource")) {
@@ -10769,11 +10818,12 @@ private fun SettingsView(
                 showSignOutDialog = false
                 isSigningOut = true
                 errorMessage = null
-                scope.launch {
+                val appContext = context.applicationContext
+                accountDeletionScope.launch {
                     try {
                         Firebase.auth.currentUser?.uid?.let { uid ->
                             removeSharedListNotificationToken(
-                                context,
+                                appContext,
                                 uid,
                                 registered = uiState.notificationToken != null,
                                 isOnline = isOnline
@@ -10813,26 +10863,22 @@ private fun SettingsView(
                     val taskListOrderSnapshot = taskListOrderRef.get(Source.SERVER).await()
                     if (taskListOrderSnapshot.exists()) {
                         val taskListIds = parseOrderedTaskListIds(taskListOrderSnapshot.data.orEmpty())
-                        coroutineScope {
-                            taskListIds.map { taskListId ->
-                                async {
-                                    val taskListRef = db.collection("taskLists").document(taskListId)
-                                    val snap = try {
-                                        taskListRef.get(Source.SERVER).await()
-                                    } catch (e: FirebaseFirestoreException) {
-                                        if (e.isPermissionDenied()) return@async
-                                        throw e
-                                    }
-                                    if (!snap.exists()) return@async
-                                    if ((snap.get("memberKeys") as? List<*>)?.contains(ownMemberKey) != true) return@async
-                                    makeTaskListMembershipRemovalBatch(
-                                        db,
-                                        taskListOrderRef,
-                                        taskListId,
-                                        snap
-                                    ).commit().await()
-                                }
-                            }.awaitAll()
+                        for (taskListId in taskListIds) {
+                            val taskListRef = db.collection("taskLists").document(taskListId)
+                            val snap = try {
+                                taskListRef.get(Source.SERVER).await()
+                            } catch (e: FirebaseFirestoreException) {
+                                if (e.isPermissionDenied()) continue
+                                throw e
+                            }
+                            if (!snap.exists()) continue
+                            if ((snap.get("memberKeys") as? List<*>)?.contains(ownMemberKey) != true) continue
+                            makeTaskListMembershipRemovalBatch(
+                                db,
+                                taskListOrderRef,
+                                taskListId,
+                                snap
+                            ).commit().await()
                         }
                     }
                     db.batch().apply {

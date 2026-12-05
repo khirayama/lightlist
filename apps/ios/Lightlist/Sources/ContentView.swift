@@ -1308,6 +1308,7 @@ private func isValidTaskListRecordData(
 
 private func decodeTaskListRecord(from document: DocumentSnapshot) -> FirestoreTaskListRecord? {
     guard document.exists,
+        isSafeId(document.documentID),
         let data = document.data(),
         (data["id"] as? String) == document.documentID,
         isValidTaskListRecordData(data, requireTaskListFields: true)
@@ -1570,6 +1571,25 @@ private enum TaskListMutationQueues {
         onIdle: @escaping @MainActor @Sendable () -> Void = {}
     ) {
         let ids = Array(Set(taskListIds)).sorted()
+        guard !ids.isEmpty else {
+            operation { error in
+                Task { @MainActor in
+                    if error != nil {
+                        SyncFailureCenter.shared.report()
+                        onError()
+                    }
+                    onIdle()
+                }
+            }
+            return
+        }
+        var remainingIdleQueues = ids.count
+        func handleQueueIdle() {
+            remainingIdleQueues -= 1
+            if remainingIdleQueues == 0 {
+                onIdle()
+            }
+        }
         func submit(_ index: Int, completion: @escaping @Sendable (Error?) -> Void) {
             guard index < ids.count else {
                 operation(completion)
@@ -1581,7 +1601,11 @@ private enum TaskListMutationQueues {
                         finished(error)
                         completion(error)
                     }
-                }, onError: { if index == 0 { onError() } }, onIdle: { if index == 0 { onIdle() } })
+                },
+                reportsFailure: index == 0,
+                onError: { if index == 0 { onError() } },
+                onIdle: handleQueueIdle
+            )
         }
         submit(0) { _ in }
     }
@@ -1762,6 +1786,7 @@ private func orderedTaskListIds(from data: [String: Any]?) -> [String] {
 private func nextTaskListOrder(from data: [String: Any]?) -> Double {
     let orders = (data ?? [:]).compactMap { key, value -> Double? in
         guard key != "createdAt", key != "updatedAt",
+            !key.isEmpty, !key.contains("/"),
             let order = (value as? [String: Any])?["order"] as? NSNumber,
             CFGetTypeID(order) != CFBooleanGetTypeID(),
             order.doubleValue.isFinite
@@ -4486,9 +4511,17 @@ private struct TaskListsView: View {
         }
     }
 
+    private func remainingCountLabel(_ count: Int) -> String {
+        let isOne = count == 1 || (count == 0 && ["fr", "pt-BR"].contains(translations.language))
+        let pluralKey = isOne ? "taskList.remainingCount_one" : "taskList.remainingCount_other"
+        let vars = ["count": "\(count)"]
+        let plural = translations.t(pluralKey, vars)
+        return plural != pluralKey ? plural : translations.t("taskList.remainingCount", vars)
+    }
+
     private func taskListRow(_ taskList: TaskListSummary) -> some View {
         let isSelected = selectedTaskListId == taskList.id
-        let countLabel = translations.t("taskList.remainingCount", ["count": "\(taskList.remainingTaskCount)"])
+        let countLabel = remainingCountLabel(taskList.remainingTaskCount)
         return Button {
             openTaskList(taskList.id)
         } label: {
@@ -4908,13 +4941,15 @@ private struct TaskListDetailPagerBody: View {
             .environmentObject(translations)
         }
         .alert(
-            reminderNotificationError ?? "",
+            translations.t("settings.reminderNotifications.title"),
             isPresented: Binding(
                 get: { reminderNotificationError != nil },
                 set: { if !$0 { reminderNotificationError = nil } }
             )
         ) {
             Button(translations.t("common.close"), role: .cancel) {}
+        } message: {
+            Text(reminderNotificationError ?? "")
         }
         .onAppear {
             viewModel.bind(uid: currentUserId)
@@ -6337,7 +6372,7 @@ private struct TaskListDetailPage: View {
             canReorderTasks(task, ordered[target], autoSort: autoSort)
         else { return }
         ordered.swapAt(index, target)
-        triggerSelectionFeedback()
+        triggerReorderFeedback()
         persistTaskOrder(ordered.map(\.id))
     }
 
@@ -6360,8 +6395,13 @@ private struct TaskListDetailPage: View {
         for _ in 0..<10 {
             let code = try generateRandomShareCode()
             let shareCodeRef = db.collection("shareCodes").document(code)
-            let shareCodeSnap = try await shareCodeRef.getDocument()
-            if shareCodeSnap.exists { continue }
+            let shareCodeExists: Bool
+            do {
+                shareCodeExists = try await shareCodeRef.getDocument(source: .server).exists
+            } catch  where isPermissionDenied(error) {
+                shareCodeExists = true
+            }
+            if shareCodeExists { continue }
 
             let taskListRef = db.collection("taskLists").document(taskListId)
             let taskListSnap = try await taskListRef.getDocument(source: .server)
@@ -6551,7 +6591,7 @@ private final class SharedTaskListPreviewViewModel: ObservableObject {
             isAdded
             ? db.collection("taskLists").document(taskListId)
             : db.collection("shareCodes").document(shareCode)
-        dataListener = reference.addSnapshotListener { [weak self] snapshot, error in
+        dataListener = reference.addSnapshotListener(includeMetadataChanges: true) { [weak self] snapshot, error in
             guard let self, self.currentTaskListId == taskListId, self.isAdded == isAdded else { return }
             if let error {
                 self.dataListener?.remove()
@@ -6583,7 +6623,7 @@ private final class SharedTaskListPreviewViewModel: ObservableObject {
             self.taskList = mapTaskListDetail(id: taskListId, data: FirestoreTaskListRecord(data: recordData))
             self.errorKey = nil
             self.isLoading = false
-            if !snapshot.metadata.isFromCache {
+            if !snapshot.metadata.isFromCache && !snapshot.metadata.hasPendingWrites {
                 self.dataRetry.markHealthy()
             }
         }
@@ -6594,7 +6634,7 @@ private final class SharedTaskListPreviewViewModel: ObservableObject {
         membershipListener = nil
         guard let uid = currentUid, let taskListId = currentTaskListId else { return }
         membershipListener = db.collection("taskLists").document(taskListId).collection("members").document(uid)
-            .addSnapshotListener { [weak self] snapshot, error in
+            .addSnapshotListener(includeMetadataChanges: true) { [weak self] snapshot, error in
                 guard let self, self.currentTaskListId == taskListId else { return }
                 if let error {
                     self.membershipListener?.remove()
@@ -6605,7 +6645,7 @@ private final class SharedTaskListPreviewViewModel: ObservableObject {
                     return
                 }
                 let isAdded = snapshot?.exists == true
-                if !(snapshot?.metadata.isFromCache ?? true) {
+                if snapshot.map({ !$0.metadata.isFromCache && !$0.metadata.hasPendingWrites }) ?? false {
                     self.membershipRetry.markHealthy()
                 }
                 guard isAdded != self.isAdded else { return }
@@ -7053,7 +7093,7 @@ private final class SettingsViewModel: ObservableObject {
 private let supportedLanguages: [(code: String, name: String)] = [
     ("ja", "日本語"), ("en", "English"), ("es", "Español"),
     ("de", "Deutsch"), ("fr", "Français"), ("ko", "한국어"),
-    ("zh-CN", "中文(简体)"), ("hi", "हिन्दी"), ("ar", "العربية"),
+    ("zh-CN", "简体中文"), ("hi", "हिन्दी"), ("ar", "العربية"),
     ("pt-BR", "Português (Brasil)"), ("id", "Bahasa Indonesia"),
 ]
 
@@ -7316,6 +7356,9 @@ private struct SettingsView: View {
                         descriptionKey: "settings.reminderNotifications.enable",
                         log: logSettingsReminderNotificationsChange
                     )
+                    if !networkStatus.isOnline {
+                        ConnectionRequiredNote()
+                    }
                 }
                 SettingsSection(title: translations.t("settings.legal.title")) {
                     navigationRow(label: translations.t("settings.licenses.openSource")) {
@@ -9018,7 +9061,7 @@ private final class RemindersViewModel: ObservableObject {
     private func installListener(uid: String) {
         listener?.remove()
         listener = Firestore.firestore().collection("reminders").whereField("ownerUid", isEqualTo: uid)
-            .addSnapshotListener { [weak self] snapshot, error in
+            .addSnapshotListener(includeMetadataChanges: true) { [weak self] snapshot, error in
                 guard let self, self.currentUid == uid else { return }
                 if let error {
                     self.listener?.remove()
@@ -9038,7 +9081,7 @@ private final class RemindersViewModel: ObservableObject {
                 if self.status != .ready {
                     self.status = .ready
                 }
-                if snapshot.map({ !$0.metadata.isFromCache }) ?? false {
+                if snapshot.map({ !$0.metadata.isFromCache && !$0.metadata.hasPendingWrites }) ?? false {
                     self.retry.markHealthy()
                 }
             }
@@ -9317,7 +9360,7 @@ private struct ReminderEditorSheet: View {
             freq: customFreq,
             interval: interval,
             weekdays: customFreq == "weekly" ? weekdays.sorted() : [],
-            monthlyBy: monthlyBy
+            monthlyBy: customFreq == "monthly" ? monthlyBy : "day"
         )
     }
 
@@ -10100,7 +10143,7 @@ private final class LightlistAppDelegate: NSObject, UIApplicationDelegate, UNUse
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         let userInfo = response.notification.request.content.userInfo
-        if let taskListId = userInfo["taskListId"] as? String {
+        if let taskListId = userInfo["taskListId"] as? String, isSafeId(taskListId) {
             SharedNotificationNavigation.pendingTaskListId = taskListId
             NotificationCenter.default.post(name: .lightlistOpenTaskList, object: taskListId)
         } else if userInfo["reminderId"] is String {

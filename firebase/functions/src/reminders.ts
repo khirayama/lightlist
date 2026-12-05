@@ -40,6 +40,7 @@ const REPEAT_FREQS = ["none", "daily", "weekly", "monthly", "yearly"] as const;
 const isRepeatFreq = (value: unknown): value is Repeat["freq"] =>
   REPEAT_FREQS.some((freq) => freq === value);
 
+const MAX_CACHED_FORMATTERS = 200;
 const formatters = new Map<string, Intl.DateTimeFormat>();
 
 const formatterOf = (timeZone: string): Intl.DateTimeFormat | null => {
@@ -56,8 +57,17 @@ const formatterOf = (timeZone: string): Intl.DateTimeFormat | null => {
       minute: "numeric",
       second: "numeric",
     });
-    formatters.set(timeZone, formatter);
-    return formatter;
+    const canonical = formatter.resolvedOptions().timeZone;
+    const resolved = formatters.get(canonical) ?? formatter;
+    for (const key of new Set([canonical, timeZone])) {
+      if (formatters.has(key)) continue;
+      if (formatters.size >= MAX_CACHED_FORMATTERS) {
+        const oldest = formatters.keys().next().value;
+        if (oldest !== undefined) formatters.delete(oldest);
+      }
+      formatters.set(key, resolved);
+    }
+    return resolved;
   } catch {
     return null;
   }
@@ -98,7 +108,7 @@ const readRepeat = (value: unknown): Repeat | null => {
   const days = weekdays.filter(
     (day): day is number => typeof day === "number" && Number.isInteger(day) && day >= 1 && day <= 7,
   );
-  if ((value.freq === "weekly") !== days.length > 0) return null;
+  if ((value.freq === "weekly") !== (days.length > 0)) return null;
   return { freq: value.freq, interval, weekdays: days, monthlyBy };
 };
 
@@ -206,7 +216,8 @@ export const nextFireAtOf = (reminder: Reminder, base: number): number | null =>
   const baseDay = dayNumberOf(baseDate.getUTCFullYear(), baseDate.getUTCMonth() + 1, baseDate.getUTCDate());
   const first = occurrenceOnOrAfter(reminder, baseDay);
   if (first === null) return null;
-  if (epochOf(first) >= base) return epochOf(first);
+  const firstEpoch = epochOf(first);
+  if (firstEpoch >= base) return firstEpoch;
   const next = occurrenceOnOrAfter(reminder, first + 1);
   return next === null ? null : epochOf(next);
 };
@@ -385,22 +396,38 @@ export const deliverDueReminders = async () => {
         if (taskResult === "added") tasksAdded += 1;
         if (isDue && registrations.length > 0) {
           attempted += 1;
-          const response = await getMessaging().sendEachForMulticast(
-            messageOf(
-              registrations.map(({ token }) => token),
-              reminderSnapshot.id,
-              taskResult && typeof data.taskListId === "string" ? data.taskListId : null,
-              text,
-              fireAt + HOUR_MS,
-              now,
-            ),
-          );
-          delivered += response.successCount;
-          for (const result of response.responses) {
-            if (!result.success) failureCodes.push(result.error?.code ?? "unknown");
+          const invalidDeviceIdSet = new Set<string>();
+          const deliveryTaskListId =
+            taskResult && typeof data.taskListId === "string" ? data.taskListId : null;
+          for (let offset = 0; offset < registrations.length; offset += 500) {
+            const batchRegistrations = registrations.slice(offset, offset + 500);
+            const response = await getMessaging().sendEachForMulticast(
+              messageOf(
+                batchRegistrations.map(({ token }) => token),
+                reminderSnapshot.id,
+                deliveryTaskListId,
+                text,
+                fireAt + HOUR_MS,
+                now,
+              ),
+            );
+            delivered += response.successCount;
+            for (const result of response.responses) {
+              if (!result.success) failureCodes.push(result.error?.code ?? "unknown");
+            }
+            const invalidDeviceIds = await removeInvalidRegistrations(
+              ownerUid,
+              batchRegistrations,
+              response,
+            ).catch((error: unknown) => {
+              failureCodes.push(errorCodeOf(error));
+              return [] as string[];
+            });
+            for (const deviceId of invalidDeviceIds) invalidDeviceIdSet.add(deviceId);
           }
-          const invalidDeviceIds = await removeInvalidRegistrations(ownerUid, registrations, response);
-          registrations = registrations.filter(({ deviceId }) => !invalidDeviceIds.includes(deviceId));
+          if (invalidDeviceIdSet.size > 0) {
+            registrations = registrations.filter(({ deviceId }) => !invalidDeviceIdSet.has(deviceId));
+          }
         }
         if (!enabled && data.nextFireAt == null) continue;
         const reminder = readReminder(data);

@@ -19,7 +19,7 @@ const previewTasks = (value: unknown): Record<string, RecordValue> => {
         completed: task.completed,
         date: task.date,
         order: task.order,
-        pinned: task.pinned,
+        pinned: task.pinned === true,
       };
     }
   }

@@ -28,7 +28,7 @@ const taskSignature = (value: unknown): string => {
     value.text,
     value.completed,
     value.date,
-    value.pinned,
+    value.pinned === true,
   ]);
 };
 
@@ -173,7 +173,15 @@ export const notifyTaskListMembers = async (
             for (const result of response.responses) {
               if (!result.success) failureCodes.push(result.error?.code ?? "unknown");
             }
-            await removeInvalidRegistrations(uid, batchRegistrations, response);
+            await removeInvalidRegistrations(uid, batchRegistrations, response).catch(
+              (error: unknown) => {
+                failureCodes.push(
+                  isRecord(error) && (typeof error.code === "string" || typeof error.code === "number")
+                    ? String(error.code)
+                    : "cleanup_failed",
+                );
+              },
+            );
           }
         }),
     );

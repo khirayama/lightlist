@@ -3,12 +3,73 @@ service cloud.firestore {
   match /databases/{database}/documents {
     // ユーザー設定: 本人のみアクセス可能
     match /settings/{uid} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
+      function allowedSettingsKeys() {
+        return [
+          'theme',
+          'language',
+          'taskInsertPosition',
+          'autoSort',
+          'notifySharedListUpdates',
+          'notifyReminders',
+          'hapticsEnabled',
+          'startupView',
+          'notificationDevices',
+          'createdAt',
+          'updatedAt'
+        ];
+      }
+
+      function isUntouched(keys, key) {
+        return !(key in keys) || !(key in request.resource.data);
+      }
+
+      function hasValidSettingsFields(keys) {
+        let data = request.resource.data;
+        return !keys.hasAny(['', '__proto__', 'constructor', 'prototype'])
+          && (isUntouched(keys, 'theme') || data.theme in ['system', 'light', 'dark'])
+          && (isUntouched(keys, 'language') || data.language in ['ja', 'en', 'es', 'de', 'fr', 'ko', 'zh-CN', 'hi', 'ar', 'pt-BR', 'id'])
+          && (isUntouched(keys, 'taskInsertPosition') || data.taskInsertPosition in ['top', 'bottom'])
+          && (isUntouched(keys, 'autoSort') || data.autoSort is bool)
+          && (isUntouched(keys, 'notifySharedListUpdates') || data.notifySharedListUpdates is bool)
+          && (isUntouched(keys, 'notifyReminders') || data.notifyReminders is bool)
+          && (isUntouched(keys, 'hapticsEnabled') || data.hapticsEnabled is bool)
+          && (isUntouched(keys, 'startupView') || data.startupView in ['taskList', 'calendar', 'taskLists'])
+          && (isUntouched(keys, 'notificationDevices') || data.notificationDevices is map)
+          && (isUntouched(keys, 'createdAt') || data.createdAt is int)
+          && (isUntouched(keys, 'updatedAt') || data.updatedAt is int);
+      }
+
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create: if request.auth != null
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(allowedSettingsKeys())
+        && hasValidSettingsFields(request.resource.data.keys());
+      allow update: if request.auth != null
+        && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(allowedSettingsKeys())
+        && hasValidSettingsFields(request.resource.data.diff(resource.data).affectedKeys());
     }
 
     // タスクリスト順序: 本人のみアクセス可能
     match /taskListOrder/{uid} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
+      function isUntouched(keys, key) {
+        return !(key in keys) || !(key in request.resource.data);
+      }
+
+      function hasValidTaskListOrderFields(keys) {
+        let data = request.resource.data;
+        return !keys.hasAny(['', '__proto__', 'constructor', 'prototype'])
+          && (isUntouched(keys, 'createdAt') || data.createdAt is int)
+          && (isUntouched(keys, 'updatedAt') || data.updatedAt is int);
+      }
+
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create: if request.auth != null
+        && request.auth.uid == uid
+        && hasValidTaskListOrderFields(request.resource.data.keys());
+      allow update: if request.auth != null
+        && request.auth.uid == uid
+        && hasValidTaskListOrderFields(request.resource.data.diff(resource.data).affectedKeys());
     }
 
     match /shareCodes/{shareCode} {

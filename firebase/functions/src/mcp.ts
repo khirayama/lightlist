@@ -426,7 +426,7 @@ const createServer = (uid: string): McpServer => {
     ({ taskListId, taskId, text, completed, date, pinned }) =>
       runTool("update_task", () =>
         mutateTaskList<object>(uid, taskListId, (tasks, settings) => {
-          const currentTask = tasks.find((task) => task.id === taskId);
+          const currentTask = tasks.find((task) => task.id === taskId && hasTaskContent(task));
           if (!currentTask) throw new ToolError(`Task not found: ${taskId}`);
           const changes: Partial<Omit<Task, "id" | "order">> = {};
           const nextText = text?.trim();
@@ -537,7 +537,9 @@ const createServer = (uid: string): McpServer => {
         const now = Date.now();
         reminders.sort(
           (left, right) =>
-            left.time.localeCompare(right.time) || left.createdAt - right.createdAt,
+            (left.time < right.time ? -1 : left.time > right.time ? 1 : 0) ||
+            left.createdAt - right.createdAt ||
+            (left.id < right.id ? -1 : left.id > right.id ? 1 : 0),
         );
         return {
           notificationsEnabled,
@@ -570,7 +572,6 @@ const createServer = (uid: string): McpServer => {
       runTool("add_reminder", async () => {
         const normalizedText = normalizeReminderText(text);
         if (taskListId !== undefined) await readTaskList(uid, taskListId);
-        const notificationsEnabledPromise = readNotificationsEnabled();
         let resolvedTimeZone: string;
         if (timeZone === undefined) {
           const latest = (await readReminders()).sort((a, b) => b.updatedAt - a.updatedAt)[0];
@@ -596,7 +597,7 @@ const createServer = (uid: string): McpServer => {
         };
         if (nextFireAtOf(reminder, now) === null) throw new ToolError(PAST_REMINDER_MESSAGE);
         // 作成後に settings の読み取りで失敗すると、作成済みなのにエラーを返して再試行で重複する
-        const notificationsEnabled = await notificationsEnabledPromise;
+        const notificationsEnabled = await readNotificationsEnabled();
         const { id, ...fields } = reminder;
         await db
           .collection("reminders")

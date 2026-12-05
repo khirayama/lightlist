@@ -70,7 +70,7 @@ app-links-check:
   just _node apps/web node scripts/generate-app-links.mjs --check
 
 screenshots target='all':
-  just _node apps/web node scripts/generate-store-screenshots.mjs {{target}}
+  just _node apps/web node scripts/generate-store-screenshots.mjs "{{target}}"
 
 deploy-firebase environment='dev':
   #!/usr/bin/env zsh
@@ -99,7 +99,7 @@ release:
     just app-links-check
   fi
   just check-functions
-  just _node apps/web npm --prefix apps/web run check
+  just check-web
   just deploy-firebase dev
   just deploy-firebase prod
   just deploy-web
@@ -109,7 +109,7 @@ verify-release:
   #!/usr/bin/env zsh
   set -u
   for attempt in {1..12}; do
-    mcp="$(curl -sS -o /dev/null -w '%{http_code}' -A 'Python-urllib/3.12' -X POST https://lightlist.app/mcp || true)"
+    mcp="$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -A 'Python-urllib/3.12' -X POST https://lightlist.app/mcp || true)"
     if [[ "$mcp" == 401 ]]; then
       echo "本番の /mcp を確認しました"
       exit 0
@@ -121,7 +121,7 @@ verify-release:
 
 loc:
   @echo "Web (TypeScript/TSX):"
-  @find apps/web/src -type f -name "*.tsx" -exec cat {} + | wc -l
+  @find apps/web/src -type f \( -name "*.ts" -o -name "*.tsx" \) -exec cat {} + | wc -l
   @echo "Android (Kotlin):"
   @find apps/android/app/src/main -type f -name "*.kt" -exec cat {} + | wc -l
   @echo "iOS (Swift):"

@@ -8,6 +8,7 @@ const root = resolve(import.meta.dirname, "..");
 const OSV_BATCH_URL = "https://api.osv.dev/v1/querybatch";
 const OSV_VULN_URL = "https://api.osv.dev/v1/vulns";
 const OSV_BATCH_SIZE = 1000;
+const OSV_FETCH_TIMEOUT_MS = 30_000;
 const target = process.argv[2] ?? "all";
 const execFileAsync = promisify(execFile);
 
@@ -73,9 +74,13 @@ const readAndroidQueries = async () => {
       arrow < 0
         ? dependency
         : (() => {
+            const targetCoordinates = dependency.slice(arrow + 4);
+            if (targetCoordinates.split(":").length === 3) {
+              return targetCoordinates;
+            }
             const coordinates = dependency.slice(0, arrow).split(":");
             return coordinates.length >= 2
-              ? `${coordinates.slice(0, 2).join(":")}:${dependency.slice(arrow + 4)}`
+              ? `${coordinates.slice(0, 2).join(":")}:${targetCoordinates}`
               : dependency;
           })();
     const parts = resolved.split(":");
@@ -97,16 +102,25 @@ const queryOsv = async (queries) => {
     body: JSON.stringify({
       queries: queries.map(({ key: _key, ...query }) => query),
     }),
+    signal: AbortSignal.timeout(OSV_FETCH_TIMEOUT_MS),
   });
   if (!response.ok) {
     throw new Error(`OSV API ${response.status}: ${await response.text()}`);
   }
   const payload = await response.json();
-  return payload.results ?? [];
+  const results = payload.results ?? [];
+  if (results.length !== queries.length) {
+    throw new Error(
+      `OSV API の応答件数が一致しません (${results.length} != ${queries.length})`,
+    );
+  }
+  return results;
 };
 
 const readVulnerability = async (id) => {
-  const response = await fetch(`${OSV_VULN_URL}/${encodeURIComponent(id)}`);
+  const response = await fetch(`${OSV_VULN_URL}/${encodeURIComponent(id)}`, {
+    signal: AbortSignal.timeout(OSV_FETCH_TIMEOUT_MS),
+  });
   return response.ok ? response.json() : { id };
 };
 

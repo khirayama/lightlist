@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
@@ -76,7 +76,10 @@ if (checkOnly) {
     readFile(aasaPath, "utf8").catch(() => null),
     readFile(assetLinksPath, "utf8").catch(() => null),
   ]);
-  if (currentAasa !== aasa || currentAssetLinks !== assetLinks) {
+  const aasaMismatch = aasa !== null && currentAasa !== aasa;
+  const assetLinksMismatch =
+    assetLinks !== null && currentAssetLinks !== assetLinks;
+  if (aasaMismatch || assetLinksMismatch) {
     console.error(
       "apps/web/public/.well-known の内容が設定値と一致しません。just app-links で再生成してください",
     );
@@ -90,12 +93,8 @@ await mkdir(directory, { recursive: true });
 if (aasa) {
   await writeFile(aasaPath, aasa);
   console.log(`生成しました: ${aasaPath}`);
-} else {
-  await unlink(aasaPath).catch(() => {});
 }
 if (assetLinks) {
   await writeFile(assetLinksPath, assetLinks);
   console.log(`生成しました: ${assetLinksPath}`);
-} else {
-  await unlink(assetLinksPath).catch(() => {});
 }

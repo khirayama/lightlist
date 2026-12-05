@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFile } from "node:child_process";
-import { mkdir, rm } from "node:fs/promises";
+import { access, mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { promisify } from "node:util";
@@ -128,10 +128,14 @@ const target = process.argv[2] ?? "all";
 const platformNames =
   target === "all"
     ? Object.keys(platformDefinitions)
-    : target
-        .split(",")
-        .map((value) => value.trim())
-        .filter(Boolean);
+    : [
+        ...new Set(
+          target
+            .split(",")
+            .map((value) => value.trim())
+            .filter(Boolean),
+        ),
+      ];
 
 if (platformNames.length === 0) {
   console.error("target を指定してください: all | ios | android | web");
@@ -149,6 +153,8 @@ for (const platformName of platformNames) {
 
 for (const platformName of platformNames) {
   const definition = platformDefinitions[platformName];
+
+  await Promise.all(definition.entries.map((entry) => access(entry.input)));
 
   for (const outputDir of definition.outputDirs) {
     await rm(outputDir, { recursive: true, force: true });

@@ -1122,7 +1122,7 @@
     },
     {
       "name": "websocket-driver",
-      "version": "0.8.2",
+      "version": "0.8.3",
       "license": "Apache-2.0",
       "repository": "https://github.com/faye/websocket-driver-node",
       "licenseText": "Copyright 2010-2026 James Coglan\n\nLicensed under the Apache License, Version 2.0 (the \"License\"); you may not use\nthis file except in compliance with the License. You may obtain a copy of the\nLicense at\n\n    http://www.apache.org/licenses/LICENSE-2.0\n\nUnless required by applicable law or agreed to in writing, software distributed\nunder the License is distributed on an \"AS IS\" BASIS, WITHOUT WARRANTIES OR\nCONDITIONS OF ANY KIND, either express or implied. See the License for the\nspecific language governing permissions and limitations under the License."

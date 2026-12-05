@@ -18,7 +18,11 @@ const proxyMcp = async (request: Request, env: Env): Promise<Response> => {
       { error: "rate_limited" },
       {
         status: 429,
-        headers: { "Retry-After": "60", "Cache-Control": "no-store" },
+        headers: {
+          "Retry-After": "60",
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
+        },
       },
     );
   }

@@ -97,9 +97,12 @@ self.addEventListener("fetch", (event) => {
           resolve(response);
         };
         const timer = setTimeout(() => {
-          caches.match(cacheKey).then((cached) => {
-            if (cached) settle(cached);
-          });
+          caches
+            .match(cacheKey)
+            .catch(() => undefined)
+            .then((cached) => {
+              if (cached) settle(cached);
+            });
         }, NAVIGATION_TIMEOUT_MS);
         network
           .then((response) => {
@@ -110,6 +113,7 @@ self.addEventListener("fetch", (event) => {
             clearTimeout(timer);
             caches
               .match(cacheKey)
+              .catch(() => undefined)
               .then((cached) => settle(cached ?? offlineResponse()));
           });
       }),
@@ -138,8 +142,14 @@ self.addEventListener("push", (event) => {
     payload = {};
   }
   const notification = payload.notification ?? {};
-  const taskListId = payload.data?.taskListId;
-  const reminderId = payload.data?.reminderId;
+  const taskListId =
+    typeof payload.data?.taskListId === "string"
+      ? payload.data.taskListId
+      : undefined;
+  const reminderId =
+    typeof payload.data?.reminderId === "string"
+      ? payload.data.reminderId
+      : undefined;
   event.waitUntil(
     self.registration.showNotification(notification.title ?? "Lightlist", {
       body: notification.body ?? "",
@@ -150,8 +160,14 @@ self.addEventListener("push", (event) => {
 });
 
 self.addEventListener("notificationclick", (event) => {
-  const taskListId = event.notification.data?.taskListId;
-  const reminderId = event.notification.data?.reminderId;
+  const taskListId =
+    typeof event.notification.data?.taskListId === "string"
+      ? event.notification.data.taskListId
+      : undefined;
+  const reminderId =
+    typeof event.notification.data?.reminderId === "string"
+      ? event.notification.data.reminderId
+      : undefined;
   event.notification.close();
   event.waitUntil(
     self.clients

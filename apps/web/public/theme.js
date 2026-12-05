@@ -21,14 +21,17 @@
       navigator.language ||
       ""
     ).toLowerCase();
-    const prefixes = ["ja", "en", "es", "de", "fr", "ko", "hi", "ar"];
-    const language =
-      prefixes.find((prefix) => value.startsWith(prefix)) ||
-      (value === "zh" || value.startsWith("zh-") ? "zh-CN" : "") ||
-      (value === "pt" || value.startsWith("pt-") ? "pt-BR" : "") ||
-      (value === "id" || value === "in" || value.startsWith("id-")
-        ? "id"
-        : "ja");
+    const primary = value.split(/[-_]/)[0];
+    const direct = ["ja", "en", "es", "de", "fr", "ko", "hi", "ar"];
+    const language = direct.includes(primary)
+      ? primary
+      : primary === "zh"
+        ? "zh-CN"
+        : primary === "pt"
+          ? "pt-BR"
+          : primary === "id" || primary === "in"
+            ? "id"
+            : "ja";
     root.lang = language;
     root.dir = language === "ar" ? "rtl" : "ltr";
   } catch {}

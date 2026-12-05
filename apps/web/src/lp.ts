@@ -38,21 +38,19 @@ function normalizeLanguage(value: string | null | undefined): Language {
     return value as Language;
   }
 
-  const lower = value.toLowerCase();
+  const primary = value.toLowerCase().split(/[-_]/)[0];
 
-  if (lower.startsWith("ja")) return "ja";
-  if (lower.startsWith("en")) return "en";
-  if (lower.startsWith("es")) return "es";
-  if (lower.startsWith("de")) return "de";
-  if (lower.startsWith("fr")) return "fr";
-  if (lower.startsWith("ko")) return "ko";
-  if (lower === "zh" || lower.startsWith("zh-")) {
-    return "zh-CN";
-  }
-  if (lower.startsWith("hi")) return "hi";
-  if (lower.startsWith("ar")) return "ar";
-  if (lower === "pt" || lower.startsWith("pt-")) return "pt-BR";
-  if (lower === "id" || lower === "in" || lower.startsWith("id-")) return "id";
+  if (primary === "ja") return "ja";
+  if (primary === "en") return "en";
+  if (primary === "es") return "es";
+  if (primary === "de") return "de";
+  if (primary === "fr") return "fr";
+  if (primary === "ko") return "ko";
+  if (primary === "zh") return "zh-CN";
+  if (primary === "hi") return "hi";
+  if (primary === "ar") return "ar";
+  if (primary === "pt") return "pt-BR";
+  if (primary === "id" || primary === "in") return "id";
 
   return DEFAULT_LANGUAGE;
 }

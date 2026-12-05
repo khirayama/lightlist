@@ -914,21 +914,19 @@ function normalizeLanguage(value: string | null | undefined): Language {
     return value as Language;
   }
 
-  const lower = value.toLowerCase();
+  const primary = value.toLowerCase().split(/[-_]/)[0];
 
-  if (lower.startsWith("ja")) return "ja";
-  if (lower.startsWith("en")) return "en";
-  if (lower.startsWith("es")) return "es";
-  if (lower.startsWith("de")) return "de";
-  if (lower.startsWith("fr")) return "fr";
-  if (lower.startsWith("ko")) return "ko";
-  if (lower === "zh" || lower.startsWith("zh-")) {
-    return "zh-CN";
-  }
-  if (lower.startsWith("hi")) return "hi";
-  if (lower.startsWith("ar")) return "ar";
-  if (lower === "pt" || lower.startsWith("pt-")) return "pt-BR";
-  if (lower === "id" || lower === "in" || lower.startsWith("id-")) return "id";
+  if (primary === "ja") return "ja";
+  if (primary === "en") return "en";
+  if (primary === "es") return "es";
+  if (primary === "de") return "de";
+  if (primary === "fr") return "fr";
+  if (primary === "ko") return "ko";
+  if (primary === "zh") return "zh-CN";
+  if (primary === "hi") return "hi";
+  if (primary === "ar") return "ar";
+  if (primary === "pt") return "pt-BR";
+  if (primary === "id" || primary === "in") return "id";
 
   return DEFAULT_LANGUAGE;
 }
@@ -2246,14 +2244,14 @@ function AppStateProvider({
     [taskListsState.taskListOrder],
   );
   useEffect(() => {
-    dispatchTaskLists({
-      type: "setTaskListDocsStatus",
-      taskListDocsStatus: "loading",
-    });
     if (!loadAppData || !activeUid) {
       dispatchTaskLists({ type: "setTaskListDocs", taskListsById: {} });
       return;
     }
+    dispatchTaskLists({
+      type: "setTaskListDocsStatus",
+      taskListDocsStatus: "loading",
+    });
 
     let disposed = false;
     let failed = false;
@@ -2484,6 +2482,7 @@ function useSharePreview(shareCode: string | null): SharePreviewState {
       subscribe: (onError) =>
         onSnapshot(
           doc(getDbInstance(), "shareCodes", normalizedCode),
+          { includeMetadataChanges: true },
           (snapshot) => {
             if (!snapshot.exists()) {
               setState({ status: "notFound" });
@@ -2504,7 +2503,12 @@ function useSharePreview(shareCode: string | null): SharePreviewState {
                     )
                   : null,
               });
-              if (!snapshot.metadata.fromCache) listener.markHealthy();
+              if (
+                !snapshot.metadata.fromCache &&
+                !snapshot.metadata.hasPendingWrites
+              ) {
+                listener.markHealthy();
+              }
             } catch (error) {
               console.error("share preview decode error:", error);
               logException("share_preview_decode", error);
@@ -2732,7 +2736,7 @@ async function deleteAccount(password: string) {
   const db = getDbInstance();
   const uid = user.uid;
   const taskListOrderRef = doc(db, "taskListOrder", uid);
-  const taskListOrderSnapshot = await getDoc(taskListOrderRef);
+  const taskListOrderSnapshot = await getDocFromServer(taskListOrderRef);
   if (taskListOrderSnapshot.exists()) {
     const taskListOrderData = assertTaskListOrderStore(
       taskListOrderSnapshot.data(),
@@ -2741,18 +2745,8 @@ async function deleteAccount(password: string) {
     const taskListIds = getTaskListOrderEntries(taskListOrderData).map(
       ([taskListId]) => taskListId,
     );
-    const results = await Promise.allSettled(
-      taskListIds.map((taskListId) =>
-        deleteTaskList(taskListId, { serverConfirmed: true }),
-      ),
-    );
-    const rejected = results.filter(
-      (result): result is PromiseRejectedResult => result.status === "rejected",
-    );
-    if (rejected.length > 0) {
-      throw rejected.length === 1
-        ? rejected[0].reason
-        : new AggregateError(rejected.map((r) => r.reason));
+    for (const taskListId of taskListIds) {
+      await deleteTaskList(taskListId, { serverConfirmed: true });
     }
   }
 
@@ -2863,6 +2857,12 @@ const getRelativePatterns = (language: Language): DatePattern[] => {
   const patterns: RelativeDatePatternConfig[] = datePatterns?.relative ?? [];
   const weekdays: Record<string, number | undefined> =
     datePatterns?.weekdays ?? {};
+  const lowerWeekdays: Record<string, number | undefined> = Object.fromEntries(
+    Object.entries(weekdays).map(([k, v]): [string, number | undefined] => [
+      k.toLowerCase(),
+      v,
+    ]),
+  );
 
   const result = patterns.map((p) => ({
     regex: new RegExp(p.pattern, p.options || ""),
@@ -2871,18 +2871,10 @@ const getRelativePatterns = (language: Language): DatePattern[] => {
       if (p.offsetGroup !== undefined)
         return Number.parseInt(match[p.offsetGroup], 10);
       if (p.weekdayGroup !== undefined) {
-        const target = weekdays[match[p.weekdayGroup]];
-        if (target === undefined) {
-          const lowerTarget = match[p.weekdayGroup].toLowerCase();
-          const lowerWeekdays = Object.fromEntries(
-            Object.entries(weekdays).map(
-              ([k, v]): [string, number | undefined] => [k.toLowerCase(), v],
-            ),
-          );
-          const finalTarget = lowerWeekdays[lowerTarget];
-          if (finalTarget === undefined) return null;
-          return getNextWeekdayOffset(finalTarget, new Date().getDay());
-        }
+        const target =
+          weekdays[match[p.weekdayGroup]] ??
+          lowerWeekdays[match[p.weekdayGroup].toLowerCase()];
+        if (target === undefined) return null;
         return getNextWeekdayOffset(target, new Date().getDay());
       }
       return null;
@@ -4193,8 +4185,16 @@ async function generateShareCode(taskListId: string): Promise<string> {
         try {
           const nextShareCode = generateRandomShareCode();
           const shareCodeRef = doc(db, "shareCodes", nextShareCode);
-          const shareCodeSnapshot = await getDocFromServer(shareCodeRef);
-          if (shareCodeSnapshot.exists()) continue;
+          const shareCodeExists = await getDocFromServer(shareCodeRef).then(
+            (shareCodeSnapshot) => shareCodeSnapshot.exists(),
+            (error: unknown) => {
+              if (isCodedError(error) && error.code === "permission-denied") {
+                return true;
+              }
+              throw error;
+            },
+          );
+          if (shareCodeExists) continue;
           const snapshot = await getDocFromServer(
             doc(db, "taskLists", taskListId),
           );
@@ -5815,6 +5815,7 @@ function SettingsView({
                     />
                   </span>
                 </label>
+                {!isOnline && <ConnectionRequiredNote />}
               </fieldset>
             </SettingsSection>
 
@@ -10334,6 +10335,7 @@ function useReminders(uid: string | null): {
             collection(getDbInstance(), "reminders"),
             where("ownerUid", "==", uid),
           ),
+          { includeMetadataChanges: true },
           (snapshot) => {
             const reminders = snapshot.docs
               .map((reminderDoc) =>
@@ -10346,7 +10348,12 @@ function useReminders(uid: string | null): {
                   left.createdAt - right.createdAt,
               );
             setState({ status: "ready", reminders });
-            if (!snapshot.metadata.fromCache) listener.markHealthy();
+            if (
+              !snapshot.metadata.fromCache &&
+              !snapshot.metadata.hasPendingWrites
+            ) {
+              listener.markHealthy();
+            }
           },
           onError,
         ),
@@ -10450,7 +10457,7 @@ function ReminderSheetContent({
             customFreq === "weekly"
               ? [...weekdays].sort((left, right) => left - right)
               : [],
-          monthlyBy,
+          monthlyBy: customFreq === "monthly" ? monthlyBy : "day",
         }
       : getPresetRepeat(preset, date);
   const values: ReminderValues = {

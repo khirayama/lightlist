@@ -19,6 +19,7 @@ import com.google.firebase.firestore.firestore
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -93,7 +94,10 @@ internal suspend fun saveSharedListNotificationToken(
     token: String,
     enablePreference: String? = null
 ) {
-    ensureSharedListNotificationChannel(context)
+    when (enablePreference) {
+        "notifyReminders" -> ensureReminderNotificationChannel(context)
+        "notifySharedListUpdates" -> ensureSharedListNotificationChannel(context)
+    }
     val deviceId = sharedListNotificationDeviceId(context)
     val fields = mutableMapOf<String, Any>(
         "notificationDevices.$deviceId" to mapOf(
@@ -139,12 +143,25 @@ internal suspend fun refreshSharedListNotificationToken(
     uid: String,
     token: String
 ) {
-    val settings = Firebase.firestore.collection("settings").document(uid).get(Source.CACHE).await()
-    val enabled = settings.getBoolean("notifySharedListUpdates") == true || settings.getBoolean("notifyReminders") == true
-    if (!enabled || Firebase.auth.currentUser?.uid != uid) return
-    markSharedListNotificationTokenOwner(context, uid)
-    if (registeredSharedListNotificationToken(context, settings) == token) return
-    saveSharedListNotificationToken(context, uid, token)
+    sharedListNotificationTokenMutex.withLock {
+        val docRef = Firebase.firestore.collection("settings").document(uid)
+        val cached = try {
+            docRef.get(Source.CACHE).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        val settings = cached?.takeIf { it.exists() } ?: docRef.get().await()
+        val notifyShared = settings.getBoolean("notifySharedListUpdates") == true
+        val notifyReminders = settings.getBoolean("notifyReminders") == true
+        if ((!notifyShared && !notifyReminders) || Firebase.auth.currentUser?.uid != uid) return
+        if (notifyShared) ensureSharedListNotificationChannel(context)
+        if (notifyReminders) ensureReminderNotificationChannel(context)
+        markSharedListNotificationTokenOwner(context, uid)
+        if (registeredSharedListNotificationToken(context, settings) == token) return
+        saveSharedListNotificationToken(context, uid, token)
+    }
 }
 
 @Suppress("DEPRECATION")
@@ -154,22 +171,24 @@ internal suspend fun removeSharedListNotificationToken(
     registered: Boolean,
     isOnline: Boolean
 ) {
-    val deviceId = existingSharedListNotificationDeviceId(context) ?: return
-    val removal = if (registered) {
-        Firebase.firestore.collection("settings").document(uid).update(
-            "notificationDevices.$deviceId",
-            FieldValue.delete()
-        )
-    } else {
-        null
-    }
-    if (!isOnline) return
-    val tokenRemoval = FirebaseMessaging.getInstance().deleteToken()
-    withTimeoutOrNull(3000L) {
-        runCatching { removal?.await() }
-        if (runCatching { tokenRemoval.await() }.isSuccess) {
-            context.getSharedPreferences("lightlist.notifications", Context.MODE_PRIVATE)
-                .edit { remove(SHARED_LIST_NOTIFICATION_TOKEN_OWNER_KEY) }
+    sharedListNotificationTokenMutex.withLock {
+        val deviceId = existingSharedListNotificationDeviceId(context) ?: return
+        val removal = if (registered) {
+            Firebase.firestore.collection("settings").document(uid).update(
+                "notificationDevices.$deviceId",
+                FieldValue.delete()
+            )
+        } else {
+            null
+        }
+        if (!isOnline) return
+        val tokenRemoval = FirebaseMessaging.getInstance().deleteToken()
+        withTimeoutOrNull(3000L) {
+            runCatching { removal?.await() }
+            if (runCatching { tokenRemoval.await() }.isSuccess) {
+                context.getSharedPreferences("lightlist.notifications", Context.MODE_PRIVATE)
+                    .edit { remove(SHARED_LIST_NOTIFICATION_TOKEN_OWNER_KEY) }
+            }
         }
     }
 }

@@ -2,7 +2,18 @@ set shell := ["zsh", "-cu"]
 set dotenv-filename := ".env.local"
 
 keychain_service := "com.lightlist.android.upload-key"
+apk := "app/build/outputs/apk/debug/app-debug.apk"
 aab := "app/build/outputs/bundle/release/app-release.aab"
+
+run: build && _launch
+  adb install -r {{apk}} || { adb uninstall com.lightlist.app || true; adb install {{apk}}; }
+
+run-clean: build && _launch
+  adb uninstall com.lightlist.app || true
+  adb install {{apk}}
+
+_launch:
+  adb shell monkey -p com.lightlist.app -c android.intent.category.LAUNCHER 1
 
 lint:
   ./gradlew lintDebug
@@ -13,15 +24,20 @@ build:
 build-release:
   ./gradlew assembleRelease -PlightlistAllowDebugReleaseSigning=true -x lintVitalAnalyzeRelease -x lintVitalReportRelease -x lintVitalRelease
 
-bundle:
+check: lint build
+
+bump:
+  perl -pi -e 's/^(LIGHTLIST_VERSION_CODE=)(\d+)/$1.($2 + 1)/e' gradle.properties
+  grep '^LIGHTLIST_VERSION_CODE=' gradle.properties
+
+bundle: && verify
   #!/usr/bin/env zsh
   set -euo pipefail
   signing_env="$(just _signing-env)"
   eval "$signing_env"
   ./gradlew bundleRelease
-  just verify-bundle
 
-verify-bundle:
+verify:
   #!/usr/bin/env zsh
   set -euo pipefail
   signing_env="$(just _signing-env)"
@@ -34,6 +50,12 @@ verify-bundle:
   fi
   echo "AAB は upload key で署名済み: {{aab}}"
   echo "versionCode $(awk -F= '/^LIGHTLIST_VERSION_CODE=/ { print $2 }' gradle.properties) が Play Console のアップロード済みの値より大きいことを確認してください。"
+
+upload track='internal' status='completed':
+  #!/usr/bin/env zsh
+  set -euo pipefail
+  : "${LIGHTLIST_PLAY_SERVICE_ACCOUNT:?LIGHTLIST_PLAY_SERVICE_ACCOUNT を環境変数または apps/android/.env.local に設定してください}"
+  node scripts/upload-play.mjs {{aab}} "{{track}}" "{{status}}"
 
 keystore-create:
   #!/usr/bin/env zsh
@@ -75,7 +97,7 @@ signing-report:
     keytool -J-Duser.language=en -list -v -keystore "$LIGHTLIST_ANDROID_KEYSTORE" -alias "$LIGHTLIST_ANDROID_KEY_ALIAS" -storepass:env LIGHTLIST_ANDROID_KEYSTORE_PASSWORD | grep -E 'SHA1:|SHA256:|Valid from'
   fi
   echo "== app signing key"
-  echo "Play App Signing の fingerprint は Play Console > App integrity で確認し、Firebase と LIGHTLIST_ANDROID_SHA256_CERT_FINGERPRINT に使ってください。"
+  echo "Play App Signing の fingerprint は Play Console > App integrity で確認し、Firebase と apps/web/public/.well-known/assetlinks.json に使ってください。"
 
 _signing-env:
   #!/usr/bin/env zsh
@@ -88,19 +110,20 @@ _signing-env:
   print -r -- "export LIGHTLIST_ANDROID_KEYSTORE_PASSWORD=${(q)password}"
   print -r -- "export LIGHTLIST_ANDROID_KEY_PASSWORD=${(q)${LIGHTLIST_ANDROID_KEY_PASSWORD:-$password}}"
 
-run:
-  adb install -r app/build/outputs/apk/debug/app-debug.apk || { adb uninstall com.lightlist.app || true; adb install app/build/outputs/apk/debug/app-debug.apk; }
-  adb shell monkey -p com.lightlist.app -c android.intent.category.LAUNCHER 1
+preflight:
+  #!/usr/bin/env zsh
+  set -eu
+  [[ -f "${LIGHTLIST_ANDROID_KEYSTORE:-}" ]] || { echo "upload key がありません。apps/android/.env.local の LIGHTLIST_ANDROID_KEYSTORE を確認してください" >&2; exit 1; }
+  [[ -n "${LIGHTLIST_ANDROID_KEY_ALIAS:-}" ]] || { echo "apps/android/.env.local に LIGHTLIST_ANDROID_KEY_ALIAS を設定してください" >&2; exit 1; }
+  [[ -f "${LIGHTLIST_PLAY_SERVICE_ACCOUNT:-}" ]] || { echo "Play の service account がありません。apps/android/.env.local の LIGHTLIST_PLAY_SERVICE_ACCOUNT を確認してください" >&2; exit 1; }
 
-run-clean:
-  adb uninstall com.lightlist.app || true
-  adb install app/build/outputs/apk/debug/app-debug.apk
-  adb shell monkey -p com.lightlist.app -c android.intent.category.LAUNCHER 1
+audit:
+  node ../../scripts/audit-osv.mjs android
 
 emulator-list:
   emulator -list-avds
 
-emulator target='':
+emulator target='Pixel_9_API_35':
   nohup emulator -avd {{target}} > emulator.log 2>&1 &
 
 screenshot target='current':

@@ -1,0 +1,1209 @@
+package com.lightlist.app
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.ComponentActivity
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.navigation.NavController
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.firestore
+import kotlinx.coroutines.CancellationException
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.core.content.ContextCompat
+import androidx.compose.runtime.rememberUpdatedState
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.input.ImeAction
+import java.util.Calendar
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.zIndex
+import androidx.core.view.WindowCompat
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import com.google.firebase.crashlytics.FirebaseCrashlytics
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
+
+private enum class TabletPane {
+    TaskList,
+    Settings,
+    Calendar,
+    Reminders
+}
+
+@Composable
+fun RootScreen(
+    pendingDeepLink: PendingDeepLink?,
+    onPendingDeepLinkConsumed: () -> Unit
+) {
+    val navController = rememberNavController()
+    var isLoggedIn by remember { mutableStateOf(Firebase.auth.currentUser != null) }
+    var currentUserId by remember { mutableStateOf(Firebase.auth.currentUser?.uid) }
+    var authStateResolved by remember { mutableStateOf(Firebase.auth.currentUser != null) }
+    var authScreen by rememberSaveable { mutableStateOf(AuthScreen.SignIn) }
+    var pendingSharePreviewCode by rememberSaveable { mutableStateOf<String?>(null) }
+    var requestedTaskListId by rememberSaveable { mutableStateOf<String?>(null) }
+    var requestedReminders by rememberSaveable { mutableStateOf(false) }
+
+    DisposableEffect(Unit) {
+        val listener = FirebaseAuth.AuthStateListener { auth ->
+            FirebaseCrashlytics.getInstance().setUserId(auth.currentUser?.uid ?: "")
+            isLoggedIn = auth.currentUser != null
+            currentUserId = auth.currentUser?.uid
+            authStateResolved = true
+            if (auth.currentUser == null) {
+                StartupSettingsCache.clear(auth.app.applicationContext)
+            }
+        }
+        Firebase.auth.addAuthStateListener(listener)
+        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+    }
+
+    val settingsState = resolvedSettingsState(currentUserId, rememberSettingsState(currentUserId))
+    val context = LocalContext.current
+    LaunchedEffect(currentUserId) {
+        runCatching { releaseStaleSharedListNotificationToken(context) }
+    }
+    val notificationsEnabled = settingsState.notifySharedListUpdates || settingsState.notifyReminders
+    LaunchedEffect(
+        currentUserId,
+        settingsState.isLoading,
+        notificationsEnabled,
+        settingsState.notificationToken
+    ) {
+        val uid = currentUserId ?: return@LaunchedEffect
+        if (settingsState.isLoading || !notificationsEnabled) return@LaunchedEffect
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+        ) return@LaunchedEffect
+        runCatching {
+            val token = sharedListNotificationToken(context, uid)
+            if (token != settingsState.notificationToken && Firebase.auth.currentUser?.uid == uid) {
+                saveSharedListNotificationToken(context, uid, token)
+            }
+        }.onFailure { error ->
+            recordNonFatalException("notification_token_register", error)
+        }
+    }
+    val startupLanguage = remember(currentUserId, settingsState.language, context) {
+        resolveStartupLanguage(context, currentUserId, settingsState.language)
+    }
+    val translations = remember(startupLanguage, context) {
+        Translations.from(context, startupLanguage)
+    }
+    LaunchedEffect(translations, settingsState.notifySharedListUpdates) {
+        if (settingsState.notifySharedListUpdates) {
+            ensureSharedListNotificationChannel(context, translations.t("settings.notifications.title"))
+        }
+    }
+    LaunchedEffect(translations, settingsState.notifyReminders) {
+        if (settingsState.notifyReminders) {
+            ensureReminderNotificationChannel(context, translations.t("settings.reminderNotifications.title"))
+        }
+    }
+    val darkTheme = when (settingsState.theme) {
+        "dark" -> true
+        "light" -> false
+        else -> isSystemInDarkTheme()
+    }
+    var startupNavigationUserId by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(authStateResolved, isLoggedIn) {
+        if (authStateResolved && !isLoggedIn) {
+            startupNavigationUserId = null
+        }
+    }
+    val coloredSystemBars = remember { mutableStateOf(false) }
+    val lightSystemBars = !darkTheme || coloredSystemBars.value
+
+    SideEffect {
+        val activity = context as? ComponentActivity ?: return@SideEffect
+        val insetsController = WindowCompat.getInsetsController(
+            activity.window,
+            activity.window.decorView
+        )
+        insetsController.isAppearanceLightStatusBars = lightSystemBars
+        insetsController.isAppearanceLightNavigationBars = lightSystemBars
+    }
+
+    LaunchedEffect(pendingDeepLink) {
+        when (pendingDeepLink) {
+            is PendingDeepLink.ShareCode -> {
+                pendingSharePreviewCode = pendingDeepLink.shareCode
+            }
+            is PendingDeepLink.TaskList -> {
+                requestedTaskListId = pendingDeepLink.taskListId
+            }
+            PendingDeepLink.Reminders -> {
+                requestedReminders = true
+            }
+            null -> Unit
+        }
+        if (pendingDeepLink != null) {
+            onPendingDeepLinkConsumed()
+        }
+    }
+
+    LightlistTheme(darkTheme = darkTheme) {
+    val reduceMotion = LocalReduceMotion.current
+    key(startupLanguage) {
+    CompositionLocalProvider(
+        LocalTranslations provides translations,
+        LocalColoredSystemBars provides coloredSystemBars,
+        LocalLayoutDirection provides if (startupLanguage == "ar") {
+            LayoutDirection.Rtl
+        } else {
+            LayoutDirection.Ltr
+        }
+    ) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        if (pendingSharePreviewCode != null) {
+            SharedTaskListPreviewScreen(
+                shareCode = pendingSharePreviewCode!!,
+                userId = currentUserId,
+                settingsState = settingsState,
+                onDismiss = { pendingSharePreviewCode = null },
+                onAdded = { taskListId ->
+                    pendingSharePreviewCode = null
+                    requestedTaskListId = taskListId
+                }
+            )
+        } else {
+            val isTabletLayout = isLoggedIn && maxWidth >= TABLET_MIN_WIDTH_DP.dp
+
+            if (!authStateResolved) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
+                )
+            } else if (!isLoggedIn) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
+                ) {
+                    AuthView(
+                        initialScreen = authScreen,
+                        language = startupLanguage,
+                        onScreenChange = { authScreen = it }
+                    )
+                }
+            } else if (isTabletLayout) {
+                TabletRootScreen(
+                    userId = currentUserId,
+                    settingsState = settingsState,
+                    initialSelectedTaskListId = requestedTaskListId,
+                    onSelectedTaskListHandled = { requestedTaskListId = null },
+                    remindersRequested = requestedReminders,
+                    onRemindersRequestHandled = { requestedReminders = false }
+                )
+            } else {
+                Box(Modifier.fillMaxSize()) {
+                    NavHost(
+                        navController,
+                        startDestination = AppRoute.TaskLists.route,
+                        enterTransition = {
+                            slideIn(AnimatedContentTransitionScope.SlideDirection.Start, animate = !reduceMotion && !isInitialAutoNavigation(targetState))
+                        },
+                        exitTransition = {
+                            slideOut(AnimatedContentTransitionScope.SlideDirection.Start, animate = !reduceMotion && !isInitialAutoNavigation(targetState))
+                        },
+                        popEnterTransition = { slideIn(AnimatedContentTransitionScope.SlideDirection.End, animate = !reduceMotion) },
+                        popExitTransition = { slideOut(AnimatedContentTransitionScope.SlideDirection.End, animate = !reduceMotion) },
+                        predictivePopEnterTransition = { _ -> slideIn(AnimatedContentTransitionScope.SlideDirection.End, animate = !reduceMotion) },
+                        predictivePopExitTransition = { _ -> slideOut(AnimatedContentTransitionScope.SlideDirection.End, animate = !reduceMotion) }
+                    ) {
+                        composable(AppRoute.TaskLists.route) {
+                            TaskListsScreen(
+                                navController,
+                                currentUserId,
+                                hapticsEnabled = settingsState.hapticsEnabled
+                            )
+                        }
+                        composable(
+                            route = AppRoute.Calendar.route,
+                            arguments = listOf(
+                                navArgument(AppRoute.Calendar.argumentName) {
+                                    type = NavType.StringType
+                                    defaultValue = "false"
+                                }
+                            )
+                        ) {
+                            CalendarScreen(
+                                navController = navController,
+                                userId = currentUserId,
+                                externalSettingsState = settingsState
+                            )
+                        }
+                        composable(
+                            route = AppRoute.TaskList.route,
+                            arguments = listOf(navArgument(AppRoute.TaskList.argumentName) { type = NavType.StringType })
+                        ) { backStackEntry ->
+                            val initialTaskListId =
+                                backStackEntry.arguments?.getString(AppRoute.TaskList.argumentName).orEmpty()
+                            TaskListDetailPagerScreen(navController, currentUserId, initialTaskListId, externalSettingsState = settingsState)
+                        }
+                        composable(AppRoute.Settings.route) {
+                            SettingsView(
+                                navController = navController,
+                                externalSettingsState = settingsState
+                            )
+                        }
+                        composable(AppRoute.Reminders.route) {
+                            RemindersScreen(
+                                navController = navController,
+                                userId = currentUserId,
+                                settingsState = settingsState
+                            )
+                        }
+                    }
+
+                    LaunchedEffect(currentUserId, isLoggedIn, settingsState.isStartupPending) {
+                        if (!isLoggedIn || currentUserId == null) {
+                            startupNavigationUserId = null
+                            return@LaunchedEffect
+                        }
+                        if (settingsState.isStartupPending || startupNavigationUserId == currentUserId) {
+                            return@LaunchedEffect
+                        }
+
+                        startupNavigationUserId = currentUserId
+                        navController.navigate(AppRoute.TaskLists.route) {
+                            popUpTo(navController.graph.startDestinationId)
+                            launchSingleTop = true
+                        }
+                        val hasDeepLink = requestedTaskListId != null ||
+                            requestedReminders ||
+                            pendingDeepLink is PendingDeepLink.TaskList ||
+                            pendingDeepLink is PendingDeepLink.Reminders
+                        if (!hasDeepLink) {
+                            when (settingsState.startupView) {
+                                "calendar" -> navController.navigate(AppRoute.Calendar.createRoute(initial = true))
+                                "taskLists" -> Unit
+                                else -> navController.navigate(AppRoute.TaskList.createRoute("__initial__"))
+                            }
+                        }
+                    }
+
+                    LaunchedEffect(requestedTaskListId, isLoggedIn, settingsState.isStartupPending) {
+                        val taskListId = requestedTaskListId?.takeIf(::isSafeId)
+                        if (taskListId == null) {
+                            requestedTaskListId = null
+                            return@LaunchedEffect
+                        }
+                        if (!isLoggedIn || settingsState.isStartupPending) {
+                            return@LaunchedEffect
+                        }
+                        navController.navigate(AppRoute.TaskList.createRoute(taskListId)) {
+                            popUpTo(navController.graph.startDestinationId)
+                            launchSingleTop = true
+                        }
+                        requestedTaskListId = null
+                    }
+
+                    LaunchedEffect(requestedReminders, isLoggedIn, settingsState.isStartupPending) {
+                        if (!requestedReminders || !isLoggedIn || settingsState.isStartupPending) return@LaunchedEffect
+                        navController.navigate(AppRoute.Reminders.route) {
+                            popUpTo(navController.graph.startDestinationId)
+                            launchSingleTop = true
+                        }
+                        requestedReminders = false
+                    }
+                }
+            }
+        }
+        OfflineNotice(Modifier.align(Alignment.BottomCenter))
+    }
+}
+    }
+    }
+}
+
+@Composable
+private fun SidebarNavRow(
+    icon: ImageVector,
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    trailing: @Composable () -> Unit = {}
+) {
+    val color = when {
+        active -> MaterialTheme.colorScheme.onSurface
+        isAppDarkTheme() -> AppGray.g300
+        else -> AppGray.g700
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (active) rowActiveColor() else Color.Transparent)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { if (active) selected = true }
+            .padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(AppIconMetrics.compactActionIconSize))
+        Text(
+            label,
+            style = AppRowTextStyle.copy(fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium),
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        trailing()
+    }
+}
+
+@Composable
+private fun TaskListsScreen(
+    navController: NavController?,
+    userId: String?,
+    selectedTaskListId: String? = null,
+    onTaskListSelected: ((String) -> Unit)? = null,
+    onOpenSettings: (() -> Unit)? = null,
+    onOpenCalendar: (() -> Unit)? = null,
+    onOpenReminders: (() -> Unit)? = null,
+    calendarActive: Boolean = false,
+    remindersActive: Boolean = false,
+    settingsActive: Boolean = false,
+    hapticsEnabled: Boolean = false,
+    externalTaskListsState: OrderedTaskListsUiState<TaskListSummary>? = null
+) {
+    val isOnline = rememberIsOnline()
+    val t = LocalTranslations.current
+    val haptic = rememberAppHapticFeedback(hapticsEnabled)
+    val reduceMotion = LocalReduceMotion.current
+    val uiState =
+        externalTaskListsState ?: rememberOrderedTaskListsState(userId, ::parseTaskListSummary)
+
+    var showCreateDialog by remember { mutableStateOf(false) }
+    var awaitingTaskListId by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    var createName by remember { mutableStateOf("") }
+    var createBackground by remember { mutableStateOf<String?>(null) }
+
+    var draggingTaskListId by remember { mutableStateOf<String?>(null) }
+    var taskListDragOffset by remember { mutableFloatStateOf(0f) }
+    var dragOrderedTaskLists by remember { mutableStateOf<List<TaskListSummary>?>(null) }
+    var taskListItemHeights by remember { mutableStateOf<Map<String, Float>>(emptyMap()) }
+    var taskListAutoScrollSpeed by remember { mutableFloatStateOf(0f) }
+    val lazyListState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    var showJoinDialog by remember { mutableStateOf(false) }
+    var joinListInput by remember { mutableStateOf("") }
+    var joiningList by remember { mutableStateOf(false) }
+    var joinListError by remember { mutableStateOf<String?>(null) }
+    var pendingTaskListOrder by remember { mutableStateOf<List<String>?>(null) }
+    val taskListOrderMutationQueue = remember(userId) {
+        TaskListMutationQueues.queueFor("taskListOrder:$userId")
+    }
+    var taskListOrderMutationRevision by remember(userId) { mutableIntStateOf(0) }
+    var taskListDragStartIds by remember(userId) { mutableStateOf<List<String>>(emptyList()) }
+
+    val pendingTaskListIds = pendingTaskListOrder
+    val displayTaskLists = dragOrderedTaskLists ?: if (pendingTaskListIds == null) {
+        uiState.taskLists
+    } else {
+        val summariesById = uiState.taskLists.associateBy { it.id }
+        val pendingIdSet = pendingTaskListIds.toSet()
+        pendingTaskListIds.mapNotNull { summariesById[it] } +
+            uiState.taskLists.filter { it.id !in pendingIdSet }
+    }
+    val density = LocalDensity.current
+
+    fun navigate(route: String, handler: (() -> Unit)?) {
+        if (handler != null) handler() else navController?.navigate(route)
+    }
+
+    fun openTaskList(taskListId: String) {
+        navigate(AppRoute.TaskList.createRoute(taskListId), onTaskListSelected?.let { select -> { select(taskListId) } })
+    }
+
+    fun checkTaskListSwap() {
+        val ordered = dragOrderedTaskLists?.toMutableList() ?: return
+        val draggingId = draggingTaskListId ?: return
+        val currentIdx = ordered.indexOfFirst { it.id == draggingId }.takeIf { it >= 0 } ?: return
+        val currentHeight = taskListItemHeights[draggingId] ?: return
+
+        if (currentIdx + 1 < ordered.size) {
+            val nextId = ordered[currentIdx + 1].id
+            val nextHeight = taskListItemHeights[nextId] ?: currentHeight
+            val threshold = currentHeight / 2 + nextHeight / 2
+            if (taskListDragOffset > threshold) {
+                ordered[currentIdx] = ordered[currentIdx + 1].also { ordered[currentIdx + 1] = ordered[currentIdx] }
+                dragOrderedTaskLists = ordered.toList()
+                taskListDragOffset -= nextHeight
+                haptic.performReorderFeedback()
+                return
+            }
+        }
+
+        if (currentIdx > 0) {
+            val prevId = ordered[currentIdx - 1].id
+            val prevHeight = taskListItemHeights[prevId] ?: currentHeight
+            val threshold = prevHeight / 2 + currentHeight / 2
+            if (taskListDragOffset < -threshold) {
+                ordered[currentIdx] = ordered[currentIdx - 1].also { ordered[currentIdx - 1] = ordered[currentIdx] }
+                dragOrderedTaskLists = ordered.toList()
+                taskListDragOffset += prevHeight
+                haptic.performReorderFeedback()
+            }
+        }
+    }
+
+    fun commitTaskListOrder(ids: List<String>) {
+        val uid = Firebase.auth.currentUser?.uid ?: return
+        val mutationRevision = taskListOrderMutationRevision + 1
+        taskListOrderMutationRevision = mutationRevision
+        logAppEvent("task_list_reorder")
+        val updates = mutableMapOf<String, Any>("updatedAt" to nowMillis())
+        ids.forEachIndexed { i, id -> updates["$id.order"] = (i + 1).toDouble() }
+        pendingTaskListOrder = ids
+        taskListOrderMutationQueue.enqueue(
+            onIdle = {
+                if (taskListOrderMutationRevision == mutationRevision) pendingTaskListOrder = null
+            },
+            onError = { error ->
+                recordNonFatalException("task_list_order_update", error)
+            }
+        ) {
+            Firebase.firestore.collection("taskListOrder").document(uid).update(updates)
+        }
+    }
+
+    fun moveTaskListBy(taskListId: String, delta: Int): Boolean {
+        val ordered = displayTaskLists.toMutableList()
+        val index = ordered.indexOfFirst { it.id == taskListId }
+        val target = index + delta
+        if (index < 0 || target < 0 || target > ordered.lastIndex) return false
+        val item = ordered.removeAt(index)
+        ordered.add(target, item)
+        haptic.performReorderFeedback()
+        commitTaskListOrder(ordered.map { it.id })
+        return true
+    }
+
+    LaunchedEffect(draggingTaskListId) {
+        if (draggingTaskListId == null) return@LaunchedEffect
+        while (draggingTaskListId != null) {
+            if (taskListAutoScrollSpeed != 0f) {
+                val scrolled = lazyListState.scrollBy(taskListAutoScrollSpeed)
+                if (scrolled != 0f) {
+                    taskListDragOffset += scrolled
+                    taskListItemHeights = lazyListState.layoutInfo.visibleItemsInfo
+                        .filter { it.key is String }
+                        .associate { (it.key as String) to it.size.toFloat() }
+                    checkTaskListSwap()
+                }
+            }
+            delay(16L)
+        }
+    }
+
+    val currentTaskLists by rememberUpdatedState(displayTaskLists)
+    val currentCheckTaskListSwap by rememberUpdatedState({ checkTaskListSwap() })
+    val currentCommitTaskListOrder by rememberUpdatedState({ ids: List<String> -> commitTaskListOrder(ids) })
+    val currentHaptic by rememberUpdatedState(haptic)
+    val currentDensity by rememberUpdatedState(density)
+
+    val mutedText = mutedTextColor()
+    val rowActive = rowActiveColor()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .padding(start = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.brand_logo),
+                    contentDescription = null,
+                    modifier = Modifier.size(24.dp)
+                )
+                Text(
+                    t.t("title"),
+                    style = TextStyle(
+                        fontFamily = GenInterfaceJPDisplayFontFamily,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        lineHeight = 28.sp,
+                        letterSpacing = 0.18.sp
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    modifier = Modifier.semantics { heading() }
+                )
+            }
+            AppIconButton(
+                icon = Icons.Outlined.Settings,
+                contentDescription = t.t("settings.title"),
+                onClick = { navigate(AppRoute.Settings.route, onOpenSettings) },
+                iconSize = AppIconMetrics.headerActionIconSize,
+                tint = if (settingsActive) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (settingsActive) rowActive else Color.Transparent)
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            SidebarNavRow(
+                icon = Icons.Default.CalendarToday,
+                label = t.t("app.calendar"),
+                active = calendarActive,
+                onClick = { navigate(AppRoute.Calendar.createRoute(), onOpenCalendar) }
+            ) {
+                TodayDateText()
+            }
+            SidebarNavRow(
+                icon = Icons.Outlined.Notifications,
+                label = t.t("reminders.title"),
+                active = remindersActive,
+                onClick = { navigate(AppRoute.Reminders.route, onOpenReminders) }
+            )
+        }
+
+        LazyColumn(
+            state = lazyListState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+        ) {
+            item(key = 1, contentType = "label") {
+                Text(
+                    t.t("app.drawerTitle"),
+                    style = AppCaptionTextStyle,
+                    color = mutedText,
+                    modifier = Modifier
+                        .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp)
+                        .semantics { heading() }
+                )
+            }
+            if (uiState.hasError && displayTaskLists.isNotEmpty()) {
+                item(key = 2, contentType = "error") {
+                    Text(
+                        t.t("app.loadError"),
+                        color = MaterialTheme.colorScheme.error,
+                        style = AppBodySmallTextStyle,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+            }
+            when {
+                uiState.isLoading -> {
+                    item(key = 3, contentType = "loading") {
+                        TaskLoadingPlaceholder()
+                    }
+                }
+                displayTaskLists.isEmpty() -> {
+                    item(key = 3, contentType = "empty") {
+                        if (uiState.hasError) {
+                            Text(t.t("app.loadError"), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp))
+                        } else {
+                            TaskStateNotice(
+                                icon = Icons.Filled.Menu,
+                                titleKey = "app.emptyState",
+                                hintKey = "app.emptyStateHint",
+                                color = mutedText
+                            )
+                        }
+                    }
+                }
+                else -> {
+                    itemsIndexed(
+                        items = displayTaskLists,
+                        key = { _, taskList -> taskList.id },
+                        contentType = { _, _ -> "taskList" }
+                    ) { taskListIndex, taskList ->
+                        val isDragged = draggingTaskListId == taskList.id
+                        val isSelected = selectedTaskListId == taskList.id
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .offset { IntOffset(0, if (isDragged) taskListDragOffset.toInt() else 0) }
+                                .zIndex(if (isDragged) 1f else 0f)
+                                .alpha(if (isDragged) 0.5f else 1f)
+                                .graphicsLayer {
+                                    scaleX = if (isDragged && !reduceMotion) 1.03f else 1f
+                                    scaleY = if (isDragged && !reduceMotion) 1.03f else 1f
+                                }
+                                .then(if (!isDragged && !reduceMotion) Modifier.animateItem() else Modifier)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (isSelected) rowActive else Color.Transparent),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 52.dp)
+                                    .clickable(enabled = draggingTaskListId == null, role = Role.Button) {
+                                        openTaskList(taskList.id)
+                                    }
+                                    .semantics { if (isSelected) selected = true }
+                                    .padding(start = 12.dp, top = 6.dp, bottom = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(Modifier.width(20.dp), contentAlignment = Alignment.Center) {
+                                    AppListDot(taskList.background)
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        taskList.name,
+                                        style = AppRowTextStyle.copy(
+                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    RollingCountText(
+                                        label = remainingCountLabel(t, taskList.remainingTaskCount),
+                                        count = taskList.remainingTaskCount,
+                                        style = AppCaptionRegularTextStyle,
+                                        color = mutedText
+                                    )
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .width(40.dp)
+                                    .height(44.dp)
+                                    .pointerInput(taskList.id) {
+                                        detectDragGestures(
+                                            onDragStart = { _ ->
+                                                currentHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                draggingTaskListId = taskList.id
+                                                taskListDragStartIds = currentTaskLists.map { it.id }
+                                                dragOrderedTaskLists = currentTaskLists
+                                                taskListItemHeights = lazyListState.layoutInfo.visibleItemsInfo
+                                                    .filter { it.key is String }
+                                                    .associate { (it.key as String) to it.size.toFloat() }
+                                                taskListDragOffset = 0f
+                                            },
+                                            onDragEnd = {
+                                                taskListAutoScrollSpeed = 0f
+                                                val ordered = dragOrderedTaskLists
+                                                if (ordered != null && ordered.map { it.id } != taskListDragStartIds) {
+                                                    currentCommitTaskListOrder(ordered.map { it.id })
+                                                }
+                                                dragOrderedTaskLists = null
+                                                taskListDragStartIds = emptyList()
+                                                draggingTaskListId = null
+                                                taskListDragOffset = 0f
+                                            },
+                                            onDragCancel = {
+                                                if (draggingTaskListId == taskList.id) {
+                                                    taskListAutoScrollSpeed = 0f
+                                                    draggingTaskListId = null
+                                                    dragOrderedTaskLists = null
+                                                    taskListDragStartIds = emptyList()
+                                                    taskListDragOffset = 0f
+                                                }
+                                            },
+                                            onDrag = { change, dragAmount ->
+                                                change.consume()
+                                                taskListDragOffset += dragAmount.y
+                                                currentCheckTaskListSwap()
+
+                                                val viewportHeight = lazyListState.layoutInfo.viewportSize.height.toFloat()
+                                                val edgeZone = with(currentDensity) { 80.dp.toPx() }
+                                                val maxSpeed = with(currentDensity) { 8.dp.toPx() }
+                                                val draggedItemInfo = lazyListState.layoutInfo.visibleItemsInfo
+                                                    .firstOrNull { it.key == draggingTaskListId }
+                                                val fingerInViewport = if (draggedItemInfo != null) {
+                                                    draggedItemInfo.offset + draggedItemInfo.size / 2 + taskListDragOffset
+                                                } else {
+                                                    viewportHeight / 2
+                                                }
+                                                taskListAutoScrollSpeed = dragAutoScrollSpeed(
+                                                    fingerInViewport,
+                                                    viewportHeight,
+                                                    edgeZone,
+                                                    maxSpeed,
+                                                    lazyListState.canScrollBackward,
+                                                    lazyListState.canScrollForward
+                                                )
+                                            }
+                                        )
+                                    }
+                                    .onPreviewKeyEvent { event ->
+                                        if (event.type != KeyEventType.KeyDown || !event.isAltPressed) {
+                                            return@onPreviewKeyEvent false
+                                        }
+                                        when (event.key) {
+                                            Key.DirectionUp -> moveTaskListBy(taskList.id, -1)
+                                            Key.DirectionDown -> moveTaskListBy(taskList.id, 1)
+                                            else -> false
+                                        }
+                                    }
+                                    .focusable()
+                                    .semantics {
+                                        contentDescription = t.t("app.dragHint")
+                                        customActions = buildList {
+                                            if (taskListIndex > 0) {
+                                                add(CustomAccessibilityAction(t.t("a11y.moveUp")) { moveTaskListBy(taskList.id, -1) })
+                                            }
+                                            if (taskListIndex < displayTaskLists.lastIndex) {
+                                                add(CustomAccessibilityAction(t.t("a11y.moveDown")) { moveTaskListBy(taskList.id, 1) })
+                                            }
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                DragHandleIcon()
+                            }
+                        }
+                    }
+                }
+            }
+            item(key = 4, contentType = "actions") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AppButton(
+                        t.t("app.createNew"),
+                        onClick = {
+                            createName = ""
+                            createBackground = null
+                            showCreateDialog = true
+                        },
+                        style = AppButtonStyle.Tonal,
+                        icon = Icons.Default.Add,
+                        modifier = Modifier.weight(1f)
+                    )
+                    AppButton(
+                        t.t("app.joinList"),
+                        onClick = {
+                            joinListInput = ""
+                            joinListError = null
+                            showJoinDialog = true
+                        },
+                        style = AppButtonStyle.Tonal,
+                        icon = Icons.Default.Link,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(uiState.taskLists, calendarActive, remindersActive, settingsActive) {
+        if (onTaskListSelected == null || uiState.taskLists.isEmpty() ||
+            calendarActive || remindersActive || settingsActive
+        ) {
+            return@LaunchedEffect
+        }
+
+        if (selectedTaskListId != null && uiState.taskLists.any { it.id == selectedTaskListId }) {
+            return@LaunchedEffect
+        }
+
+        onTaskListSelected(uiState.taskLists.first().id)
+    }
+
+    fun createTaskList() {
+        val trimmed = createName.trim()
+        if (trimmed.isNotEmpty()) {
+            val uid = Firebase.auth.currentUser?.uid ?: return
+            val db = Firebase.firestore
+            val taskListId = db.collection("taskLists").document().id
+            val now = nowMillis()
+            val background = createBackground
+            scope.launch {
+                try {
+                    val taskListOrderRef = db.collection("taskListOrder").document(uid)
+                    val taskListOrderSnapshot = try {
+                        cacheFirstDocument(taskListOrderRef)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        SyncFailureState.report()
+                        throw e
+                    }
+                    val batch = db.batch().apply {
+                        setNewTaskList(db, uid, taskListId, trimmed, background, now)
+                        appendToTaskListOrder(taskListOrderRef, taskListOrderSnapshot.data, taskListId, now)
+                    }
+                    commitReportingFailure(batch)
+                    logAppEvent("task_list_create")
+                    awaitingTaskListId = taskListId to SyncFailureState.failureRevision
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    recordNonFatalException("task_list_create", e)
+                }
+            }
+            showCreateDialog = false
+        }
+    }
+
+    LaunchedEffect(uiState.taskLists, awaitingTaskListId, SyncFailureState.failureRevision) {
+        val (taskListId, failureRevision) = awaitingTaskListId ?: return@LaunchedEffect
+        if (uiState.taskLists.any { it.id == taskListId }) {
+            awaitingTaskListId = null
+            openTaskList(taskListId)
+        } else if (SyncFailureState.failureRevision != failureRevision) {
+            awaitingTaskListId = null
+        }
+    }
+
+    fun joinTaskList() {
+        if (!isOnline || joiningList) return
+        scope.launch {
+            val code = normalizedShareCodeInput(joinListInput)
+            if (code == null) {
+                joinListError = t.t("pages.sharecode.notFound")
+                return@launch
+            }
+            joiningList = true
+            joinListError = null
+            try {
+                val taskListId = fetchTaskListIdByShareCode(code)
+                if (taskListId == null) {
+                    joinListError = t.t("pages.sharecode.notFound")
+                    return@launch
+                }
+                if (uiState.taskLists.any { it.id == taskListId }) {
+                    showJoinDialog = false
+                    openTaskList(taskListId)
+                    return@launch
+                }
+                addSharedTaskListToOrder(taskListId, code)
+                logAppEvent("share_code_join")
+                showJoinDialog = false
+                openTaskList(taskListId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                joinListError = localizeJoinListError(t, e)
+            } finally {
+                joiningList = false
+            }
+        }
+    }
+
+    if (showCreateDialog) {
+        val canCreate = createName.trim().isNotEmpty()
+        AppSheet(
+            onDismissRequest = { showCreateDialog = false },
+            paneTitle = t.t("app.createTaskList")
+        ) {
+            AppSheetHeader(title = t.t("app.createTaskList"), onClose = { showCreateDialog = false })
+            Column(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                AppDialogField(t.t("app.taskListName")) {
+                    AppTextField(
+                        value = createName,
+                        onValueChange = { createName = it },
+                        placeholder = t.t("app.taskListNamePlaceholder"),
+                        contentDescription = t.t("app.taskListName"),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { createTaskList() })
+                    )
+                }
+                AppColorPicker(selected = createBackground) { createBackground = it }
+            }
+            AppButton(
+                t.t("app.create"),
+                onClick = { createTaskList() },
+                enabled = canCreate,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+
+    if (showJoinDialog) {
+        val canJoin = joinListInput.trim().isNotEmpty() && !joiningList && isOnline
+        AppSheet(
+            onDismissRequest = { if (!joiningList) showJoinDialog = false },
+            paneTitle = t.t("app.joinListTitle")
+        ) {
+            AppSheetHeader(
+                title = t.t("app.joinListTitle"),
+                closeEnabled = !joiningList,
+                onClose = { showJoinDialog = false }
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Text(
+                    t.t("app.joinListDescription"),
+                    style = AppBodySmallTextStyle,
+                    color = mutedTextColor()
+                )
+                joinListError?.let { error ->
+                    Text(error, color = MaterialTheme.colorScheme.error, style = AppBodySmallTextStyle)
+                }
+                AppDialogField(t.t("taskList.shareCode")) {
+                    AppTextField(
+                        value = joinListInput,
+                        onValueChange = { joinListInput = it; joinListError = null },
+                        placeholder = t.t("app.shareCodePlaceholder"),
+                        contentDescription = t.t("taskList.shareCode"),
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Characters,
+                            imeAction = ImeAction.Done
+                        ),
+                        keyboardActions = KeyboardActions(onDone = { joinTaskList() })
+                    )
+                }
+                if (!isOnline) ConnectionRequiredNote()
+            }
+            AppButton(
+                if (joiningList) t.t("app.joining") else t.t("app.join"),
+                onClick = { joinTaskList() },
+                enabled = canJoin,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+
+}
+
+@Composable
+private fun TabletRootScreen(
+    userId: String?,
+    settingsState: SettingsState,
+    initialSelectedTaskListId: String?,
+    onSelectedTaskListHandled: () -> Unit,
+    remindersRequested: Boolean,
+    onRemindersRequestHandled: () -> Unit
+) {
+    val selectedTaskListState = rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedPane by rememberSaveable { mutableStateOf(TabletPane.TaskList) }
+    var hasAppliedStartupPane by rememberSaveable { mutableStateOf(false) }
+    val sharedTaskListsState = rememberOrderedTaskListsState(userId, ::parseTaskListDetail)
+    val sharedSummariesState = remember(sharedTaskListsState) {
+        OrderedTaskListsUiState(
+            taskLists = sharedTaskListsState.taskLists.map { it.toSummary() },
+            isLoading = sharedTaskListsState.isLoading,
+            hasError = sharedTaskListsState.hasError
+        )
+    }
+
+    LaunchedEffect(settingsState.isStartupPending) {
+        if (hasAppliedStartupPane || settingsState.isStartupPending) return@LaunchedEffect
+        hasAppliedStartupPane = true
+        if (settingsState.startupView == "calendar") {
+            selectedPane = TabletPane.Calendar
+        }
+    }
+
+    LaunchedEffect(initialSelectedTaskListId) {
+        val taskListId = initialSelectedTaskListId ?: return@LaunchedEffect
+        selectedTaskListState.value = taskListId
+        selectedPane = TabletPane.TaskList
+        hasAppliedStartupPane = true
+        onSelectedTaskListHandled()
+    }
+
+    LaunchedEffect(remindersRequested) {
+        if (!remindersRequested) return@LaunchedEffect
+        selectedPane = TabletPane.Reminders
+        hasAppliedStartupPane = true
+        onRemindersRequestHandled()
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxHeight()
+                .width(360.dp)
+        ) {
+            TaskListsScreen(
+                navController = null,
+                userId = userId,
+                selectedTaskListId = selectedTaskListState.value.takeIf { selectedPane == TabletPane.TaskList },
+                calendarActive = selectedPane == TabletPane.Calendar,
+                remindersActive = selectedPane == TabletPane.Reminders,
+                settingsActive = selectedPane == TabletPane.Settings,
+                onTaskListSelected = { taskListId ->
+                    selectedTaskListState.value = taskListId
+                    selectedPane = TabletPane.TaskList
+                },
+                onOpenSettings = {
+                    selectedPane = TabletPane.Settings
+                },
+                onOpenCalendar = {
+                    selectedPane = TabletPane.Calendar
+                },
+                onOpenReminders = {
+                    selectedPane = TabletPane.Reminders
+                },
+                hapticsEnabled = settingsState.hapticsEnabled,
+                externalTaskListsState = sharedSummariesState
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+        ) {
+            if (selectedPane == TabletPane.Settings) {
+                SettingsView(
+                    showTopBar = false,
+                    externalSettingsState = settingsState
+                )
+            } else if (selectedPane == TabletPane.Reminders) {
+                RemindersScreen(
+                    navController = null,
+                    userId = userId,
+                    settingsState = settingsState,
+                    externalTaskListsState = sharedTaskListsState
+                )
+            } else if (selectedPane == TabletPane.Calendar) {
+                CalendarScreen(
+                    userId = userId,
+                    selectedTaskListIdState = selectedTaskListState,
+                    onOpenTaskList = {
+                        selectedPane = TabletPane.TaskList
+                    },
+                    showTopBar = false,
+                    externalTaskListsState = sharedTaskListsState,
+                    externalSettingsState = settingsState
+                )
+            } else {
+                TaskListDetailPagerScreen(
+                    navController = null,
+                    userId = userId,
+                    selectedTaskListIdState = selectedTaskListState,
+                    showTopBar = false,
+                    onEmpty = { selectedTaskListState.value = null },
+                    externalTaskListsState = sharedTaskListsState,
+                    externalSettingsState = settingsState
+                )
+            }
+        }
+    }
+}

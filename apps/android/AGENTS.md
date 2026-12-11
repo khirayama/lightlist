@@ -4,6 +4,8 @@
 
 ## ビルド・設定
 
+- ソースは `app/src/main/java/com/lightlist/app/` にドメイン別のファイルで置き、名前は Web のモジュールと対応させる（`Model` / `I18n` / `Firebase` / `Sync` / `State` / `UI` / `Routes` / `Reminders` / `TaskList` / `Calendar` / `Auth` / `Settings` / `AppShell`、entry は `MainActivity.kt`、FCM は `NotificationService.kt`）。ファイルをまたいで使う宣言に `private` を付けない（トップレベルの `private` はファイル単位）。
+
 - Firebase 設定は variant ごとに分ける: debug は `app/google-services.json`、release は `app/src/release/google-services.json`（package 名 `com.lightlist.app`）。Firebase BoM は v34 以降で、`firebase-*-ktx` ではなく main module を使う。
 - `buildFeatures.buildConfig = true` を維持する（analytics helper と URL の切り替えが `BuildConfig.DEBUG` を参照する）。URL などの固定値は `BuildConfig` field や Gradle property にせず Kotlin の定数で持つ。
 - release は `isMinifyEnabled = true`・`allowBackup = false`。Firestore の読み取りは map から手で record へ変換し（`taskListRecordFromMap` / `settingsRecordFromMap`）、`toObject()` のリフレクション変換を使わない。そのため R8 の keep（`proguard-rules.pro`）は Firebase component registrar の no-arg constructor だけでよい。
@@ -16,8 +18,8 @@
 
 ## UI 部品・テーマ
 
-- dynamic color を使わず、`ContentView.kt` の `LightColorScheme` / `DarkColorScheme` を明示定義する（`surfaceContainer*` も指定する）。起動 window theme は `values/themes.xml` / `values-night/themes.xml`。`res/values/colors.xml` のテンプレート色を復活させない。
-- 共通部品は `ContentView.kt` にあり、画面ごとに独自スタイルを作らない: `AppButton` / `AppIconButton` / `AppTextField` / `AppSelectField` / `AppFieldLabel` / `AppAlert` / `AppSwitch` / `AppListDot` / `AppColorPicker` / `AppDialog` / `AppConfirmDialog` / `AppOptionDialog` / `AppSheet` / `AppSheetHeader` / `AppMonthCalendar` / `DetailScreenScaffold`。押下表現は Material の ripple に任せて独自の scale を重ねない。Material の `DatePicker` は使わない。
+- dynamic color を使わず、`UI.kt` の `LightColorScheme` / `DarkColorScheme` を明示定義する（`surfaceContainer*` も指定する）。起動 window theme は `values/themes.xml` / `values-night/themes.xml`。`res/values/colors.xml` のテンプレート色を復活させない。
+- 共通部品は `UI.kt` にあり、画面ごとに独自スタイルを作らない: `AppButton` / `AppIconButton` / `AppTextField` / `AppSelectField` / `AppFieldLabel` / `AppAlert` / `AppSwitch` / `AppListDot` / `AppColorPicker` / `AppDialog` / `AppConfirmDialog` / `AppOptionDialog` / `AppSheet` / `AppSheetHeader` / `AppMonthCalendar` / `DetailScreenScaffold`。押下表現は Material の ripple に任せて独自の scale を重ねない。Material の `DatePicker` は使わない。
 - シートは `AppSheet` だけで出す（640dp 未満は `ModalBottomSheet`、以上は中央の `Dialog`。リスト作成・参加・編集・共有・タスク・リマインダー編集もすべて `AppSheet` + `AppSheetHeader` + スクロール可能本文 + 下部固定プライマリボタンに統一）。`ModalBottomSheet` は既定の `contentWindowInsets`（status bar を含む）だと背の高い content が全画面へ広がるため、`contentWindowInsets = { WindowInsets(0) }` を渡し、content 側で `navigationBarsPadding()` + `imePadding()` と最大高を指定する。`AppDialog` は確認ダイアログと時刻選択・選択肢・API トークンのみに限定する。
 - `AppDialog` は `usePlatformDefaultWidth = false` + 最大幅で組む（既定の幅だと `footerStart` の文言が切れる）。
 - 背景色付きの詳細と共有プレビューは `TaskListColorScope`（`LightColorScheme` の `MaterialTheme`）で包み、そこから開く `AppDialog` / `AppSheet` / `DropdownMenu` などの popup は `AppThemeScope` でアプリのテーマに戻す。compact は `ColoredSystemBarsEffect` でシステムバーのアイコンを暗色にする。`DetailScreenScaffold` に配色外の `containerColor` を渡すときは `contentColor` を `onBackground` で明示する（省略すると黒になり dark で読めない）。

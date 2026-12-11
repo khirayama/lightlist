@@ -8,6 +8,13 @@ const billingAccountName = `billingAccounts/${billingAccountId}`;
 const budgetName = "Lightlist dev + prod monthly JPY 100";
 const projects = ["lightlist-dev", "lightlist-prod-b0269"];
 
+const budgetMonthOf = (date: Date): string =>
+  new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Los_Angeles",
+    year: "numeric",
+    month: "2-digit",
+  }).format(date);
+
 type BudgetNotification = {
   budgetDisplayName?: string;
   budgetAmount?: number;
@@ -56,8 +63,7 @@ export const stopLightlistBilling = onMessagePublished<BudgetNotification>(
     const now = new Date();
     if (
       !Number.isFinite(intervalStart.getTime()) ||
-      intervalStart.getUTCFullYear() !== now.getUTCFullYear() ||
-      intervalStart.getUTCMonth() !== now.getUTCMonth() ||
+      budgetMonthOf(intervalStart) !== budgetMonthOf(now) ||
       intervalStart.getTime() > now.getTime()
     ) return;
 

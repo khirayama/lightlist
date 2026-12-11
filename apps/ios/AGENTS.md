@@ -4,6 +4,9 @@
 
 ## プロジェクト・ビルド
 
+- ソースは `Lightlist/Sources/` にドメイン別のファイルで置き、名前は Web のモジュールと対応させる（`Model` / `I18n` / `Firebase` / `Sync` / `State` / `UI` / `Routes` / `Reminders` / `TaskList` / `Calendar` / `Auth` / `Settings` / `AppShell`、entry は `LightlistApp.swift`）。ファイルの追加・削除は `project.yml` の sources が拾うため、`xcodegen generate` だけでよい。
+- ファイルをまたいで使う宣言に `private` / `fileprivate` を付けない（トップレベルの `private` はファイル単位）。
+
 - commit するのは `project.yml` と `Lightlist/` 配下のソース。XcodeGen が生成する `Lightlist.xcodeproj`・`Lightlist/Info.plist`・`xcuserdata`・`build*`・`DerivedData` は含めない。例外として `Lightlist.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved` だけは `.gitignore` の否定パターンで追跡する。
 - Info.plist は `project.yml` の `info:` で生成する。`INFOPLIST_KEY_*` が効くのは Apple 定義のスカラーキーだけで、配列・辞書（`CFBundleLocalizations` の 11 言語（`zh-CN` は `zh-Hans`）・`UIAppFonts`）は `info.properties` に書く。`CFBundleDevelopmentRegion` は `options.developmentLanguage: ja` で揃える。Push capability は entitlements の `aps-environment` から automatic signing が反映するため `SystemCapabilities` は書かない。テスト target は持たない。
 - `shared/locales/locales.json` と `shared/licenses/manual-licenses.json` は `project.yml` の sources で直接 bundle resource にし、コピーを持たない。
@@ -20,7 +23,7 @@
 ## UI 部品
 
 - 色は `AppPalette` だけを使い、system semantic color（`Color(.systemBackground)`・`Color.secondary` など）や `Color.accentColor` を UI に直接使わない。`Menu` / `Picker` のアクセントをモノクロにするため `Assets.xcassets/AccentColor.colorset` の定義を維持する（空にするとシステムの青に戻る）。`Toggle` には `.tint(AppPalette.toggleTint)` を付ける（`AppPalette.primary` だとダークモードで標準スイッチの白つまみと同化する）。`Form` の行の `Button` ラベルは `.foregroundStyle(Color.primary)` で指定する（`.primary` だけだと tint 基準の青になる）。
-- 共通部品は `ContentView.swift` にあり、画面ごとに独自スタイルを作らない: `AppButtonStyle` / `AppIconButtonStyle` / `.appField()` / `AppFormField` / `AppAlert` / `AppDialog` / `AppPageTitle` / `MonthCalendarView` / `FittedSheetModifier`。`.textFieldStyle(.roundedBorder)`・`.buttonStyle(.borderedProminent)` / `.bordered`・`DatePicker(.graphical)` は使わない。
+- 共通部品は `UI.swift` にあり、画面ごとに独自スタイルを作らない: `AppButtonStyle` / `AppIconButtonStyle` / `.appField()` / `AppFormField` / `AppAlert` / `AppDialog` / `AppPageTitle` / `MonthCalendarView` / `FittedSheetModifier`。`.textFieldStyle(.roundedBorder)`・`.buttonStyle(.borderedProminent)` / `.bordered`・`DatePicker(.graphical)` は使わない。
 - シート（リスト作成・参加・編集・共有・リマインダー編集）は `AppDialog` で共通骨格（`AppActionSheetHeader` + `ScrollView` + 下部固定フル幅 `.primary` ボタン、確定以外の削除・解除操作は本文末尾）にし、内容に合わせた高さ + `.large` の detent にする（`ReminderEditorSheet` も Android と同じく内容に合わせる）。task action sheet は `FittedSheetModifier`（iOS 18 以降の iPad は `.form.fitted`）、カレンダーのタスクシートは `.large` で下部固定ボタン構成を揃える。確認操作は `.alert` を使う。
 - push 画面は標準ナビゲーションバー（標準の戻るボタン・戻るスワイプ）を使い、自前ヘッダーに置き換えない。タイトル書体は `LightlistApp.init` の `UINavigationBar.appearance()` で指定する。root のタスクリスト一覧はバーを隠すが、戻るボタンのラベルに使われるため `.navigationTitle` は付ける。regular 幅（`horizontalSizeClass == .regular` かつ `AppMetrics.regularLayoutMinWidth` 以上。size class だけで判定すると iPad 縦画面が分割ビューになる）は `NavigationSplitView` のサイドバーに `TaskListsView` を置き、バーを隠して `AppPageTitle` を本文に置く。外部からの遷移（通知・deep link）は `path` と regular 用の選択状態の両方を更新し、layout の切り替えは `syncNavigation` で引き継ぐ。
 - iOS 26 の toolbar item は既定で Liquid Glass のボタン風背景が付く。今日の日付など操作できない表示は `.principal` に置き、`sharedBackgroundVisibility(.hidden)` + `allowsHitTesting(false)` にする（`.topBarTrailing` などボタン用の placement に置かない）。

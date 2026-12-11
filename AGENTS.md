@@ -24,7 +24,7 @@
 | パス | 内容 | 主な実装 |
 | --- | --- | --- |
 | `apps/web` | Vite multi-page + React + TypeScript + 通常 CSS。Node の manifest・lockfile はここに集約し、ルートに置かない | `src/entry.tsx`（起動）+ ドメイン別モジュール（`apps/web/AGENTS.md`）、`src/lp.ts`（LP） |
-| `apps/ios` | SwiftUI（iOS 17+）、XcodeGen `project.yml` | `Lightlist/Sources/ContentView.swift` |
+| `apps/ios` | SwiftUI（iOS 17+）、XcodeGen `project.yml` | `Lightlist/Sources/`（`LightlistApp.swift` + ドメイン別ファイル） |
 | `apps/android` | Kotlin + Compose + Gradle | `app/src/main/java/com/lightlist/app/ContentView.kt` |
 | `firebase/` | `firebase.json` / `firebase.billing.json` / `.firebaserc` / Rules / indexes / `functions/`（通知・共有プレビュー・MCP）/ `functions-billing/`（課金停止） | Firebase CLI は `--config` の設定ファイル位置を基準に相対パスを解決する |
 | `shared/` | `locales/locales.json`（文言の唯一の正本）、`assets/`（フォント `gen-interface-jp`・ロゴ `brand/logo.svg`。Web は `apps/web/public/brand/logo.svg` に同じものを置く）、`licenses/manual-licenses.json` | |

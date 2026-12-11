@@ -143,7 +143,7 @@ if (platformNames.length === 0) {
 }
 
 for (const platformName of platformNames) {
-  if (!(platformName in platformDefinitions)) {
+  if (!Object.hasOwn(platformDefinitions, platformName)) {
     console.error(
       `不明な target です: ${platformName} (all | ios | android | web)`,
     );

@@ -1,6 +1,7 @@
 const MCP_FUNCTION_URL =
   "https://asia-northeast1-lightlist-prod-b0269.cloudfunctions.net/mcp";
 const PROXY_SECRET_HEADER = "x-lightlist-proxy-secret";
+const MAX_REQUEST_BODY_BYTES = 1024 * 1024;
 
 type Env = {
   ASSETS: { fetch: (request: Request) => Promise<Response> };
@@ -20,6 +21,20 @@ const proxyMcp = async (request: Request, env: Env): Promise<Response> => {
         status: 429,
         headers: {
           "Retry-After": "60",
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
+        },
+      },
+    );
+  }
+  if (
+    Number(request.headers.get("content-length") ?? 0) > MAX_REQUEST_BODY_BYTES
+  ) {
+    return Response.json(
+      { error: "request_too_large" },
+      {
+        status: 413,
+        headers: {
           "Cache-Control": "no-store",
           "X-Content-Type-Options": "nosniff",
         },

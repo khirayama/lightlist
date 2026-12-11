@@ -15,23 +15,24 @@
     }
   } catch {}
   try {
-    const value = (
-      new URLSearchParams(location.search).get("lang") ||
-      localStorage.getItem("i18nextLng") ||
-      navigator.language ||
-      ""
-    ).toLowerCase();
-    const primary = value.split(/[-_]/)[0];
     const direct = ["ja", "en", "es", "de", "fr", "ko", "hi", "ar"];
-    const language = direct.includes(primary)
-      ? primary
-      : primary === "zh"
-        ? "zh-CN"
-        : primary === "pt"
-          ? "pt-BR"
-          : primary === "id" || primary === "in"
-            ? "id"
-            : "ja";
+    const resolveLanguage = (candidate) => {
+      if (!candidate) return null;
+      const primary = candidate.toLowerCase().split(/[-_]/)[0];
+      if (direct.includes(primary)) return primary;
+      if (primary === "zh") return "zh-CN";
+      if (primary === "pt") return "pt-BR";
+      if (primary === "id" || primary === "in") return "id";
+      return null;
+    };
+    const language =
+      [
+        new URLSearchParams(location.search).get("lang"),
+        localStorage.getItem("i18nextLng"),
+        navigator.language,
+      ]
+        .map(resolveLanguage)
+        .find(Boolean) || "ja";
     root.lang = language;
     root.dir = language === "ar" ? "rtl" : "ltr";
   } catch {}

@@ -1,0 +1,30 @@
+set shell := ["zsh", "-cu"]
+
+node := if `command -v fnm || true` == "" { "" } else { "fnm exec --using=.node-version --" }
+
+dev:
+  {{node}} npm run dev
+
+format:
+  {{node}} npm run format
+
+lint:
+  {{node}} npm run lint
+
+build:
+  {{node}} npm run build
+
+check: lint build
+
+preview:
+  {{node}} npm run preview
+
+preflight:
+  @grep -q '^VITE_FIREBASE_PROJECT_ID="\{0,1\}lightlist-prod-b0269' .env.production.local 2>/dev/null \
+    || { echo "apps/web/.env.production.local に本番の Firebase 設定を置いてください（雛形: .env.production.sample）" >&2; exit 1; }
+
+deploy: preflight
+  {{node}} npm run deploy
+
+audit:
+  {{node}} npm audit

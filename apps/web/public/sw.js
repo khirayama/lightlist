@@ -17,11 +17,14 @@ const OFFLINE_MESSAGES = {
 
 const offlineMessage = () => {
   const language = (self.navigator.language || "en").toLowerCase();
+  const short = language.slice(0, 2);
   const key = language.startsWith("zh")
     ? "zh-CN"
     : language.startsWith("pt")
       ? "pt-BR"
-      : language.slice(0, 2);
+      : short === "in"
+        ? "id"
+        : short;
   return OFFLINE_MESSAGES[key] ?? OFFLINE_MESSAGES.en;
 };
 
@@ -34,6 +37,7 @@ const isCacheableStaticRequest = (request) => {
       url.pathname.startsWith("/icons/") ||
       url.pathname.startsWith("/brand/") ||
       url.pathname === "/manifest.webmanifest" ||
+      url.pathname === "/licenses/licenses.json" ||
       url.pathname === "/theme.js" ||
       url.pathname === "/font-loader.js")
   );
@@ -124,13 +128,16 @@ self.addEventListener("fetch", (event) => {
 
   if (!isCacheableStaticRequest(request)) return;
   event.respondWith(
-    caches.match(request).then((cached) => {
-      if (cached) return cached;
-      return fetch(request).then((response) => {
-        cacheResponse(request, response);
-        return response;
-      });
-    }),
+    caches
+      .match(request)
+      .catch(() => undefined)
+      .then((cached) => {
+        if (cached) return cached;
+        return fetch(request).then((response) => {
+          cacheResponse(request, response);
+          return response;
+        });
+      }),
   );
 });
 

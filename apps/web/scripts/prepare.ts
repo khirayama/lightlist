@@ -3,28 +3,13 @@ import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { init, type ModuleInfos } from "license-checker-rseidelsohn";
 
-type LocaleTree = { [key: string]: string | LocaleTree };
+export type LocaleTree = { [key: string]: string | LocaleTree };
 
 const webRoot = resolve(import.meta.dirname, "..");
 const sharedRoot = resolve(webRoot, "../../shared");
 
-const writeJson = (path: string, value: unknown) =>
+const writeJson = (path: string, value: string | object) =>
   writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
-
-const flatten = (
-  value: string | LocaleTree,
-  prefix: string,
-  out: Record<string, string>,
-): Record<string, string> => {
-  if (typeof value === "string") {
-    out[prefix] = value;
-    return out;
-  }
-  for (const [key, child] of Object.entries(value)) {
-    flatten(child, prefix ? `${prefix}.${key}` : key, out);
-  }
-  return out;
-};
 
 const syncLocales = () => {
   const locales: Record<string, LocaleTree> = JSON.parse(
@@ -39,29 +24,6 @@ const syncLocales = () => {
   writeJson(
     resolve(webRoot, "src/english-date-patterns.json"),
     locales.en.datePatterns,
-  );
-  writeJson(
-    resolve(webRoot, "src/lp-locales.json"),
-    Object.fromEntries(
-      Object.entries(locales).map(([language, translation]) => {
-        const common = translation.common as LocaleTree;
-        const pages = translation.pages as LocaleTree;
-        const settings = translation.settings as LocaleTree;
-        const languageSetting = settings.language as LocaleTree;
-        return [
-          language,
-          flatten(
-            pages.docs,
-            "pages.docs",
-            flatten(pages.index, "pages.index", {
-              copyright: translation.copyright as string,
-              "common.skipToMain": common.skipToMain as string,
-              "settings.language.title": languageSetting.title as string,
-            }),
-          ),
-        ];
-      }),
-    ),
   );
 };
 

@@ -1,0 +1,16 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": [
+          "W4K4GKP248.app.lightlist.ios"
+        ],
+        "components": [
+          {
+            "/": "/sharecodes/"
+          }
+        ]
+      }
+    ]
+  }
+}

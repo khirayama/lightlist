@@ -11,14 +11,14 @@
 - Crashlytics Gradle plugin は SDK の初期化に必要な build ID を注入するため全 variant に適用し、mapping の upload だけを upload key で署名する build で有効にする。
 - `androidx.profileinstaller` で library baseline profile を適用する。独自の Baseline Profile は未導入（導入する場合、instrumentation がアプリをアンインストールするためログイン後画面の計測には自動ログインが必要）。
 - `settings.gradle.kts` を変えたら configuration cache を消してから build する。
-- 版数は `gradle.properties` の `LIGHTLIST_VERSION_CODE` / `LIGHTLIST_VERSION_NAME`。Play Console のアップロード済みの値より大きくしてから `just bundle` する。upload key はリポジトリ外（`just keystore-create`）に置き、パスワードは環境変数か login Keychain から渡してファイルに書かない。
+- 版数は `gradle.properties` の `LIGHTLIST_VERSION_CODE` / `LIGHTLIST_VERSION_NAME`。Play Console のアップロード済みの値より大きくしてから（`just android bump`）`just android bundle` する。upload key はリポジトリ外（`just android keystore-create`）に置き、パスワードは環境変数か login Keychain から渡してファイルに書かない。
 - launcher icon は `shared/assets/brand/maskable-512.png` を 70% に縮小した素材から生成する（themed icon は単色 vector）。
 
 ## UI 部品・テーマ
 
 - dynamic color を使わず、`ContentView.kt` の `LightColorScheme` / `DarkColorScheme` を明示定義する（`surfaceContainer*` も指定する）。起動 window theme は `values/themes.xml` / `values-night/themes.xml`。`res/values/colors.xml` のテンプレート色を復活させない。
-- 共通部品は `ContentView.kt` にあり、画面ごとに独自スタイルを作らない: `AppButton` / `AppIconButton` / `AppTextField` / `AppFieldLabel` / `AppAlert` / `AppSwitch` / `AppListDot` / `AppColorPicker` / `AppDialog` / `AppConfirmDialog` / `AppSheet` / `AppSheetHeader` / `AppMonthCalendar` / `DetailScreenScaffold`。押下表現は Material の ripple に任せて独自の scale を重ねない。Material の `DatePicker` は使わない。
-- シートは `AppSheet` だけで出す（640dp 未満は `ModalBottomSheet`、以上は中央の `Dialog`）。`ModalBottomSheet` は既定の `contentWindowInsets`（status bar を含む）だと背の高い content が全画面へ広がるため、`contentWindowInsets = { WindowInsets(0) }` を渡し、content 側で `navigationBarsPadding()` + `imePadding()` と最大高を指定する。
+- 共通部品は `ContentView.kt` にあり、画面ごとに独自スタイルを作らない: `AppButton` / `AppIconButton` / `AppTextField` / `AppSelectField` / `AppFieldLabel` / `AppAlert` / `AppSwitch` / `AppListDot` / `AppColorPicker` / `AppDialog` / `AppConfirmDialog` / `AppOptionDialog` / `AppSheet` / `AppSheetHeader` / `AppMonthCalendar` / `DetailScreenScaffold`。押下表現は Material の ripple に任せて独自の scale を重ねない。Material の `DatePicker` は使わない。
+- シートは `AppSheet` だけで出す（640dp 未満は `ModalBottomSheet`、以上は中央の `Dialog`。リスト作成・参加・編集・共有・タスク・リマインダー編集もすべて `AppSheet` + `AppSheetHeader` + スクロール可能本文 + 下部固定プライマリボタンに統一）。`ModalBottomSheet` は既定の `contentWindowInsets`（status bar を含む）だと背の高い content が全画面へ広がるため、`contentWindowInsets = { WindowInsets(0) }` を渡し、content 側で `navigationBarsPadding()` + `imePadding()` と最大高を指定する。`AppDialog` は確認ダイアログと時刻選択・選択肢・API トークンのみに限定する。
 - `AppDialog` は `usePlatformDefaultWidth = false` + 最大幅で組む（既定の幅だと `footerStart` の文言が切れる）。
 - 背景色付きの詳細と共有プレビューは `TaskListColorScope`（`LightColorScheme` の `MaterialTheme`）で包み、そこから開く `AppDialog` / `AppSheet` / `DropdownMenu` などの popup は `AppThemeScope` でアプリのテーマに戻す。compact は `ColoredSystemBarsEffect` でシステムバーのアイコンを暗色にする。`DetailScreenScaffold` に配色外の `containerColor` を渡すときは `contentColor` を `onBackground` で明示する（省略すると黒になり dark で読めない）。
 - 詳細の `HorizontalPager` は `DetailScreenScaffold(contentBehindTopBar = true)` で画面全体に広げ、各ページが自分の背景色を描く。各ページは `safeDrawing` 上端 + ヘッダー高 + インジケータ行（`indicatorContentInset`）を自分で確保し、タスクがインジケータの下へスクロールしないようにする。インジケータは `currentPage + currentPageOffsetFraction` を draw phase で読み、再コンポーズを起こさない。
@@ -45,15 +45,17 @@
 - 前景復帰: SDK は自身を online と判定している間は接続を張り直さないため、`onStop` から 30 秒以上経った `onStart` で `restartFirestoreNetworkAfterBackground` を実行する（Activity が作り直されても効くようプロセス内の変数で保持する）。
 - `key(startupLanguage)` は言語が変わるとツリーを作り直し、配下の `rememberCoroutineScope` をキャンセルする。設定変更を挟んで最後まで走らせる処理（退会など）は Composition の scope で動かさない。
 - オンライン判定は `rememberIsOnline()`（manifest に `ACCESS_NETWORK_STATE`）、同期失敗は `SyncFailureState.report()`、queue 外の batch は `commitReportingFailure`。
-- 認証フォームの `AuthTextField` には Autofill 用の `contentType` を必ず設定する（サインインは既存資格情報、サインアップ / リセットは新規資格情報）。
+- 認証フォームの `AuthTextField` には Autofill 用の `contentType` を必ず設定する（サインイン / リセットは既存資格情報、サインアップは新規資格情報）。
 - 通知端末の登録はルートの認証・設定の確定を起点に更新する（`onNewToken()` だけでは token が変わらない再ログインを検知できない）。
 - アプリが背景のとき FCM の `notification` payload は OS が直接表示し、`onMessageReceived` を通らない。タップで起動する intent には `data`（`taskListId` / `reminderId`）がそのまま extras で入るため、`MainActivity.parseDeepLink` は自前の extra と FCM の data key の両方を見る。表示に使う `channelId` のチャンネルは事前に作っておく（未作成だと既定チャンネルに落ちる）。
 - `FirebaseMessaging.getToken()` / `deleteToken()` は messaging 26 系で deprecated（後継は `register()` / `unregister()`）。token を settings に保存する現行方式のまま使うため `@Suppress("DEPRECATION")` を付け、後継 API へ移すときは 3 プラットフォームの端末登録と Functions の配信を合わせて見直す。
 
 ## 主要コマンド
 
-- `just lint` / `just build` / `just build-release`（内部確認用 APK。署名情報がなければ明示的な開発用 flag で debug keystore。直接の Release ビルドは署名情報がなければ失敗する）
-- `just bundle`（Play 提出用 AAB を upload key で署名し `just verify-bundle` で検証）
-- `just run`（上書きインストールでログインを保持）/ `just run-clean`（アプリデータを消して入れ直す）
-- `just emulator <AVD名>` / `just emulator-list`、`just screenshot`
-- `just keystore-create` / `just signing-report`
+- `just android lint` / `just android build` / `just android check`（lint + build）/ `just android audit`
+- `just android build-release`（内部確認用 APK。署名情報がなければ明示的な開発用 flag で debug keystore。直接の Release ビルドは署名情報がなければ失敗する）
+- `just android bundle`（Play 提出用 AAB を upload key で署名し `just android verify` で検証）
+- `just android upload [track] [status]`（`just android bundle` の AAB を Play Developer API で送る。既定は internal / completed、service account は `.env.local` の `LIGHTLIST_PLAY_SERVICE_ACCOUNT`）
+- `just android run`（build して上書きインストール、ログインを保持）/ `just android run-clean`（アプリデータを消して入れ直す）
+- `just android emulator <AVD名>` / `just android emulator-list`、`just android screenshot`
+- `just android keystore-create` / `just android signing-report`

@@ -28,12 +28,12 @@
 | `apps/android` | Kotlin + Compose + Gradle | `app/src/main/java/com/lightlist/app/ContentView.kt` |
 | `firebase/` | `firebase.json` / `firebase.billing.json` / `.firebaserc` / Rules / indexes / `functions/`（通知・共有プレビュー・MCP）/ `functions-billing/`（課金停止） | Firebase CLI は `--config` の設定ファイル位置を基準に相対パスを解決する |
 | `shared/` | `locales/locales.json`（文言の唯一の正本）、`assets/`（フォント `gen-interface-jp`・ロゴ `brand/logo.svg`。Web は `apps/web/public/brand/logo.svg` に同じものを置く）、`licenses/manual-licenses.json` | |
-| `scripts/` | 3 プラットフォーム横断の開発ツール | `audit-osv.mjs`（native 依存の OSV 照合）、`generate-app-links.mjs`（`.well-known` の生成）、`generate-store-screenshots.mjs`（配信用画像） |
+| `scripts/` | 3 プラットフォーム横断の開発ツール | `audit-osv.mjs`（native 依存の OSV 照合）、`generate-store-screenshots.mjs`（配信用画像）。1 つの app だけが使うスクリプトは `apps/<app>/scripts/` に置く |
 
 - 各 app は実装をほぼ 1 ファイルに集約している。必要がない限り分割しない。
 - `scripts/` は Node.js の標準モジュールだけで動くものに限る（ルートに `package.json` / `node_modules` を置かないため）。npm の依存が必要なスクリプトは `apps/web/scripts/` に置く。
 - `.gitignore` はルートに共通生成物、`apps/<app>/.gitignore` に app 固有の生成物だけを置く。
-- 識別子: iOS bundle ID / Android applicationId・namespace・Kotlin package は `com.lightlist.app`。本番ドメインは `https://lightlist.app/`（`lightlist.com` は使わない）。Firebase project は dev `lightlist-dev` / prod `lightlist-prod-b0269`。
+- 識別子: iOS bundle ID は `app.lightlist.ios`、Android applicationId・namespace・Kotlin package は `com.lightlist.app`。本番ドメインは `https://lightlist.app/`（`lightlist.com` は使わない）。Firebase project は dev `lightlist-dev` / prod `lightlist-prod-b0269`。
 - 使わないもの: Firebase App Check、CI 品質ゲート、custom URL scheme（deep link は `https://lightlist.app` の Universal Links / App Links だけ）、iOS String Catalog。
 - フォントは本文 `Gen Interface JP` の 400 / 500 / 600 / 700 と見出し `Gen Interface JP Display` の 700 だけを同梱する。等幅の意味を持つ表示（共有コード）は monospace のまま。
 
@@ -62,6 +62,7 @@ Web（`apps/web/src/entry.tsx`）をアプリ仕様の正とし、iOS / Android 
 - 表示の優先順は `dragOrdered* → pending* → listener`。pending は操作世代を持ち、最新世代の queue がドレインしたときだけ解放する（listener の内容一致で早期解放しない）。drag overlay はキャンセルだけでなく正常終了でも必ず解放する。
 - autoSort の完了直後の位置保持（`holdTaskPositions`）は描画用の配列だけに適用し、pending・保存差分・並び替え可否の基準配列に混ぜない（混ぜると保持中の順序が `order` として保存される）。
 - 書き込み前の読み取りは cache 優先（Web `getDocFromCache` → `getDoc`、iOS / Android `cacheFirstDocument`）。server read はサーバー判定が必要な操作だけに使う。
+- taskLists の snapshot は `docChanges()` / `documentChanges`（metadata の変化を含めない）に載った doc だけを再デコードし、それ以外は前回の結果を再利用する。metadata だけの snapshot では UI へ流さない。cache は listener を張るたびに作り直す（差分は同じ listener の前回 snapshot が基準で、再試行で張り直すと全件が added になる）。
 - taskLists は `memberKeys` の `array-contains` 単一クエリで購読し、taskListOrder の変化で張り直さない。listener の再試行は共通部品（Web `listenWithRetry` / iOS `ListenerRetryScheduler` / Android `SyncListenerRetryController`）を使い、同じ参照を同じ画面ツリーで二重に購読しない。
 - `createdAt` / `updatedAt` は server timestamp ではなく epoch milliseconds の number で書く（Rules の `int` 検証のため）。
 - Rules が要求する書き込み形を増やしたら、本番 Rules のデプロイを app 配布より先に行う（古い Rules のままだと batch 全体が `permission-denied` になる）。
@@ -87,28 +88,36 @@ Web（`apps/web/src/entry.tsx`）をアプリ仕様の正とし、iOS / Android 
 - 外部入力から Firestore の path を作る前に検証する（共有コードは trim + uppercase 後に `^[A-Z0-9]{8}$`、MCP の ID・deep link / 通知 / 共有コードのプレビューで受け取る taskList ID は `^[A-Za-z0-9_-]{1,128}$`）。
 - taskList document に生の uid やメールアドレスを置かない（共有プレビューで露出する）。
 
-## 主要コマンド（ルートの Justfile）
+## 主要コマンド（Justfile）
 
-| コマンド | 内容 |
+ルートの `Justfile` が `apps/web` / `apps/ios` / `apps/android` / `firebase` の Justfile を module として読み込む。ルートから `just <module> <recipe>`（例 `just ios build`）、各ディレクトリ内では `just <recipe>` で実行する。module 名だけ（`just web` など）は先頭の起動 recipe を実行する。
+
+| recipe | web | ios | android | firebase |
+| --- | --- | --- | --- | --- |
+| 起動（既定） | `dev`（Vite dev server） | `run [端末]`（build → simulator へインストール・起動） | `run` / `run-clean`（build → 接続端末へインストール・起動） | `dev`（`tsc --watch` + MCP の Functions emulator） |
+| 整形 | `format` | `format` | — | — |
+| 静的検査 | `lint`（前処理 + eslint / tsc / knip） | `lint`（swift-format `--strict`） | `lint`（`lintDebug`） | — |
+| ビルド | `build`（production） | `build` / `build-release`（simulator） | `build` / `build-release`（内部確認用 APK） | `build`（両 codebase） |
+| ローカル検証 | `check` = `lint` + `build` | `check` = `lint` + `build` + `build-release` | `check` = `lint` + `build` | `build` |
+| 提出物の作成と検証 | — | `archive`（IPA）→ `verify` | `bundle`（AAB）→ `verify` | — |
+| 配信 | `deploy`（`wrangler deploy`） | `upload`（App Store Connect） | `upload [track] [status]`（Play） | `deploy [dev\|prod]`、`deploy-billing` |
+| 配信前の設定確認 | `preflight`（本番 env） | `preflight`（ASC API key） | `preflight`（upload key・service account） | — |
+| 依存監査 | `audit`（npm） | `audit`（SwiftPM の OSV） | `audit`（Maven の OSV） | `audit`（npm） |
+
+ルートだけの recipe:
+
+| recipe | 内容 |
 | --- | --- |
-| `just dev` | dev へ Firebase を配信した後、Functions の watch・MCP emulator・Web dev server を同時に起動 |
-| `just web` / `just ios` / `just android` | 各 app の起動 |
-| `just check-web` / `just check-functions` | ローカル検証 |
-| `just audit-web` / `just audit-functions` / `just audit-mobile` | npm 監査と native 依存の OSV 照合（`docs/development.md`） |
-| `just app-links` / `just app-links-check` | `.well-known` の Universal Links / App Links ファイルの生成と一致確認（`docs/deployment.md`） |
-| `just deploy-firebase [prod]` | Rules / indexes / Functions の配信（既定は dev）。課金停止は `just deploy-billing`（本番のみ） |
-| `just release` | 依存監査・検証 → Firebase dev → prod → Web（`wrangler deploy`）→ `/mcp` の 401 確認。iOS / Android の提出は含まない |
-| `just mcp-local` | MCP の Functions emulator だけを dev の Firestore で起動 |
+| `just dev` | dev へ Firebase を配信した後、`just firebase dev` と `just web dev` を同時に起動 |
+| `just check` / `just audit` | 全 module の `check` / `audit` |
+| `just release [track]` | 事前チェック（各 `preflight`）・依存監査 → iOS / Android の版数 +1 → 全成果物の作成と検証 → Firebase dev → prod → Web → `/mcp` の 401 確認 → App Store Connect と Play（既定 `internal`）へアップロード。審査提出・公開は含まない（`docs/deployment.md`） |
 | `just screenshots <target>` | 配信用スクリーンショットの生成（`docs/screenshots.md`） |
 
-- Functions 系の recipe は fnm があれば `<dir>/.node-version` に切り替える（既定の Node.js のままだと `EBADDEVENGINES`）。Node.js / npm の版と install script の承認手順は `docs/development.md`。
+- web / firebase の recipe は fnm があれば各ディレクトリの `.node-version` に切り替える（既定の Node.js のままだと `EBADDEVENGINES`）。`scripts/` の Node.js スクリプトは標準モジュールだけなので PATH の `node` で実行する。Node.js / npm の版と install script の承認手順は `docs/development.md`。
+- 新しい recipe は上の表の動詞に合わせ、各プラットフォームの慣習名（`archive` / `bundle` / `deploy` / `upload`、simulator / emulator）は変えない。
 
 ## 作業完了チェック
 
 1. 無駄な変数・関数・分割がないか見直す。
 2. `docs/` と、恒久的な知見があれば `AGENTS.md` を更新する。
-3. 変更した app ごとに検証する（ビルドは重いので 1 つずつ実行する）。
-   - Web: `cd apps/web && npm run format && npm run check && npm run build`
-   - iOS: `cd apps/ios && just format && just lint && just build && just build-release`
-   - Android: `cd apps/android && just lint && just build`
-   - Functions: `just check-functions`
+3. 変更した module ごとに検証する（ビルドは重いので 1 つずつ実行する）: `just web format && just web check`、`just ios format && just ios check`、`just android check`、`just firebase build`。

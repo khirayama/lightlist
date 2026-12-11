@@ -5,9 +5,9 @@
 ## 構成
 
 - アプリの runtime は `src/entry.tsx` 1 ファイル（Firebase 初期化・i18n・状態購読・Analytics・全ページ）。HTML entry は Vite root の `html/` に置き、`body[data-page]`（`login` / `app` / `sharecodes` / `404` / `500`）で描画するページを切り替える。import alias は `@/*`。
-- LP は `html/index.html` + `src/lp.ts`（React / Firebase / i18next に依存しない）。法的ページは `html/legal/index.html` を唯一のテンプレートとし、`vite.config.ts` の `landingPages` plugin が言語別の静的ページを書き出す。
+- LP は `html/index.html` + `src/lp.ts`（React / Firebase / i18next に依存しない）。法的ページは `html/legal/index.html` を唯一のテンプレートとし、`scripts/pages.ts` の `staticPages` plugin が LP・使い方・法的ページを言語別に書き出す（文言は `shared/locales/locales.json` を直接読む）。
 - 言語正規化は `entry.tsx` / `lp.ts` / `public/theme.js` に意図的に複製しているため、変えるときは 3 つを揃える。
-- 生成物（`src/locales/*.json`・`src/lp-locales.json`・`src/english-date-patterns.json`・`public/licenses/licenses.json`）は `scripts/prepare.ts` が dev / build / `npm run check` の開始時に生成する。commit・手編集しない（Prettier は `.gitignore` で除外される）。英語相対日付の parser は `english-date-patterns.json` を静的に読み、UI 翻訳の dynamic import に依存させない。
+- 生成物（`src/locales/*.json`・`src/english-date-patterns.json`・`public/licenses/licenses.json`）は `scripts/prepare.ts` が dev / build / `npm run lint` の開始時に生成する。commit・手編集しない（Prettier は `.gitignore` で除外される）。英語相対日付の parser は `english-date-patterns.json` を静的に読み、UI 翻訳の dynamic import に依存させない。
 - `scripts/*.ts` は Node.js の型 strip でそのまま実行し、`vite.config.ts` からは `.ts` 拡張子付きで import する。
 - Worker は `worker/index.ts` 1 本で `/mcp` の中継だけを担う（`assets.run_worker_first` は `/mcp` のみ）。Cloudflare Pages へ戻さない（理由は `docs/deployment.md`）。
 - env は `.env.development.local` / `.env.production.local` だけにし、`.env.local` は置かない（production mode も読むため dev の値が本番 build に混入する）。ドメイン・URL などの固定値は env にしない。
@@ -49,9 +49,9 @@
 ## 状態・Firestore
 
 - 状態は `AppStateProvider` と `SessionContext` / `SettingsContext` / `TaskListsContext` の 3 分割を維持する（無関係な再レンダーを避けるため）。`useSyncExternalStore` の独自 store を持ち込まない。
-- `TaskList` / `Task` は snapshot ごとに `reuseTaskList` で内容が同じ前回の参照を再利用し、settings も同値なら state を差し替えない（metadata だけの snapshot で再描画しないため）。`TaskItem` は memo 前提なので、表示配列は `useMemo`、callback は ref 経由の安定した関数で渡す（インライン関数にすると全行が毎回再描画される）。
+- `TaskList` / `Task` は snapshot ごとに `reuseTaskList` で内容が同じ前回の参照を再利用し、settings も同値なら state を差し替えない（metadata だけの snapshot で再描画しないため）。`TaskItem` は memo 前提なので、表示配列は `useMemo`、callback は ref 経由の安定した関数で渡す（インライン関数にすると全行が毎回再描画される）。`TaskListCard` も memo 前提で、`AppShellPage` から渡す callback は ref 経由で安定させ、card の中で `TaskListsContext` を購読しない（カルーセルのスクロール開始・終了などシェルの state 変化で全リストが再描画される）。
 - taskLists の購読は `activeUid` だけに依存させる。order の snapshot で `taskListDocsStatus` を `loading` に戻さない（ドロワー・詳細がスケルトンへ戻り再マウントされる）。
-- Firestore の読み取りは購読・単発とも共通の境界検証（`assertSettingsStore` / `assertTaskListOrderStore` / `assertTaskListStore` など）を通し、型 assertion だけで変換しない。
+- Firestore の読み取りは購読・単発とも共通の境界検証（`assertSettings` / `assertTaskListOrderStore` / `assertTaskListStore` など）を通し、型 assertion だけで変換しない。
 - 起動（仕様は `docs/data-model.md`）: localStorage `lightlist.lastUid` で auth 確定前から購読を始め、mount 前に `warmUpStartupData()` を呼ぶ。listener の初回 cache snapshot を hydrate に使い、同じ参照へ `getDocFromCache` を重ねない。`lightlist.startupSnapshot`（`readStartupSnapshot()`）は表示専用で、表示中は app shell を `inert` にし、mutation の基準にしない。
 - mutation: `enqueueTaskListMutations` は SDK への投入で resolve し、サーバー応答は `trackCommit` が同期失敗通知へ流す。応答待ちが必要な操作だけ `{ waitForCommit: true }` を渡す。pending は `waitForTaskListMutations(ids)` を待ってから解放する（投入の resolve で解放すると旧表示へ戻る）。キュー内で `await updateDoc` / `await batch.commit` して投入を止めない。
 - task mutation の settings は Firestore を再読せず、購読済みの値を `ResolvedTaskSettings` で渡す。`updateSettings` は同期関数で、画面に更新中ロックを持たない。
@@ -63,22 +63,22 @@
 
 - 認証後シェルは hash route（`/app/#/task-lists`・`#/task-lists/:taskListId`・`#/settings`・`#/calendar`）。`/app/` は mount 後に `#/task-lists` を積み、settings 読み込み後に `startupView` で初期遷移する。compact の横スライドは初期 route の確定後に有効化する（起動時のちらつき防止）。`/settings` の独立 route は持たない。
 - task action は狭幅で bottom sheet、広幅で dialog。task ID を載せた `history.state` を 1 段積み、戻る操作と `Esc` のどちらでも閉じて起点のボタンへフォーカスを戻す（汎用の `Dialog` を通さず `DialogPrimitive.Root` を直接使う）。
-- それ以外の sheet / dialog は必ず `open` を渡す controlled な `Dialog` ラッパーを使う。開いている数だけ `lightlistSheetDepth` 付きの history を積み、戻る操作で最前面だけを閉じ、UI から閉じたら `history.go` で段を戻す。route の push は `buildAppHistoryState` で depth を 0 に戻す。dev では React Refresh が `entry.tsx` を `/@fs/...` で再 import してモジュールが 2 重に評価されるため、モジュールレベルの listener は「自分が開いた dialog がないときは history を動かさない」形を保つ。
+- それ以外の sheet / dialog は必ず `open` を渡す controlled な `Dialog` ラッパーを使う。リスト作成・編集・共有・参加やタスク／リマインダー編集は `ActionSheetContent`（compact は bottom sheet、wide は中央シート。ヘッダーにタイトル + 閉じる、確定は下部固定フル幅ボタン）を使い、`DialogContent` は確認ダイアログと `ApiTokensDialog` に限定する。開いている数だけ `lightlistSheetDepth` 付きの history を積み、戻る操作で最前面だけを閉じ、UI から閉じたら `history.go` で段を戻す。route の push は `buildAppHistoryState` で depth を 0 に戻す。dev では React Refresh が `entry.tsx` を `/@fs/...` で再 import してモジュールが 2 重に評価されるため、モジュールレベルの listener は「自分が開いた dialog がないときは history を動かさない」形を保つ。
 - compact layout と carousel は表示中の画面・スライドだけを Tab 順と accessibility tree に含める。画面切替時は main へフォーカスを移す（初回表示では奪わない）。
 - 各ページは `useDocumentTitle()` で「画面名 - Lightlist」を設定し、`main#main-content`（`MAIN_CONTENT_ID`）を 1 つ持つ（エラー・404 / 500 でも省略しない）。タスクリスト名の見出しは `h1`。
 - オンライン判定は `useIsOnline()`、オンライン必須操作の説明は `ConnectionRequiredNote`。
 
 ## LP の編集
 
-- section や FAQ を足すときは、HTML の ja 直書き・`shared/locales/locales.json` の全言語・JSON-LD（FAQ は `vite.config.ts` の `LP_FAQ_KEYS`）を揃える。`data-i18n` 要素は子要素を持たないテキストだけにし、新しい utility は `lp-styles.css` に `ll-lp-*` で定義する。
+- section や FAQ を足すときは、HTML の ja 直書き・`shared/locales/locales.json` の全言語・JSON-LD（FAQ は `scripts/pages.ts` の `FAQ_KEYS`）を揃える。`data-i18n` 要素は子要素を持たないテキストだけにし、新しい utility は `lp-styles.css` に `ll-lp-*` で定義する。
 - headline / subheadline は `white-space: pre-line` 前提のため、HTML は `<!-- prettier-ignore -->` + `&#10;` の 1 行記述を保つ。
 - 法的ページを増減するときは plugin の `LEGAL_PAGES`・全言語の `src/legal/<lang>.json`・LP フッターのリンクを揃える。
 - LP は `.dark` を付けないため常に light で表示される。
 
 ## 主要コマンド
 
-- `npm run dev` / `npm run build`
-- `npm run check`（前処理 + eslint / tsc / knip）
-- `npm run format`
-- `npm run preview`（build + `wrangler dev`）
-- `npm run deploy`（通常はルートの `just deploy-web` / `just release` から実行）
+- `just web dev` / `just web build` / `just web format`
+- `just web lint`（前処理 + eslint / tsc / knip）/ `just web check`（lint + build）/ `just web audit`
+- `just web preview`（build + `wrangler dev`）
+- `just web deploy`（本番の env を確認して build + `wrangler deploy`。通常は `just release` から実行）
+- recipe は同名の npm script（`npm run dev` など）を `.node-version` の Node.js で呼ぶだけなので、npm script を直接実行してもよい。

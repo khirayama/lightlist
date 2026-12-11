@@ -1,17 +1,25 @@
 import { getFirestore, type DocumentSnapshot } from "firebase-admin/firestore";
-import { getMessaging, type MulticastMessage } from "firebase-admin/messaging";
+import type { MulticastMessage } from "firebase-admin/messaging";
 import * as logger from "firebase-functions/logger";
-import { getRegistrations, notifyTaskListMembers, removeInvalidRegistrations } from "./notifications";
+import {
+  deleteDocuments,
+  errorCodeOf,
+  isFailedPrecondition,
+  isNotFound,
+  isRecord,
+  isTaskListMember,
+  isValidId,
+  taskListUrl,
+  type RecordValue,
+} from "./common";
+import { getRegistrations, notifyTaskListMembers, sendToDevices } from "./notifications";
 import {
   buildTaskUpdateData,
   getOrderedTasks,
   insertTask,
-  isRecord,
   isValidDateKey,
-  memberKeyOf,
   readTasks,
   resolveTaskSettings,
-  type RecordValue,
 } from "./tasks";
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -19,7 +27,6 @@ const DAY_MS = 24 * HOUR_MS;
 const MAX_REPEAT_STEPS = 200;
 // 次の毎分実行と重ならないよう、この時間を過ぎたら新しい配信を始めず残りを次回へ回す
 const DELIVERY_BUDGET_MS = 40 * 1000;
-const TASK_LIST_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 
 export type Repeat = {
   freq: "none" | "daily" | "weekly" | "monthly" | "yearly";
@@ -73,12 +80,26 @@ const formatterOf = (timeZone: string): Intl.DateTimeFormat | null => {
   }
 };
 
+const utcMillis = (
+  year: number,
+  month: number,
+  day: number,
+  hour = 0,
+  minute = 0,
+  second = 0,
+): number => {
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  date.setUTCHours(hour, minute, second, 0);
+  return date.getTime();
+};
+
 const wallClockOf = (formatter: Intl.DateTimeFormat, epoch: number): number => {
   const parts: Record<string, number> = {};
   for (const part of formatter.formatToParts(epoch)) {
     if (part.type !== "literal") parts[part.type] = Number(part.value);
   }
-  return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
+  return utcMillis(parts.year, parts.month, parts.day, parts.hour, parts.minute, parts.second);
 };
 
 const offsetAt = (formatter: Intl.DateTimeFormat, epoch: number): number =>
@@ -137,7 +158,7 @@ const scheduleSignature = (data: RecordValue): string => {
 };
 
 const dayNumberOf = (year: number, month: number, day: number): number =>
-  Math.round(Date.UTC(year, month - 1, day) / DAY_MS);
+  Math.round(utcMillis(year, month, day) / DAY_MS);
 
 const dateOf = (dayNumber: number): [number, number, number] => {
   const date = new Date(dayNumber * DAY_MS);
@@ -151,7 +172,7 @@ export const isoWeekdayOfDateKey = (dateKey: string): number => {
   return isoWeekdayOf(dayNumberOf(year, month, day));
 };
 
-const daysInMonth = (year: number, month: number): number => new Date(Date.UTC(year, month, 0)).getUTCDate();
+const daysInMonth = (year: number, month: number): number => new Date(utcMillis(year, month + 1, 0)).getUTCDate();
 
 const nthWeekdayDay = (year: number, month: number, weekday: number, nth: number): number => {
   if (nth >= 5) {
@@ -210,7 +231,7 @@ export const nextFireAtOf = (reminder: Reminder, base: number): number | null =>
   const [hour, minute] = reminder.time.split(":").map(Number);
   const epochOf = (dayNumber: number) => {
     const [year, month, day] = dateOf(dayNumber);
-    return zonedEpoch(formatter, Date.UTC(year, month - 1, day, hour, minute));
+    return zonedEpoch(formatter, utcMillis(year, month, day, hour, minute));
   };
   const baseDate = new Date(wallClockOf(formatter, base));
   const baseDay = dayNumberOf(baseDate.getUTCFullYear(), baseDate.getUTCMonth() + 1, baseDate.getUTCDate());
@@ -232,12 +253,17 @@ export const scheduleReminder = async (snapshot: DocumentSnapshot, before: Recor
     after.enabled === true && reminder
       ? nextFireAtOf(reminder, Math.min(now, Math.max(updatedAt, now - HOUR_MS)))
       : null;
-  if (after.enabled === true && nextFireAt === null) {
-    await snapshot.ref.update({ enabled: false, nextFireAt: null });
-    return;
+  const precondition = { lastUpdateTime: snapshot.updateTime };
+  try {
+    if (after.enabled === true && nextFireAt === null) {
+      await snapshot.ref.update({ enabled: false, nextFireAt: null }, precondition);
+      return;
+    }
+    if (after.nextFireAt === nextFireAt) return;
+    await snapshot.ref.update({ nextFireAt }, precondition);
+  } catch (error) {
+    if (!isIgnorableUpdateFailure(error)) throw error;
   }
-  if (after.nextFireAt === nextFireAt) return;
-  await snapshot.ref.update({ nextFireAt });
 };
 
 const dateKeyAt = (timeZone: string, epoch: number): string | null => {
@@ -245,18 +271,9 @@ const dateKeyAt = (timeZone: string, epoch: number): string | null => {
   return formatter ? new Date(wallClockOf(formatter, epoch)).toISOString().slice(0, 10) : null;
 };
 
-const errorCodeOf = (error: unknown): string =>
-  isRecord(error) && (typeof error.code === "string" || typeof error.code === "number")
-    ? String(error.code)
-    : "unknown";
-
 // 配信中にドキュメントが更新・削除された場合の precondition 失敗は、次の配信で処理されるため無視する
 const isIgnorableUpdateFailure = (error: unknown): boolean =>
-  isRecord(error) &&
-  (error.code === 5 ||
-    error.code === 9 ||
-    error.code === "NOT_FOUND" ||
-    error.code === "FAILED_PRECONDITION");
+  isNotFound(error) || isFailedPrecondition(error);
 
 type ReminderTaskResult = "added" | "exists" | null;
 
@@ -269,7 +286,7 @@ const addReminderTask = async (
   text: string,
 ): Promise<ReminderTaskResult> => {
   const { taskListId, timeZone } = data;
-  if (typeof taskListId !== "string" || !TASK_LIST_ID_PATTERN.test(taskListId)) return null;
+  if (typeof taskListId !== "string" || !isValidId(taskListId)) return null;
   const date = typeof timeZone === "string" ? dateKeyAt(timeZone, fireAt) : null;
   if (!date) return null;
   const db = getFirestore();
@@ -279,13 +296,7 @@ const addReminderTask = async (
     const result = await db.runTransaction(async (transaction) => {
       const snapshot = await transaction.get(db.collection("taskLists").doc(taskListId));
       const taskList = snapshot.data();
-      if (
-        !taskList ||
-        !Array.isArray(taskList.memberKeys) ||
-        !taskList.memberKeys.includes(memberKeyOf(ownerUid))
-      ) {
-        return null;
-      }
+      if (!taskList || !isTaskListMember(taskList, ownerUid)) return null;
       if (isRecord(taskList.tasks) && Object.hasOwn(taskList.tasks, taskId)) {
         return { taskList, added: false };
       }
@@ -313,13 +324,17 @@ const addReminderTask = async (
   }
 };
 
-const messageOf = (
+type ReminderDelivery = {
+  reminderId: string;
+  taskListId: string | null;
+  text: string;
+  expiresAt: number;
+  now: number;
+};
+
+const reminderMessage = (
   tokens: string[],
-  reminderId: string,
-  taskListId: string | null,
-  text: string,
-  expiresAt: number,
-  now: number,
+  { reminderId, taskListId, text, expiresAt, now }: ReminderDelivery,
 ): MulticastMessage => {
   const ttlSeconds = Math.max(0, Math.floor((expiresAt - now) / 1000));
   return {
@@ -343,9 +358,7 @@ const messageOf = (
       headers: { TTL: String(ttlSeconds) },
       notification: { tag: reminderId },
       fcmOptions: {
-        link: taskListId
-          ? `https://lightlist.app/app/?taskListId=${encodeURIComponent(taskListId)}`
-          : "https://lightlist.app/app/#/reminders",
+        link: taskListId ? taskListUrl(taskListId) : "https://lightlist.app/app/#/reminders",
       },
     },
   };
@@ -396,37 +409,25 @@ export const deliverDueReminders = async () => {
         if (taskResult === "added") tasksAdded += 1;
         if (isDue && registrations.length > 0) {
           attempted += 1;
-          const invalidDeviceIdSet = new Set<string>();
-          const deliveryTaskListId =
-            taskResult && typeof data.taskListId === "string" ? data.taskListId : null;
-          for (let offset = 0; offset < registrations.length; offset += 500) {
-            const batchRegistrations = registrations.slice(offset, offset + 500);
-            const response = await getMessaging().sendEachForMulticast(
-              messageOf(
-                batchRegistrations.map(({ token }) => token),
-                reminderSnapshot.id,
-                deliveryTaskListId,
-                text,
-                fireAt + HOUR_MS,
-                now,
-              ),
+          const delivery: ReminderDelivery = {
+            reminderId: reminderSnapshot.id,
+            taskListId: taskResult && typeof data.taskListId === "string" ? data.taskListId : null,
+            text,
+            expiresAt: fireAt + HOUR_MS,
+            now,
+          };
+          try {
+            const result = await sendToDevices(ownerUid, registrations, (tokens) =>
+              reminderMessage(tokens, delivery),
             );
-            delivered += response.successCount;
-            for (const result of response.responses) {
-              if (!result.success) failureCodes.push(result.error?.code ?? "unknown");
-            }
-            const invalidDeviceIds = await removeInvalidRegistrations(
-              ownerUid,
-              batchRegistrations,
-              response,
-            ).catch((error: unknown) => {
-              failureCodes.push(errorCodeOf(error));
-              return [] as string[];
-            });
-            for (const deviceId of invalidDeviceIds) invalidDeviceIdSet.add(deviceId);
-          }
-          if (invalidDeviceIdSet.size > 0) {
-            registrations = registrations.filter(({ deviceId }) => !invalidDeviceIdSet.has(deviceId));
+            delivered += result.delivered;
+            failureCodes.push(...result.failureCodes);
+            registrations = registrations.filter(
+              ({ deviceId }) => !result.invalidDeviceIds.includes(deviceId),
+            );
+          } catch (error) {
+            failureCodes.push(errorCodeOf(error));
+            continue;
           }
         }
         if (!enabled && data.nextFireAt == null) continue;
@@ -453,15 +454,10 @@ export const deliverDueReminders = async () => {
     }),
   );
   for (const result of results) {
-    if (result.status === "rejected") {
-      const reason: unknown = result.reason;
-      failureCodes.push(
-        isRecord(reason) && typeof reason.code === "string" ? reason.code : "owner_failed",
-      );
-    }
+    if (result.status === "rejected") failureCodes.push(errorCodeOf(result.reason, "owner_failed"));
   }
   await Promise.all(pendingUpdates);
-  if (attempted > 0 || tasksAdded > 0 || deferred > 0) {
+  if (attempted > 0 || tasksAdded > 0 || deferred > 0 || failureCodes.length > 0) {
     logger.info("reminder notification", {
       reminders: attempted,
       delivered,
@@ -473,13 +469,6 @@ export const deliverDueReminders = async () => {
 };
 
 export const deleteRemindersOf = async (uid: string) => {
-  const db = getFirestore();
-  const snapshot = await db.collection("reminders").where("ownerUid", "==", uid).get();
-  for (let offset = 0; offset < snapshot.docs.length; offset += 500) {
-    const batch = db.batch();
-    for (const reminderSnapshot of snapshot.docs.slice(offset, offset + 500)) {
-      batch.delete(reminderSnapshot.ref);
-    }
-    await batch.commit();
-  }
+  const snapshot = await getFirestore().collection("reminders").where("ownerUid", "==", uid).get();
+  await deleteDocuments(snapshot.docs);
 };

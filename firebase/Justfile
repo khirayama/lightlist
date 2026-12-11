@@ -1,0 +1,34 @@
+set shell := ["zsh", "-cu"]
+
+fnm := `command -v fnm || true`
+node := if fnm == "" { "" } else { "fnm exec --using=functions/.node-version --" }
+billing_node := if fnm == "" { "" } else { "fnm exec --using=functions-billing/.node-version --" }
+
+dev:
+  #!/usr/bin/env zsh
+  set -eu
+  {{node}} npm --prefix functions run build
+  pids=()
+  trap 'kill $pids 2>/dev/null; wait' EXIT INT TERM
+  {{node}} functions/node_modules/.bin/tsc -p functions --watch --preserveWatchOutput &
+  pids+=($!)
+  {{node}} firebase emulators:start --only functions --project lightlist-dev &
+  pids+=($!)
+  wait
+
+build:
+  {{node}} npm --prefix functions run build
+  {{billing_node}} npm --prefix functions-billing run build
+
+deploy environment='dev':
+  {{node}} firebase deploy --project {{ if environment == "prod" { "lightlist-prod-b0269" } else if environment == "dev" { "lightlist-dev" } else { error("環境は dev または prod を指定してください") } }}
+
+deploy-billing:
+  {{billing_node}} firebase --config firebase.billing.json deploy --only functions:billing-control --project lightlist-prod-b0269 --force
+
+audit:
+  #!/usr/bin/env zsh
+  audit_status=0
+  {{node}} npm --prefix functions audit || audit_status=1
+  {{billing_node}} npm --prefix functions-billing audit || audit_status=1
+  exit "$audit_status"

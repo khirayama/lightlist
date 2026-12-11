@@ -16,45 +16,6 @@ type Language =
 
 const DEFAULT_LANGUAGE: Language = "ja";
 
-const SUPPORTED_LANGUAGES = [
-  "ja",
-  "en",
-  "es",
-  "de",
-  "fr",
-  "ko",
-  "zh-CN",
-  "hi",
-  "ar",
-  "pt-BR",
-  "id",
-] as const satisfies readonly Language[];
-
-const SUPPORTED_LANGUAGE_SET = new Set<Language>(SUPPORTED_LANGUAGES);
-
-function normalizeLanguage(value: string | null | undefined): Language {
-  if (!value) return DEFAULT_LANGUAGE;
-  if (SUPPORTED_LANGUAGE_SET.has(value as Language)) {
-    return value as Language;
-  }
-
-  const primary = value.toLowerCase().split(/[-_]/)[0];
-
-  if (primary === "ja") return "ja";
-  if (primary === "en") return "en";
-  if (primary === "es") return "es";
-  if (primary === "de") return "de";
-  if (primary === "fr") return "fr";
-  if (primary === "ko") return "ko";
-  if (primary === "zh") return "zh-CN";
-  if (primary === "hi") return "hi";
-  if (primary === "ar") return "ar";
-  if (primary === "pt") return "pt-BR";
-  if (primary === "id" || primary === "in") return "id";
-
-  return DEFAULT_LANGUAGE;
-}
-
 const LANGUAGE_PATHS: Record<Language, string> = {
   ja: "/",
   en: "/en/",
@@ -68,6 +29,23 @@ const LANGUAGE_PATHS: Record<Language, string> = {
   "pt-BR": "/pt-br/",
   id: "/id/",
 };
+
+const isLanguage = (value: string): value is Language =>
+  Object.hasOwn(LANGUAGE_PATHS, value);
+
+const LANGUAGE_ALIASES = new Map<string, Language>([
+  ["zh", "zh-CN"],
+  ["pt", "pt-BR"],
+  ["in", "id"],
+]);
+
+function normalizeLanguage(value: string | null | undefined): Language {
+  if (!value) return DEFAULT_LANGUAGE;
+  if (isLanguage(value)) return value;
+  const primary = value.toLowerCase().split(/[-_]/)[0];
+  if (isLanguage(primary)) return primary;
+  return LANGUAGE_ALIASES.get(primary) ?? DEFAULT_LANGUAGE;
+}
 
 const pageLanguage = normalizeLanguage(document.documentElement.lang);
 const pageSuffix = window.location.pathname.endsWith("/docs/") ? "docs/" : "";

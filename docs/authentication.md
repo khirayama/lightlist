@@ -30,7 +30,7 @@
 
 - iOS は build configuration で切り替える。Debug は `apps/ios/Lightlist/Resources/Firebase/Debug/GoogleService-Info.plist`、Release は同 `Release/GoogleService-Info.plist` を入力にし、app bundle には標準名 `GoogleService-Info.plist` を 1 つだけ配置する。
 - Android は配置で切り替える。debug は `apps/android/app/google-services.json`、release は `apps/android/app/src/release/google-services.json`。
-- iOS Release / Android release のファイルは bundle identifier / applicationId `com.lightlist.app` に一致する Firebase app から取得する。
+- iOS Release のファイルは bundle identifier `app.lightlist.ios`、Android release のファイルは applicationId `com.lightlist.app` に一致する Firebase app から取得する。
 - 設定同期は同じ Firebase project と同じ Auth `uid` の組み合わせだけで成立する。ローカル Web（`apps/web/.env.development.local`）と Android debug は `lightlist-dev`、本番 Web（`apps/web/.env.production.local` で build）と Android release は `lightlist-prod-b0269` に揃える。dev Web と release Android（またはその逆）を併用すると、別 project のため設定は同期しない。
 
 ## サインアップ（Web / Native 共通）
@@ -44,7 +44,7 @@ Firebase Auth ユーザー作成後、Firestore へ初期データを batch 作�
 - 同一プロセス内の同時実行は uid 単位で 1 本にまとめる。
 
 - 作成対象: `settings/{uid}` / `taskLists/{taskListId}` / `taskLists/{taskListId}/members/{uid}` / `taskListOrder/{uid}`
-- 初期設定: `theme: "system"` / `language: normalizeLanguage(language)` / `taskInsertPosition: "top"` / `autoSort: true` / `hapticsEnabled: false` / `startupView: "taskList"`
+- 初期設定: `theme: "system"` / `language: normalizeLanguage(language)` / `taskInsertPosition: "top"` / `autoSort: true` / `notifySharedListUpdates: false` / `notifyReminders: false` / `hapticsEnabled: false` / `startupView: "taskList"`
 - 初期タスクリスト: `shared/locales/locales.json` の選択言語にある `app.initialTaskListName` / `tasks: {}` / `history: []` / `shareCode: null` / `background: null` / `memberCount: 1` / `memberKeys: [自分の key]`
 - 初期 membership: `joinedAt` に作成時刻、`joinCode: null`。表示順の `taskListOrder` とは別に保持権限の正本として扱う。
 

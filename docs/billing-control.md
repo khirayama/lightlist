@@ -24,6 +24,6 @@
 
 ## 配信と再開
 
-停止処理は通常の通知Functionsとは独立したcodebaseに配置する。リポジトリルートで `npm --prefix firebase/functions-billing ci` の後、`just deploy-billing` を実行する（`retry: true` の非対話配信に必要な `--force` を付ける。この codebase 以外の Function は削除されない）。開発プロジェクトには配信しない。配信後は、請求先 ID が一致しない属性のメッセージを topic へ publish し、Cloud Run のログが 2xx になることで停止させずに経路を確認できる。
+停止処理は通常の通知Functionsとは独立したcodebaseに配置する。リポジトリルートで `npm --prefix firebase/functions-billing ci` の後、`just firebase deploy-billing` を実行する（`retry: true` の非対話配信に必要な `--force` を付ける。この codebase 以外の Function は削除されない）。開発プロジェクトには配信しない。配信後は、請求先 ID が一致しない属性のメッセージを topic へ publish し、Cloud Run のログが 2xx になることで停止させずに経路を確認できる。
 
 月替わりの自動再開は行わない。再開には両プロジェクトの請求先を手動で再接続し、サービスとデータの状態を確認する。同じ月に再開すると、100円以上の実績通知によって再び停止する。再開前に予算と停止処理の条件を変更する。

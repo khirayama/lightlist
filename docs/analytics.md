@@ -15,7 +15,7 @@
 - `app_exception` は捕捉済みの非致命例外だけを送信する。`operation` は固定の操作名、`error_category` は Firebase code または例外クラス名に限定する。
 - Android は `recordNonFatalException()` で同じ固定情報だけを Crashlytics の non-fatal として記録する。Crashlytics は未捕捉例外を自動収集するため、アプリで default uncaught exception handler を差し替えない。
 - `app_sync_listener_error` は Firestore listener の購読エラーを購読経路単位で送信する。1回の購読中断につき最初のエラーだけを記録し、同じ listener の再試行でイベントを連続送信しない。Android / iOS は同じ固定情報を Crashlytics の non-fatal としても記録する。
-- 例外 message、ユーザー入力、メールアドレス、共有コード、UID、時刻などの一意値を Analytics / Crashlytics へ送らない。
+- 例外 message、ユーザー入力、メールアドレス、共有コード、時刻などの一意値を Analytics や Crashlytics の非致命エラー記録へ送らない。なお、iOS / Android の Crashlytics ユーザー識別子（`setUserId` / `setUserID`）には [release-ios.md](./release-ios.md) / [release-android.md](./release-android.md) のとおり Firebase Auth の `uid` を設定する。
 
 ## イベント一覧
 

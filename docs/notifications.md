@@ -14,7 +14,7 @@ Android 宛ては `priority: "high"` で送り、Doze 中の端末でも待た�
 
 - `settings/{uid}.notifySharedListUpdates`: 通知のユーザー単位設定。
 - `settings/{uid}.notificationDevices.{deviceId}`: 端末ごとの `{ token, platform, updatedAt }`。`deviceId` は端末内で生成・保存する UUID。
-- 端末登録は `notifySharedListUpdates` と `notifyReminders` のどちらかがオンのときに行い、両方をオフにすると、そのユーザーの端末登録 map を空にする。
+- 端末登録は `notifySharedListUpdates` と `notifyReminders` のどちらかがオンのときに行い、両方をオフにすると、そのユーザーの端末登録を空にする（Web は `{}`、iOS / Android は `FieldValue.delete()`）。
 - ログアウト時は、登録済みなら現在の端末登録の削除書き込みを Firestore SDK へ投入する。オンライン時はこの削除と端末側の FCM token 削除を最大 3 秒待ってからサインアウトし、オフライン時は待機せずローカルキャッシュへ積んでサインアウトする。オフライン時や待機期限内に削除が終わらなかった場合は、サーバー上の登録と端末の token が残ることがある。
 - 端末は取得した FCM token の所有ユーザー（uid）を端末内に保存する。認証状態の確定時と端末登録の前に、所有ユーザーが現在のログインユーザーと異なれば（未ログインを含む）端末の token を破棄する（iOS / Android は FCM token の削除、Web は service worker の push subscription の解除）。破棄に失敗した場合は端末登録を行わず、次回の起動・ログイン時に再試行する。前のユーザーに残った登録は次回配信時に無効 token として削除される。
 - 配信結果が無効 token を示した場合、Functions が該当端末登録を削除する。
@@ -34,7 +34,7 @@ Android 宛ては `priority: "high"` で送り、Doze 中の端末でも待た�
 
 1. Firebase Console で Cloud Messaging を有効にする。
 2. Firebase Functions をデプロイするプロジェクトを Blaze プランにし、Cloud Functions for Firebase の Node.js 22 runtime が利用できる状態にする。
-3. リポジトリルートで `just deploy-firebase`（dev）または `just deploy-firebase prod` を実行する。Firestore Rules / indexes と通知 Functions を同じ環境へ配信し、`firebase/firebase.json` の predeploy が Functions を build する。
+3. リポジトリルートで `just firebase deploy`（dev）または `just firebase deploy prod` を実行する。Firestore Rules / indexes と通知 Functions を同じ環境へ配信し、`firebase/firebase.json` の predeploy が Functions を build する。
 4. iOS 配信では Apple Developer の App ID に Push Notifications capability を許可し、対応する provisioning profile を更新する。APNs authentication key を Firebase Console の Project settings > Cloud Messaging > Apple app configuration に登録する。Debug / Release の entitlement は `apps/ios/Lightlist/Lightlist.entitlements` で設定する。
 5. Web 配信では Firebase Console の Project settings > Cloud Messaging > Web Push certificates で VAPID key pair を用意し、公開鍵を `apps/web/.env.production.local`（dev は `.env.development.local`）の `VITE_FIREBASE_VAPID_KEY` に設定する。Web Push は HTTPS と Push API 対応ブラウザーが必要。Firebase JavaScript SDK が非対応と判定した環境では設定を有効にできない。iOS / iPadOS では native app の通知を利用する。
 6. Android の `google-services.json` と iOS の `GoogleService-Info.plist` が、配信する app identifier と同じ Firebase project のものか確認する。
@@ -43,7 +43,7 @@ Android 宛ては `priority: "high"` で送り、Doze 中の端末でも待た�
 
 ## 環境別設定とバックアップ
 
-開発の Firebase project は `lightlist-dev`、本番は `lightlist-prod-b0269`。iOS の bundle ID と Android の application ID は両環境とも `com.lightlist.app` を使い、Firebase に同じ識別子で登録した app の設定ファイルを配置する。
+開発の Firebase project は `lightlist-dev`、本番は `lightlist-prod-b0269`。iOS の bundle ID は両環境とも `app.lightlist.ios`、Android の application ID は `com.lightlist.app` を使い、Firebase に同じ識別子で登録した app の設定ファイルを配置する。
 
 - iOS 開発: `apps/ios/Lightlist/Resources/Firebase/Debug/GoogleService-Info.plist`
 - iOS 本番: `apps/ios/Lightlist/Resources/Firebase/Release/GoogleService-Info.plist`
@@ -55,7 +55,7 @@ Android 宛ては `priority: "high"` で送り、Doze 中の端末でも待た�
 
 Web の `VITE_FIREBASE_VAPID_KEY` は公開鍵であり、`VITE_FIREBASE_PROJECT_ID` と同じ Firebase project の値を使う。値はローカルの build に埋め込まれるため、変更後は Web を再配信する。
 
-通知 Functions は Firestore Rules / indexes と合わせて `just deploy-firebase`（dev）/ `just deploy-firebase prod` で同じ環境へ一括配信する。配信後にクライアントを配布する。予算アラートは請求先 account の対象 project 範囲を確認し、通知金額を課金上限として扱わない。
+通知 Functions は Firestore Rules / indexes と合わせて `just firebase deploy`（dev）/ `just firebase deploy prod` で同じ環境へ一括配信する。配信後にクライアントを配布する。予算アラートは請求先 account の対象 project 範囲を確認し、通知金額を課金上限として扱わない。
 
 端末登録はログインユーザーと通知設定が確定した時点で更新し、設定画面を開く必要はない。iOS は APNs 登録完了後に FCM token を取得し、APNs 登録失敗または 15 秒の待機期限超過時には有効化を失敗として扱う。
 
@@ -77,4 +77,4 @@ Androidのdebug buildは `lightlist-dev` に接続する。Google Playサービ�
 
 ログアウト・再ログイン後の受信確認では、設定画面を開かずに別ユーザーから更新する。端末登録は認証と設定の読み込み完了後に再作成される。
 
-初回のFunctions配信ではAPIの有効化とEventarcの権限反映に時間がかかる。API未有効・初回service agent権限の伝播待ちによる失敗は、対象projectで反映後に同じdeploy recipeを再実行する。Functionsの作成成功後にArtifact Registryのcleanup policy未設定だけでCLIが失敗した場合は、対象projectに `firebase functions:artifacts:setpolicy --location asia-northeast1 --days 1 --force --project <project-id>` を実行して生成済みコンテナ画像の保持期間を1日に設定し、同じ環境の `just deploy-firebase`（dev）/ `just deploy-firebase prod` を再実行する。稼働中のFunctionsを削除する設定ではない。
+初回のFunctions配信ではAPIの有効化とEventarcの権限反映に時間がかかる。API未有効・初回service agent権限の伝播待ちによる失敗は、対象projectで反映後に同じdeploy recipeを再実行する。Functionsの作成成功後にArtifact Registryのcleanup policy未設定だけでCLIが失敗した場合は、対象projectに `firebase functions:artifacts:setpolicy --location asia-northeast1 --days 1 --force --project <project-id>` を実行して生成済みコンテナ画像の保持期間を1日に設定し、同じ環境の `just firebase deploy`（dev）/ `just firebase deploy prod` を再実行する。稼働中のFunctionsを削除する設定ではない。

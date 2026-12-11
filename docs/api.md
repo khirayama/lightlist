@@ -7,7 +7,7 @@ AI ツールや外部のプログラムからタスクリストとリマイン�
 - 本番は `https://lightlist.app/mcp`。Web を配信する Cloudflare Worker（`apps/web/worker/index.ts`）が、prod の Functions `mcp`（`https://asia-northeast1-lightlist-prod-b0269.cloudfunctions.net/mcp`、`firebase/functions` codebase）へメソッド・ヘッダー・本文をそのまま中継する。`cloudfunctions.net` の URL はアプリが表示する URL・設定例に出さない。
 - Worker は `assets.run_worker_first` で `/mcp` だけを static assets より先に受ける。
 - User-Agent は制限しない（ライブラリ既定の User-Agent でも呼べる）。Cloudflare Pages の custom domain では Browser Integrity Check を外せず Python urllib の既定 User-Agent が `403` になるため、Pages ではなく zone の Custom Domain の Worker で受け、zone の Configuration Rule で `/mcp` の Browser Integrity Check を無効にしている（[deployment.md](./deployment.md)）。
-- 開発は `just mcp-local` のローカル URL（`http://127.0.0.1:5001/lightlist-dev/asia-northeast1/mcp`）を使う。アプリが表示するエンドポイントは、Web は dev server（`import.meta.env.DEV`）ならこのローカル URL、build 済みなら `https://lightlist.app/mcp`（`npm run preview` でも同じ）、iOS / Android は Debug ビルドがローカル URL、Release ビルドが `https://lightlist.app/mcp`（iOS は `#if DEBUG`、Android は `BuildConfig.DEBUG` で切り替える）。
+- 開発は `just firebase dev` のローカル URL（`http://127.0.0.1:5001/lightlist-dev/asia-northeast1/mcp`）を使う。アプリが表示するエンドポイントは、Web は dev server（`import.meta.env.DEV`）ならこのローカル URL、build 済みなら `https://lightlist.app/mcp`（`npm run preview` でも同じ）、iOS / Android は Debug ビルドがローカル URL、Release ビルドが `https://lightlist.app/mcp`（iOS は `#if DEBUG`、Android は `BuildConfig.DEBUG` で切り替える）。
 - Worker は中継時に `x-lightlist-proxy-secret` ヘッダーへ共有秘密を付ける（Worker secret と Functions の Secret Manager の `MCP_PROXY_SECRET` に同じ値を置く）。Function はこのヘッダーが一致しないリクエストを Firestore を読まずに `403` で拒否するため、project ID から推測できる直接 URL（`cloudfunctions.net` / `run.app`）では使えない。Functions emulator では検査しない。ヘッダーは MCP server へ渡さない。
 - stateless。session（`Mcp-Session-Id`）を持たず、リクエストごとに MCP server を作る。2025 年版の stateless 接続と 2026-07-28 版の両方を受け付ける。
 - `maxInstances: 1`、`256MiB`、timeout 60 秒。不正利用で費用が膨らむのを instance 数で抑える代わりに、高負荷時は正規の利用者も待たされる。
@@ -153,9 +153,9 @@ curl -sS https://lightlist.app/mcp \
 
 ## 開発中の確認
 
-通常は `just dev` を使う。`just dev` は `just deploy-firebase dev` で手元の Rules・indexes・Functions（通知 trigger を含む）を dev へ反映してから、Functions の `tsc --watch`、Functions emulator（`mcp`）、Web の dev server を同時に起動する（Ctrl-C でまとめて止まる）。Functions のソースを保存すると `lib/` が再生成され、emulator が読み直す。
+通常は `just dev` を使う。`just dev` は `just firebase deploy dev` で手元の Rules・indexes・Functions（通知 trigger を含む）を dev へ反映してから、Functions の `tsc --watch`、Functions emulator（`mcp`）、Web の dev server を同時に起動する（Ctrl-C でまとめて止まる）。Functions のソースを保存すると `lib/` が再生成され、emulator が読み直す。
 
-`just mcp-local` は MCP だけを起動する。Functions を build し、Functions emulator だけを `lightlist-dev` で起動する。ローカルの `mcp` が dev の Firestore を読み書きするため（認証は firebase CLI のログイン情報）、Functions を配信せずに、`just web` や Debug ビルドのアプリで発行したトークンと dev のデータで確かめられる。開発中のアプリはこのローカル URL を設定例に表示する。
+`just firebase dev` は Functions 側だけを起動する。Functions を build してから `tsc --watch` と Functions emulator を `lightlist-dev` で起動する（Firebase へは配信しない）。ローカルの `mcp` が dev の Firestore を読み書きするため（認証は firebase CLI のログイン情報）、Functions を配信せずに、`just web` や Debug ビルドのアプリで発行したトークンと dev のデータで確かめられる。開発中のアプリはこのローカル URL を設定例に表示する。
 
 - dev の Rules に `apiTokens` が反映されていないと、アプリからの発行は拒否される。
 - 書き込みは dev の実データに入る。dev の通知 trigger は最後に配信した版のまま動く（`just dev` は起動時に配信する）。
@@ -165,4 +165,4 @@ curl -sS https://lightlist.app/mcp \
 
 ## 配信
 
-- Rules（`apiTokens`）と Functions（`mcp` / `deleteApiTokensOnUserDelete` / 通知 trigger の変更）を `just deploy-firebase <env>` で配信してから、トークン発行 UI を含む Web / iOS / Android を配布する。
+- Rules（`apiTokens`）と Functions（`mcp` / `deleteApiTokensOnUserDelete` / 通知 trigger の変更）を `just firebase deploy <env>` で配信してから、トークン発行 UI を含む Web / iOS / Android を配布する。

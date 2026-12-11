@@ -30,7 +30,7 @@ Cloud Firestore に 7 つのトップレベルコレクションを持つ。ル�
 - `shareCode`: `string | null`
 - `background`: `string | null`
 - `memberCount`: そのリストを保持しているユーザー数
-- `memberKeys`: 保持ユーザーごとの membership key（`sha256("lightlist-member:" + uid)` の小文字 hex）の配列。`members` サブコレクションと同一 commit で整合させる派生値で、購読クエリと Rules の保持判定に使う。共有コードのプレビュー読み取りにも露出するため、生の uid は置かない
+- `memberKeys`: 保持ユーザーごとの membership key（`sha256("lightlist-member:" + uid)` の小文字 hex）の配列。`members` サブコレクションと同一 commit で整合させる派生値で、購読クエリと Rules の保持判定に使う。共有リスト上で他のメンバーへ生の uid を露出しないため、生の uid は置かない
 - `createdAt` / `updatedAt`
 
 ### taskLists/{taskListId}/members/{uid}
@@ -126,7 +126,7 @@ Rules はクライアントに本人の uid での作成（3 field だけ）、`
 - 保持している `taskLists` は `where("memberKeys", "array-contains", <自分の key>)` の単一クエリで購読する。membership document の事前読み取り、ID の chunk 分割、`taskListOrder` の変化による再購読は行わない。表示は `taskListOrder` の順に、クエリ結果にある ID だけを並べる。
 - 3 プラットフォームとも、taskListOrder と taskLists の購読は uid ごとに 1 組とし、並び替え・作成・名前変更で張り直さない。
 - Firestore のローカルキャッシュに実データがある場合は、placeholder / skeleton より cache hydrate 済み実データ表示を優先する。
-- 起動時は永続 Firestore cache を有効にし、settings / taskListOrder / taskLists の cache 読み取りを初回 UI 構築と並行して開始する。iOS は cache 読み取りを並列実行し、Android は翻訳 JSON の preload と同じ background thread から開始する。
+- 起動時は永続 Firestore cache を有効にし、settings / taskListOrder / taskLists の cache 読み取りを初回 UI 構築と並行して開始する。iOS は端末に保存済みの認証ユーザーで taskListOrder / taskLists の購読を app の初期化時に始め（認証状態の通知と初回描画を待たない）、settings は cache 読み取りを先行させて初回表示時に購読する。Android は翻訳 JSON の preload と同じ background thread から開始する。Web は UI 翻訳の chunk の読み込みを Firebase の初期化より先に始める。
 - taskLists の購読は taskListOrder に依存しないため、起動時は taskListOrder と taskLists のクエリを同時に開始する。
 - Web の通常購読は listener が返す初回 cache snapshot をそのまま hydrate に使い、同じ参照への明示的な cache get を重ねない。起動前 warm-up の cache get は IndexedDB と Firestore client の初期化だけを目的とする。
 - Web の認証後シェルは、直近の settings / taskListOrder / taskLists を端末の localStorage に起動スナップショットとして保存し、次回起動の初回描画に使う（Firestore の cache 読み取りが認証の再検証を待つ間も内容を表示するため）。スナップショットは表示専用とし、表示中は操作を受け付けず、Firestore の購読が初回の内容またはエラーを返した時点で通常の表示へ切り替える。保存は認証済みかつ全購読が読み込み済みのときだけ行い、ログアウト・別ユーザー・不正な内容・保存失敗では破棄する。
@@ -144,13 +144,13 @@ Rules はクライアントに本人の uid での作成（3 field だけ）、`
 - UI は書き込みを SDK へ投入した時点で完了として扱い、sheet / dialog を閉じ、画面遷移する。サーバー応答（Web の write Promise、iOS の completion、Android の Task）は後から監視し、UI を待たせない。local pending / 楽観表示だけは従来どおりサーバー応答（queue のドレイン）まで保持し、listener への反映前に旧表示へ戻さない。
 - 再接続後に Rules などでサーバーが書き込みを拒否した場合、SDK が端末上の変更を取り消す。3 プラットフォームともルートの `OfflineNotice` に `common.syncFailed` を閉じるボタン付きで表示し、スクリーンリーダーへ通知する。自動実行の部分 map 除去の失敗は通知しない。
 - サーバーでの判定が必要な操作（ログイン / サインアップ / パスワードリセット、メールアドレス変更、退会、共有コードの生成・解除・解決、共有参加）はオフライン中に無効化し、`common.requiresConnection` を表示する。退会で離脱するリストの batch はサーバー応答を待ってから次の削除へ進む。
-- 新規作成したリストは、一覧の listener に現れてから詳細を開く（現れる前に開くとページャーが先頭リストへ選択を戻すため）。書き込み失敗を受け取った場合は待機を解除する。
+- 新規作成したリストは、iOS / Android では一覧の listener に現れてから詳細を開き（現れる前に開くとページャーが先頭リストへ選択を戻すため）、Web では即時遷移しつつ `awaitingTaskListId` で listener 反映まで選択を維持する。書き込み失敗を受け取った場合は待機を解除する。
 - ログアウト前に SDK の `waitForPendingWrites` を 1 秒だけ待ち、完了しなければ確認ダイアログを `auth.signOutConfirm.unsyncedMessage` に切り替える。未送信の書き込みは uid ごとに端末へ残り、同じユーザーがその端末で再ログインすると送信されるため、ログアウト時に Firestore の cache は削除しない。
 - Web の Firestore は Firebase Auth の初期化完了（保存済みユーザーのサーバー再検証を含む）まで cache 読み取りと書き込みを開始しない。完全なオフラインでは再検証が即座に失敗して進むが、通信が極端に不安定な環境では Auth のタイムアウト（最大 30 秒）まで表示が遅れる。iOS / Android の Auth は保存済みユーザーを同期的に復元するため影響しない。
 
 ## createdAt / updatedAt
 
-- `settings` / `taskLists` / `taskListOrder` / `shareCodes` / `reminders` の `createdAt` / `updatedAt` は Unix epoch milliseconds の number で書き込む。`settings` の時刻 field だけは表示・同期に必須ではない。
+- `settings` / `taskLists` / `taskListOrder` / `shareCodes` / `reminders` / `apiTokens` の `createdAt` / `updatedAt` は Unix epoch milliseconds の number で書き込む。`settings` の時刻 field だけは表示・同期に必須ではない。
 - server timestamp は使わない。Firestore Rules の `int` 型検証と pending snapshot の安定性に合わせるため。
 
 ## Firestore ルール

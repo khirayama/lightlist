@@ -12,7 +12,7 @@ UI の寸法・色・アニメーション時間などの数値は各実装の�
 - [sharing.md](./sharing.md) — 共有コードと共有権限モデル
 - [authentication.md](./authentication.md) — 認証方式、必須環境変数、初期データ、パスワードリセット
 - [notifications.md](./notifications.md) — 共有リスト更新通知、端末登録、配信設定
-- [reminders.md](./reminders.md) — 通知だけのリマインダー、繰り返し・一時停止、毎分の配信
+- [reminders.md](./reminders.md) — 個人用リマインダー、繰り返し・一時停止、タスクリスト追加連携、毎分の配信
 - [api.md](./api.md) — 外部 API（MCP）、API トークン、公開設定ガイド、ツールと書き込み規則
 
 ## 設定・運用
@@ -25,8 +25,8 @@ UI の寸法・色・アニメーション時間などの数値は各実装の�
 
 ## 開発用起動
 
-- Android Emulator は `cd apps/android && just emulator <AVD名>`、iOS Simulator は `cd apps/ios && just simulator <デバイス名またはUDID>` で起動し、ルートの `just android` / `just ios [デバイス名またはUDID]` でビルドしてインストールする。
-- Xcode 27 には Simulator.app がなく、simulator の画面は `DeviceHub.app`（`/Applications/Xcode.app/Contents/Applications/`）で表示・操作する。CLI は従来どおり `xcrun simctl`。simulator が複数起動しているときは `just ios` / `just run` / `just screenshot` に名前または UDID を指定する（`booted` はどの端末に解決されるか決まらないため、複数起動中は指定がないとエラーにする）。
+- Android Emulator は `just android emulator [AVD名]`、iOS Simulator は `just ios simulator [デバイス名またはUDID]` で起動し、`just android run` / `just ios run [デバイス名またはUDID]`（module 名だけの `just android` / `just ios` も同じ）でビルド・インストール・起動する。
+- Xcode 27 には Simulator.app がなく、simulator の画面は `DeviceHub.app`（`/Applications/Xcode.app/Contents/Applications/`）で表示・操作する。CLI は従来どおり `xcrun simctl`。simulator が複数起動しているときは `just ios run` / `just ios screenshot` に名前または UDID を指定する（`booted` はどの端末に解決されるか決まらないため、複数起動中は指定がないとエラーにする）。
 
 ## リリース
 

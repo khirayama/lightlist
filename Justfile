@@ -1,109 +1,60 @@
 set shell := ["zsh", "-cu"]
 
+mod web 'apps/web'
+mod ios 'apps/ios'
+mod android 'apps/android'
+mod firebase
+
 default:
-  @just --list
-
-web:
-  just _node apps/web npm --prefix apps/web run dev
-
-ios target='booted':
-  cd apps/ios && just build && just run "{{target}}"
-
-android:
-  cd apps/android && just build && just run
-
-emulator target='Pixel_9_API_35':
-  cd apps/android && just emulator "{{target}}"
-
-simulator target='iPhone 17':
-  cd apps/ios && just simulator "{{target}}"
+  @just --list --list-submodules
 
 dev:
   #!/usr/bin/env zsh
   set -eu
-  just deploy-firebase dev
+  just firebase deploy dev
   pids=()
   trap 'kill $pids 2>/dev/null; wait' EXIT INT TERM
-  just _node firebase/functions firebase/functions/node_modules/.bin/tsc -p firebase/functions --watch --preserveWatchOutput &
+  just firebase dev &
   pids+=($!)
-  just _node firebase/functions firebase --config firebase/firebase.json emulators:start --only functions --project lightlist-dev &
-  pids+=($!)
-  just web &
+  just web dev &
   pids+=($!)
   wait
 
-mcp-local:
-  just _node firebase/functions npm --prefix firebase/functions run build
-  just _node firebase/functions firebase --config firebase/firebase.json emulators:start --only functions --project lightlist-dev
+check:
+  just web check
+  just firebase build
+  just ios check
+  just android check
 
-check-web:
-  just _node apps/web npm --prefix apps/web run check
-  just _node apps/web npm --prefix apps/web run build
-
-check-functions:
-  just _node firebase/functions npm --prefix firebase/functions run build
-  just _node firebase/functions-billing npm --prefix firebase/functions-billing run build
-
-audit-web:
-  just _node apps/web npm --prefix apps/web audit
-
-audit-functions:
+audit:
   #!/usr/bin/env zsh
   audit_status=0
-  just _node firebase/functions npm --prefix firebase/functions audit || audit_status=1
-  just _node firebase/functions-billing npm --prefix firebase/functions-billing audit || audit_status=1
+  for module in web firebase ios android; do
+    just $module audit || audit_status=1
+  done
   exit "$audit_status"
 
-audit-ios:
-  just _node apps/web node scripts/audit-osv.mjs ios
-
-audit-android:
-  just _node apps/web node scripts/audit-osv.mjs android
-
-audit-mobile:
-  just _node apps/web node scripts/audit-osv.mjs all
-
-app-links:
-  just _node apps/web node scripts/generate-app-links.mjs
-
-app-links-check:
-  just _node apps/web node scripts/generate-app-links.mjs --check
-
-screenshots target='all':
-  just _node apps/web node scripts/generate-store-screenshots.mjs "{{target}}"
-
-deploy-firebase environment='dev':
-  #!/usr/bin/env zsh
-  set -eu
-  project="$(just _firebase-project {{environment}})"
-  just _node firebase/functions firebase --config firebase/firebase.json deploy --project "$project"
-
-deploy-billing:
-  just _node firebase/functions-billing firebase --config firebase/firebase.billing.json deploy --only functions:billing-control --project lightlist-prod-b0269 --force
-
-deploy-web:
-  #!/usr/bin/env zsh
-  set -eu
-  grep -q '^VITE_FIREBASE_PROJECT_ID="\{0,1\}lightlist-prod-b0269' apps/web/.env.production.local \
-    || { echo "apps/web/.env.production.local に本番の Firebase 設定を置いてください（雛形: .env.production.sample）" >&2; exit 1; }
-  just _node apps/web npm --prefix apps/web run deploy
-
-release:
+release track='internal':
   #!/usr/bin/env zsh
   set -eu
   [[ "$(git branch --show-current)" == main ]] || { echo "main ブランチで実行してください" >&2; exit 1; }
-  just audit-web
-  just audit-functions
-  just audit-mobile
-  if [[ -f apps/web/public/.well-known/apple-app-site-association || -f apps/web/public/.well-known/assetlinks.json ]]; then
-    just app-links-check
-  fi
-  just check-functions
-  just check-web
-  just deploy-firebase dev
-  just deploy-firebase prod
-  just deploy-web
+  just web preflight
+  just ios preflight
+  just android preflight
+  just audit
+  just ios bump
+  just android bump
+  just firebase build
+  just web check
+  just ios archive
+  just android bundle
+  just firebase deploy dev
+  just firebase deploy prod
+  just web deploy
   just verify-release
+  just ios upload
+  just android upload "{{track}}"
+  echo "配信しました。版数の更新（apps/ios/project.yml・apps/android/gradle.properties）を commit してください"
 
 verify-release:
   #!/usr/bin/env zsh
@@ -119,26 +70,5 @@ verify-release:
   echo "確認に失敗しました: /mcp=$mcp（401 を期待）" >&2
   exit 1
 
-loc:
-  @echo "Web (TypeScript/TSX):"
-  @find apps/web/src -type f \( -name "*.ts" -o -name "*.tsx" \) -exec cat {} + | wc -l
-  @echo "Android (Kotlin):"
-  @find apps/android/app/src/main -type f -name "*.kt" -exec cat {} + | wc -l
-  @echo "iOS (Swift):"
-  @find apps/ios/Lightlist/Sources -type f -name "*.swift" -exec cat {} + | wc -l
-
-_firebase-project environment:
-  #!/usr/bin/env zsh
-  case '{{environment}}' in
-    dev) echo lightlist-dev ;;
-    prod) echo lightlist-prod-b0269 ;;
-    *) echo "環境は dev または prod を指定してください" >&2; exit 1 ;;
-  esac
-
-_node directory +command:
-  #!/usr/bin/env zsh
-  set -eu
-  if command -v fnm >/dev/null; then
-    exec fnm exec --using={{directory}}/.node-version -- {{command}}
-  fi
-  exec {{command}}
+screenshots target='all':
+  node scripts/generate-store-screenshots.mjs "{{target}}"

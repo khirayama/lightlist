@@ -413,7 +413,8 @@
         "unpinTask": "إلغاء تثبيت المهمة",
         "deleteCompletedConfirmTitle": "حذف المهام المكتملة؟",
         "noTasksHint": "أضف مهمتك الأولى من حقل الإدخال أعلاه.",
-        "allCompletedHint": "أحسنت. خذ استراحة قصيرة."
+        "allCompletedHint": "أحسنت. خذ استراحة قصيرة.",
+        "pinned": "مثبتة"
       },
       "notFound": {
         "title": "الصفحة غير موجودة",
@@ -984,7 +985,8 @@
         "unpinTask": "Aufgabe lösen",
         "deleteCompletedConfirmTitle": "Erledigte Aufgaben löschen?",
         "noTasksHint": "Füge deine erste Aufgabe im Eingabefeld oben hinzu.",
-        "allCompletedHint": "Gut gemacht. Gönn dir eine kurze Pause."
+        "allCompletedHint": "Gut gemacht. Gönn dir eine kurze Pause.",
+        "pinned": "Angeheftet"
       },
       "notFound": {
         "title": "Seite nicht gefunden",
@@ -1561,7 +1563,8 @@
         "unpinTask": "Unpin task",
         "deleteCompletedConfirmTitle": "Delete completed tasks?",
         "noTasksHint": "Add your first task using the field above.",
-        "allCompletedHint": "Nice work. Take a moment to relax."
+        "allCompletedHint": "Nice work. Take a moment to relax.",
+        "pinned": "Pinned"
       },
       "notFound": {
         "title": "Page Not Found",
@@ -2136,7 +2139,8 @@
         "unpinTask": "Desfijar tarea",
         "deleteCompletedConfirmTitle": "¿Eliminar tareas completadas?",
         "noTasksHint": "Añade tu primera tarea en el campo de arriba.",
-        "allCompletedHint": "Buen trabajo. Tómate un momento para descansar."
+        "allCompletedHint": "Buen trabajo. Tómate un momento para descansar.",
+        "pinned": "Fijadas"
       },
       "notFound": {
         "title": "Página no encontrada",
@@ -2708,7 +2712,8 @@
         "unpinTask": "Désépingler la tâche",
         "deleteCompletedConfirmTitle": "Supprimer les tâches terminées ?",
         "noTasksHint": "Ajoutez votre première tâche dans le champ ci-dessus.",
-        "allCompletedHint": "Bravo. Prenez un moment pour souffler."
+        "allCompletedHint": "Bravo. Prenez un moment pour souffler.",
+        "pinned": "Épinglées"
       },
       "notFound": {
         "title": "Page introuvable",
@@ -3267,7 +3272,8 @@
         "unpinTask": "टास्क अनपिन करें",
         "deleteCompletedConfirmTitle": "पूर्ण किए गए कार्य हटाएं?",
         "noTasksHint": "ऊपर दिए गए फ़ील्ड से अपना पहला टास्क जोड़ें।",
-        "allCompletedHint": "बहुत अच्छा। थोड़ा आराम करें।"
+        "allCompletedHint": "बहुत अच्छा। थोड़ा आराम करें।",
+        "pinned": "पिन किए गए"
       },
       "notFound": {
         "title": "पेज नहीं मिला",
@@ -3832,7 +3838,8 @@
         "unpinTask": "Lepas sematan tugas",
         "deleteCompletedConfirmTitle": "Hapus tugas yang selesai?",
         "noTasksHint": "Tambahkan tugas pertama melalui kolom di atas.",
-        "allCompletedHint": "Kerja bagus. Saatnya beristirahat sejenak."
+        "allCompletedHint": "Kerja bagus. Saatnya beristirahat sejenak.",
+        "pinned": "Disematkan"
       },
       "notFound": {
         "title": "Halaman tidak ditemukan",
@@ -4391,7 +4398,8 @@
         "unpinTask": "タスクのピン留めを解除",
         "deleteCompletedConfirmTitle": "完了タスクを削除しますか？",
         "noTasksHint": "上の入力欄から、最初のタスクを追加しましょう。",
-        "allCompletedHint": "おつかれさまでした。ひと息つきましょう。"
+        "allCompletedHint": "おつかれさまでした。ひと息つきましょう。",
+        "pinned": "ピン留め"
       },
       "notFound": {
         "title": "ページが見つかりません",
@@ -4957,7 +4965,8 @@
         "unpinTask": "작업 고정 해제",
         "deleteCompletedConfirmTitle": "완료된 할 일을 삭제하시겠습니까?",
         "noTasksHint": "위 입력란에서 첫 작업을 추가해 보세요.",
-        "allCompletedHint": "수고하셨어요. 잠시 쉬어 가세요."
+        "allCompletedHint": "수고하셨어요. 잠시 쉬어 가세요.",
+        "pinned": "고정됨"
       },
       "notFound": {
         "title": "페이지를 찾을 수 없습니다",
@@ -5537,7 +5546,8 @@
         "unpinTask": "Desafixar tarefa",
         "deleteCompletedConfirmTitle": "Excluir tarefas concluídas?",
         "noTasksHint": "Adicione sua primeira tarefa no campo acima.",
-        "allCompletedHint": "Bom trabalho. Tire um momento para descansar."
+        "allCompletedHint": "Bom trabalho. Tire um momento para descansar.",
+        "pinned": "Fixadas"
       },
       "notFound": {
         "title": "Página não encontrada",
@@ -6105,7 +6115,8 @@
         "unpinTask": "取消置顶任务",
         "deleteCompletedConfirmTitle": "删除已完成的任务？",
         "noTasksHint": "在上方输入框中添加第一个任务。",
-        "allCompletedHint": "辛苦了。休息一下吧。"
+        "allCompletedHint": "辛苦了。休息一下吧。",
+        "pinned": "已置顶"
       },
       "notFound": {
         "title": "页面未找到",

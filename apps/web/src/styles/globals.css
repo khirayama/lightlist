@@ -202,6 +202,18 @@
     cursor: pointer;
   }
 
+  .ll-select-with-dot > select {
+    padding-inline-start: 2.125rem;
+  }
+
+  .ll-select-dot {
+    position: absolute;
+    top: 50%;
+    inset-inline-start: 0.875rem;
+    translate: 0 -50%;
+    pointer-events: none;
+  }
+
   .ll-select-wrap::after,
   .ll-settings-select-wrap::after {
     position: absolute;
@@ -359,6 +371,12 @@
     color: #f9fafb;
   }
 
+  .ll-sidebar-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+  }
+
   .ll-sidebar-section-label {
     margin: 0.5rem 0 0.25rem;
     padding-inline: 0.75rem;
@@ -400,14 +418,10 @@
   .ll-settings-heading {
     margin: 0 0 0.25rem;
     padding: 0;
-    color: #4b5563;
+    color: var(--ll-muted-text);
     font-size: 0.8125rem;
     font-weight: 600;
     line-height: 1.25rem;
-  }
-
-  .dark .ll-settings-heading:not([data-colored-background] *) {
-    color: #d1d5db;
   }
 
   button.ll-settings-row:disabled {
@@ -431,11 +445,13 @@
   }
 
   .ll-task-completion-circle {
+    border-width: 1.5px;
     border-color: var(--ll-muted-icon);
   }
 
   .ll-task-completion-circle[data-completed="true"] {
     border-color: transparent;
+    background-color: var(--ll-muted-icon);
   }
 
   .ll-settings-select-wrap {
@@ -467,6 +483,14 @@
 
   .ll-settings-toggle-thumb[data-checked="true"] {
     transform: translateX(1.5rem);
+  }
+
+  [dir="rtl"] .ll-settings-toggle-thumb {
+    transform: translateX(-0.25rem);
+  }
+
+  [dir="rtl"] .ll-settings-toggle-thumb[data-checked="true"] {
+    transform: translateX(-1.5rem);
   }
 }
 
@@ -688,10 +712,7 @@
   }
 
   .ll-btn,
-  .ll-icon-btn,
-  .ll-nav-row,
-  .ll-sidebar-item,
-  .ll-settings-row {
+  .ll-icon-btn {
     transition:
       background-color 0.15s ease,
       color 0.15s ease;
@@ -795,6 +816,7 @@
     transition:
       background-color 0.15s ease,
       color 0.15s ease,
+      opacity 0.18s ease,
       scale 0.32s var(--ll-ease-spring);
   }
 
@@ -1181,6 +1203,12 @@
   margin-inline-end: -0.75rem;
 }
 
+.ll-sheet-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
 .ll-pin-toggle {
   background-color: var(--ll-row-active);
   color: #111827;
@@ -1226,6 +1254,117 @@
 
 .dark .ll-reminder-time input:not([data-colored-background] *) {
   color-scheme: dark;
+}
+
+.ll-reminder-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.ll-reminder-section-heading {
+  margin: 0.25rem 0 0;
+  padding-inline: 0.25rem;
+  color: var(--ll-muted-text);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1rem;
+}
+
+.ll-reminder-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-radius: 0.75rem;
+  background-color: #ffffff;
+  overflow: hidden;
+}
+
+.dark .ll-reminder-list:not([data-colored-background] *) {
+  background-color: #111827;
+}
+
+.ll-reminder-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding-inline: 1rem;
+}
+
+.ll-reminder-row + .ll-reminder-row {
+  border-top: 1px solid #d1d5db;
+}
+
+.dark .ll-reminder-row + .ll-reminder-row:not([data-colored-background] *) {
+  border-top-color: #374151;
+}
+
+.ll-reminder-row-main {
+  display: flex;
+  min-width: 0;
+  min-height: 3.5rem;
+  flex: 1;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding-block: 0.75rem;
+  color: #111827;
+  text-align: start;
+  cursor: pointer;
+}
+
+.dark .ll-reminder-row-main:not([data-colored-background] *) {
+  color: #f9fafb;
+}
+
+.ll-reminder-row-main:focus-visible {
+  outline: 2px solid var(--ll-focus-ring);
+  outline-offset: -2px;
+  border-radius: 0.5rem;
+}
+
+.ll-reminder-row-time {
+  flex-shrink: 0;
+  min-width: 3.25rem;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.5rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ll-reminder-row-body {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.ll-reminder-row-meta {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  color: var(--ll-muted-text);
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+
+.ll-reminder-row-schedule {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ll-reminder-row-list {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  align-items: center;
+  gap: 0.375rem;
 }
 
 .ll-dialog-footer-start {
@@ -1294,6 +1433,37 @@
 
 .ll-add-task-input {
   padding-inline-end: 3rem;
+  border: 1px solid #6b7280;
+  background-color: rgb(255 255 255 / 0.92);
+  color: #111827;
+}
+
+.ll-add-task-input:focus {
+  border-color: #374151;
+  box-shadow: 0 0 0 2px rgb(107 114 128 / 0.35);
+  outline: none;
+}
+
+.dark .ll-add-task-input:not([data-colored-background] *) {
+  border-color: #6b7280;
+  background-color: rgb(17 24 39 / 0.92);
+  color: #f9fafb;
+}
+
+.dark .ll-add-task-input:focus:not([data-colored-background] *) {
+  border-color: #d1d5db;
+  box-shadow: 0 0 0 2px rgb(209 213 219 / 0.28);
+}
+
+[data-colored-background] .ll-add-task-input {
+  border-color: #374151;
+  background-color: rgb(255 255 255 / 0.92);
+  color: #111827;
+}
+
+[data-colored-background] .ll-add-task-input:focus {
+  border-color: #111827;
+  box-shadow: 0 0 0 2px rgb(17 24 39 / 0.25);
 }
 
 .ll-add-task-submit {
@@ -1440,6 +1610,10 @@
   padding: 2.5rem 1.5rem calc(3rem + env(safe-area-inset-bottom));
 }
 
+.ll-calendar-header {
+  margin-bottom: 1rem;
+}
+
 .ll-calendar-layout {
   display: flex;
   flex-direction: column;
@@ -1480,8 +1654,12 @@
   line-height: 1rem;
 }
 
+.ll-calendar-group-label:first-child {
+  margin-top: 0.25rem;
+}
+
 .ll-calendar-task-row {
-  padding-block-end: 0.25rem;
+  padding-block: 0.125rem;
   border-radius: 0.75rem;
 }
 
@@ -1510,23 +1688,6 @@
   color: #111827;
 }
 
-.ll-calendar-task-meta {
-  display: flex;
-  min-height: 1.5rem;
-  padding-inline-start: 3rem;
-  align-items: center;
-}
-
-.ll-calendar-task-meta button {
-  min-height: 1.5rem;
-}
-
-.ll-calendar-task-list-meta {
-  min-width: 3rem;
-  max-width: 10rem;
-  padding-inline-end: 0.875rem;
-}
-
 .ll-calendar-task-content {
   display: grid;
   grid-template-columns: 3rem minmax(0, 1fr) 3rem;
@@ -1535,15 +1696,48 @@
 
 .ll-calendar-task-check,
 .ll-calendar-task-edit {
-  padding-block-start: 0.5rem;
+  align-items: center;
+}
+
+.ll-calendar-task-body {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  padding-block: 0.75rem 0.5rem;
 }
 
 .ll-calendar-task-text {
-  padding-block-start: 0.375rem;
+  width: 100%;
+  line-height: 1.5rem;
+}
+
+.ll-calendar-task-subline {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  color: var(--ll-muted-text);
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+
+.ll-calendar-task-list-button {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 1.5rem;
+  align-items: center;
+  gap: 0.375rem;
+  border-radius: 0.375rem;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ll-task-row {
+  .ll-task-row,
+  .ll-sidebar-item {
     transition: none !important;
   }
 

@@ -26,6 +26,7 @@ import type {
   SVGProps,
   ComponentProps,
   HTMLAttributes,
+  KeyboardEvent,
   MouseEvent,
   SubmitEvent,
 } from "react";
@@ -100,6 +101,8 @@ import type {
   Firestore,
   FirestoreError,
   QuerySnapshot,
+  SnapshotMetadata,
+  WriteBatch,
 } from "firebase/firestore";
 import { Command as CommandPrimitive } from "cmdk";
 import type { Locale } from "date-fns";
@@ -216,7 +219,6 @@ function buildDndAccessibility(
   });
 }
 
-// common.tsx
 type Theme = "system" | "light" | "dark";
 
 type Language =
@@ -240,20 +242,6 @@ type DataLoadStatus = "idle" | "loading" | "ready" | "error";
 type User = {
   uid: string;
   email: string | null;
-};
-
-type SettingsStore = {
-  theme: Theme;
-  language: Language;
-  taskInsertPosition: TaskInsertPosition;
-  autoSort: boolean;
-  notifySharedListUpdates: boolean;
-  notifyReminders: boolean;
-  hapticsEnabled: boolean;
-  notificationToken?: string;
-  startupView?: StartupView;
-  createdAt?: number;
-  updatedAt?: number;
 };
 
 type TaskListOrderEntry = {
@@ -297,8 +285,6 @@ const RESERVED_ID_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const isSafeId = (id: string): boolean =>
   /^[A-Za-z0-9_-]{1,128}$/.test(id) && !RESERVED_ID_KEYS.has(id);
 
-// For App
-// User, SettingsStore, TaskListOrderStore, TaskListStoreのデータを利用して、生成される
 type Settings = {
   theme: Theme;
   language: Language;
@@ -307,8 +293,14 @@ type Settings = {
   notifySharedListUpdates: boolean;
   notifyReminders: boolean;
   hapticsEnabled: boolean;
-  notificationToken?: string;
   startupView: StartupView;
+  // settings 文書の notificationDevices からこの端末の token を取り出したもの
+  notificationToken?: string;
+};
+
+type SettingsStore = Omit<Settings, "notificationToken"> & {
+  createdAt: number;
+  updatedAt: number;
 };
 
 type Task = {
@@ -337,13 +329,6 @@ const isSameTask = (left: Task, right: Task) =>
   left.completed === right.completed &&
   left.date === right.date &&
   left.pinned === right.pinned;
-
-const areTasksEqual = (left: Task[], right: Task[]) =>
-  left.length === right.length &&
-  left.every((task, index) => {
-    const other = right[index];
-    return other !== undefined && isSameTask(task, other);
-  });
 
 const isShallowEqual = <T extends object>(left: T, right: T) => {
   const leftKeys = Object.keys(left) as Array<keyof T>;
@@ -482,20 +467,16 @@ const webBootstrapState =
 let cachedAuth: Auth | null = webBootstrapState.auth ?? null;
 let cachedDb: Firestore | null = webBootstrapState.db ?? null;
 
-const getApp = (): FirebaseApp => {
-  const app =
-    getApps().length === 0
-      ? initializeApp({
-          apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
-          authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
-          projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
-          storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
-          messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-          appId: import.meta.env.VITE_FIREBASE_APP_ID,
-        })
-      : getApps()[0];
-  return app;
-};
+const getApp = (): FirebaseApp =>
+  getApps()[0] ??
+  initializeApp({
+    apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+    authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+    projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+    storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+    messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+    appId: import.meta.env.VITE_FIREBASE_APP_ID,
+  });
 
 const WEB_NOTIFICATION_DEVICE_ID_KEY = "lightlist.notificationDeviceId";
 
@@ -574,28 +555,33 @@ function waitForServiceWorkerActivation(
   const worker = registration.installing ?? registration.waiting;
   if (!worker) return Promise.reject(new Error("notification-unavailable"));
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(new Error("notification-unavailable")),
-      10000,
-    );
-    worker.addEventListener("statechange", () => {
+    const handleStateChange = () => {
       if (worker.state === "activated") {
         clearTimeout(timer);
+        worker.removeEventListener("statechange", handleStateChange);
         resolve();
       } else if (worker.state === "redundant") {
         clearTimeout(timer);
+        worker.removeEventListener("statechange", handleStateChange);
         reject(new Error("notification-unavailable"));
       }
-    });
+    };
+    const timer = setTimeout(() => {
+      worker.removeEventListener("statechange", handleStateChange);
+      reject(new Error("notification-unavailable"));
+    }, 10000);
+    worker.addEventListener("statechange", handleStateChange);
   });
 }
+
+type NotificationSettingKey = "notifySharedListUpdates" | "notifyReminders";
 
 async function registerWebNotificationDevice(
   uid: string,
   options: {
     requestPermission: boolean;
     registeredToken?: string;
-    enable?: "notifySharedListUpdates" | "notifyReminders";
+    enable?: NotificationSettingKey;
   },
 ): Promise<void> {
   if (
@@ -631,7 +617,7 @@ async function registerWebNotificationDevice(
   webNotificationTokenIssued = true;
   writeWebNotificationTokenOwner(uid);
   if (!options.requestPermission && token === options.registeredToken) return;
-  const deviceWrite = updateDoc(doc(getDbInstance(), "settings", uid), {
+  await updateDoc(doc(getDbInstance(), "settings", uid), {
     [`notificationDevices.${deviceId}`]: {
       token,
       platform: "web",
@@ -641,8 +627,6 @@ async function registerWebNotificationDevice(
       ? { [options.enable]: true, updatedAt: Date.now() }
       : {}),
   });
-  trackCommit(deviceWrite);
-  await deviceWrite;
 }
 
 async function unregisterWebNotificationDevice(
@@ -674,8 +658,6 @@ async function unregisterWebNotificationDevice(
   ]);
 }
 
-type NotificationSettingKey = "notifySharedListUpdates" | "notifyReminders";
-
 async function setNotificationSetting(
   uid: string,
   key: NotificationSettingKey,
@@ -693,13 +675,11 @@ async function setNotificationSetting(
     key === "notifyReminders"
       ? settings?.notifySharedListUpdates
       : settings?.notifyReminders;
-  const write = updateDoc(doc(getDbInstance(), "settings", uid), {
+  await updateDoc(doc(getDbInstance(), "settings", uid), {
     [key]: false,
     ...(otherEnabled ? {} : { notificationDevices: {} }),
     updatedAt: Date.now(),
   });
-  trackCommit(write);
-  await write;
 }
 
 const resolveNotificationError = (
@@ -779,7 +759,6 @@ const getDbInstance = (): Firestore => {
   return cachedDb;
 };
 
-let cached: Analytics | null | undefined = webBootstrapState.analytics;
 type FirebaseAnalyticsModule = typeof import("firebase/analytics");
 let analyticsModulePromise: Promise<FirebaseAnalyticsModule> | null = null;
 
@@ -788,32 +767,38 @@ const getAnalyticsModule = () => {
   return analyticsModulePromise;
 };
 
-const getAnalyticsInstance = async (): Promise<Analytics | null> => {
-  if (cached !== undefined) return cached;
+let analyticsInstancePromise: Promise<Analytics | null> | null = null;
+
+const initializeAnalyticsInstance = async (): Promise<Analytics | null> => {
   const { getAnalytics, initializeAnalytics, isSupported } =
     await getAnalyticsModule();
-  const supported = await isSupported();
-  if (!supported) {
-    cached = null;
-    webBootstrapState.analytics = cached;
-    return null;
+  const app = getApps()[0];
+  let analytics: Analytics | null = null;
+  if (app && (await isSupported())) {
+    // 自動 page_view は共有コードや共有リスト名を page_location / page_title へ載せるため送らない
+    try {
+      analytics = initializeAnalytics(app, {
+        config: { send_page_view: false },
+      });
+    } catch {
+      analytics = getAnalytics(app);
+    }
   }
-  const apps = getApps();
-  if (apps.length === 0) {
-    cached = null;
-    webBootstrapState.analytics = cached;
-    return null;
+  webBootstrapState.analytics = analytics;
+  return analytics;
+};
+
+const getAnalyticsInstance = async (): Promise<Analytics | null> => {
+  if (webBootstrapState.analytics !== undefined) {
+    return webBootstrapState.analytics;
   }
-  // 自動 page_view は共有コードや共有リスト名を page_location / page_title へ載せるため送らない
-  try {
-    cached = initializeAnalytics(apps[0], {
-      config: { send_page_view: false },
-    });
-  } catch {
-    cached = getAnalytics(apps[0]);
-  }
-  webBootstrapState.analytics = cached;
-  return cached;
+  analyticsInstancePromise ??= initializeAnalyticsInstance().catch(
+    (error: unknown) => {
+      analyticsInstancePromise = null;
+      throw error;
+    },
+  );
+  return analyticsInstancePromise;
 };
 
 const log = async (eventName: string, params?: Record<string, unknown>) => {
@@ -850,22 +835,21 @@ const triggerHaptic = (kind: HapticKind) => {
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   navigator.vibrate(HAPTIC_PATTERNS[kind]);
 };
-const getErrorCategory = (error: unknown): string => {
-  if (isRecord(error) && typeof error.code === "string") {
-    return error.code;
-  }
-  if (error instanceof Error && error.name) {
-    return error.name;
-  }
-  return "unknown";
+const getErrorCategory = (error: unknown): string =>
+  isCodedError(error)
+    ? error.code
+    : error instanceof Error && error.name
+      ? error.name
+      : "unknown";
+const reportError = (operation: string, error: unknown) => {
+  console.error(`[${operation}]`, error);
+  void logException(operation, error);
 };
-const logException = (operation: string, error?: unknown) => {
-  const params: Record<string, unknown> = { operation };
-  if (error !== undefined) {
-    params.error_category = getErrorCategory(error);
-  }
-  return logAppEvent("exception", params);
-};
+const logException = (operation: string, error?: unknown) =>
+  logAppEvent("exception", {
+    operation,
+    ...(error === undefined ? {} : { error_category: getErrorCategory(error) }),
+  });
 type SyncListenerSource =
   "settings" | "task_list_order" | "task_lists" | "share_preview" | "reminders";
 const logSyncListenerError = (
@@ -890,8 +874,6 @@ const SUPPORTED_LANGUAGES = [
   "id",
 ] as const satisfies readonly Language[];
 
-const RTL_LANGUAGES = ["ar"] as const;
-
 const LANGUAGE_DISPLAY_NAMES: Record<Language, string> = {
   ja: "日本語",
   en: "English",
@@ -906,36 +888,25 @@ const LANGUAGE_DISPLAY_NAMES: Record<Language, string> = {
   id: "Bahasa Indonesia",
 };
 
-const SUPPORTED_LANGUAGE_SET = new Set<Language>(SUPPORTED_LANGUAGES);
+const isLanguage = (value: string): value is Language =>
+  (SUPPORTED_LANGUAGES as readonly string[]).includes(value);
+
+const LANGUAGE_ALIASES = new Map<string, Language>([
+  ["zh", "zh-CN"],
+  ["pt", "pt-BR"],
+  ["in", "id"],
+]);
 
 function normalizeLanguage(value: string | null | undefined): Language {
   if (!value) return DEFAULT_LANGUAGE;
-  if (SUPPORTED_LANGUAGE_SET.has(value as Language)) {
-    return value as Language;
-  }
-
+  if (isLanguage(value)) return value;
   const primary = value.toLowerCase().split(/[-_]/)[0];
-
-  if (primary === "ja") return "ja";
-  if (primary === "en") return "en";
-  if (primary === "es") return "es";
-  if (primary === "de") return "de";
-  if (primary === "fr") return "fr";
-  if (primary === "ko") return "ko";
-  if (primary === "zh") return "zh-CN";
-  if (primary === "hi") return "hi";
-  if (primary === "ar") return "ar";
-  if (primary === "pt") return "pt-BR";
-  if (primary === "id" || primary === "in") return "id";
-
-  return DEFAULT_LANGUAGE;
+  if (isLanguage(primary)) return primary;
+  return LANGUAGE_ALIASES.get(primary) ?? DEFAULT_LANGUAGE;
 }
 
 function getLanguageDirection(value: string | null | undefined): "ltr" | "rtl" {
-  const language = normalizeLanguage(value);
-  return RTL_LANGUAGES.includes(language as (typeof RTL_LANGUAGES)[number])
-    ? "rtl"
-    : "ltr";
+  return normalizeLanguage(value) === "ar" ? "rtl" : "ltr";
 }
 
 const LOCALE_LOADERS: Record<
@@ -974,10 +945,10 @@ const loadLocaleResources = (language: Language): Promise<void> => {
 
 const changeAppLanguage = async (value: string): Promise<void> => {
   const language = normalizeLanguage(value);
-  await loadLocaleResources(language).catch(() => {});
-  await i18next.changeLanguage(language);
   document.documentElement.lang = language;
   document.documentElement.dir = getLanguageDirection(language);
+  await loadLocaleResources(language).catch(() => {});
+  await i18next.changeLanguage(language);
 };
 
 const resources: Resource = {
@@ -1016,8 +987,6 @@ const ERROR_KEY_MAP = {
   "auth/requires-recent-login": "auth.error.requiresRecentLogin",
 } as const;
 
-type AuthErrorCode = keyof typeof ERROR_KEY_MAP;
-
 type FormErrors = Partial<{
   email: string;
   password: string;
@@ -1038,15 +1007,8 @@ type EmailChangeFormData = {
   newEmail: string;
 };
 
-const isAuthErrorCode = (code: unknown): code is AuthErrorCode =>
-  typeof code === "string" && code in ERROR_KEY_MAP;
-
 const isCodedError = (error: unknown): error is { code: string } =>
-  Boolean(
-    error &&
-    typeof error === "object" &&
-    typeof (error as { code?: unknown }).code === "string",
-  );
+  isRecord(error) && typeof error.code === "string";
 
 class LocalizedError extends Error {
   readonly translationKey: string;
@@ -1057,23 +1019,12 @@ class LocalizedError extends Error {
   }
 }
 
-const isAbortError = (error: unknown): boolean => {
-  if (!error || typeof error !== "object") {
-    return false;
-  }
-
-  const name = "name" in error ? (error as { name?: unknown }).name : undefined;
-  const code = "code" in error ? (error as { code?: unknown }).code : undefined;
-  const message =
-    "message" in error ? (error as { message?: unknown }).message : undefined;
-
-  return (
-    name === "AbortError" ||
-    code === "aborted" ||
-    (typeof message === "string" &&
-      message.toLowerCase().includes("aborted a request"))
-  );
-};
+const isAbortError = (error: unknown): boolean =>
+  isRecord(error) &&
+  (error.name === "AbortError" ||
+    error.code === "aborted" ||
+    (typeof error.message === "string" &&
+      error.message.toLowerCase().includes("aborted a request")));
 
 const isRetryableFirestoreListenerError = (
   error: FirestoreError,
@@ -1140,20 +1091,6 @@ function listenWithRetry({
   };
 }
 
-const getErrorMessage = (
-  errorCode: string,
-  t: TFunction<"translation">,
-): string | null => {
-  if (isAuthErrorCode(errorCode)) {
-    return t(ERROR_KEY_MAP[errorCode]);
-  }
-  return null;
-};
-
-const validateEmail = (email: string): boolean => {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-};
-
 const BLOCKED_EMAIL_DOMAINS = [
   "example.com",
   "example.net",
@@ -1204,10 +1141,26 @@ const resolveErrorMessage = (
   if (error instanceof LocalizedError) {
     return t(error.translationKey as never);
   }
-  if (isCodedError(error)) {
-    return getErrorMessage(error.code, t) ?? t(fallbackKey as never);
+  if (isCodedError(error) && Object.hasOwn(ERROR_KEY_MAP, error.code)) {
+    return t(ERROR_KEY_MAP[error.code as keyof typeof ERROR_KEY_MAP]);
   }
   return t(fallbackKey as never);
+};
+
+const validateEmailAddress = (
+  value: string,
+  t: TFunction<"translation">,
+  rejectBlockedDomain: boolean,
+): string | undefined => {
+  const email = value.trim();
+  if (!email) return t("auth.validation.email.required");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return t("auth.validation.email.invalid");
+  }
+  if (rejectBlockedDomain && isBlockedEmailDomain(email)) {
+    return t("auth.validation.email.domainNotAllowed");
+  }
+  return undefined;
 };
 
 const validateAuthForm = (
@@ -1216,15 +1169,8 @@ const validateAuthForm = (
   rejectBlockedDomain = false,
 ): FormErrors => {
   const errors: FormErrors = {};
-  const email = data.email.trim();
-
-  if (!email) {
-    errors.email = t("auth.validation.email.required");
-  } else if (!validateEmail(email)) {
-    errors.email = t("auth.validation.email.invalid");
-  } else if (rejectBlockedDomain && isBlockedEmailDomain(email)) {
-    errors.email = t("auth.validation.email.domainNotAllowed");
-  }
+  const emailError = validateEmailAddress(data.email, t, rejectBlockedDomain);
+  if (emailError) errors.email = emailError;
 
   if (!data.password) {
     errors.password = t("auth.validation.password.required");
@@ -1247,16 +1193,8 @@ const validateEmailChangeForm = (
   data: EmailChangeFormData,
   t: TFunction<"translation">,
 ): FormErrors => {
-  const errors: FormErrors = {};
-  const newEmail = data.newEmail.trim();
-  if (!newEmail) {
-    errors.email = t("auth.validation.email.required");
-  } else if (!validateEmail(newEmail)) {
-    errors.email = t("auth.validation.email.invalid");
-  } else if (isBlockedEmailDomain(newEmail)) {
-    errors.email = t("auth.validation.email.domainNotAllowed");
-  }
-  return errors;
+  const email = validateEmailAddress(data.newEmail, t, true);
+  return email ? { email } : {};
 };
 
 const MAIN_CONTENT_ID = "main-content";
@@ -1290,6 +1228,10 @@ const getMemberKey = (uid: string): Promise<string> => {
   memberKeyRequests.set(uid, request);
   return request;
 };
+
+// cache だけの snapshot や未送信の書き込みを含む snapshot は、サーバーとの同期を示さない
+const isServerSnapshot = (snapshot: { metadata: SnapshotMetadata }) =>
+  !snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites;
 
 const getMemberTaskListsQuery = (db: Firestore, memberKey: string) =>
   query(
@@ -1381,7 +1323,11 @@ function ErrorPageContent({
             {actionLabel}
           </a>
         ) : (
-          <button onClick={onAction} className={ERROR_PAGE_ACTION_CLASS}>
+          <button
+            type="button"
+            onClick={onAction}
+            className={ERROR_PAGE_ACTION_CLASS}
+          >
             {actionLabel}
           </button>
         )}
@@ -1537,7 +1483,9 @@ function AppWrapperBody({ children }: { children: ReactNode }) {
     const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
 
     const handleMediaChange = () => {
-      if (settingsRef.current?.theme === "system") {
+      const theme =
+        settingsRef.current?.theme ?? readStorageItem("lightlist.theme");
+      if (theme !== "light" && theme !== "dark") {
         applyTheme("system");
       }
     };
@@ -1595,7 +1543,7 @@ function AppWrapperBody({ children }: { children: ReactNode }) {
         <div className="ll-h-full ll-w-full ll-overflow-y-auto">
           <a
             href={`#${MAIN_CONTENT_ID}`}
-            className="ll-pointer-events-none ll-absolute ll-top-2 ll-z-2000 ll-translate-y-neg-16 ll-rounded-lg ll-bg-gray-900 ll-px-4 ll-py-2 ll-text-sm ll-font-semibold ll-text-gray-50 ll-opacity-0 ll-shadow-lg ll-transition ll-focus-pointer-events-auto ll-focus-translate-y-0 ll-focus-opacity-100 ll-focus-outline-1 ll-focus-outline-2 ll-focus-outline-offset-2 ll-focus-outline-gray-600 ll-dark-bg-gray-50 ll-dark-text-gray-900 ll-dark-focus-outline-gray-300"
+            className="ll-pointer-events-none ll-absolute ll-top-2 ll-z-2000 ll-translate-y-neg-16 ll-rounded-lg ll-bg-gray-900 ll-px-4 ll-py-2 ll-text-sm ll-font-semibold ll-text-gray-50 ll-opacity-0 ll-shadow-lg ll-transition ll-focus-pointer-events-auto ll-focus-translate-y-0 ll-focus-opacity-100 ll-focus-outline-2 ll-focus-outline-offset-2 ll-focus-outline-gray-600 ll-dark-bg-gray-50 ll-dark-text-gray-900 ll-dark-focus-outline-gray-300"
             style={{ insetInlineStart: "1rem" }}
           >
             {t("common.skipToMain")}
@@ -1667,64 +1615,53 @@ const initialTaskListsState = (
   taskListsById: {},
 });
 
-const toUser = (user: FirebaseAuthUser | null): User | null => {
-  if (!user) {
-    return null;
-  }
-  return {
-    uid: user.uid,
-    email: user.email,
-  };
-};
-
-const mapSettingsStore = (
-  settingsStore: SettingsStore | null,
-): Settings | null =>
-  settingsStore
-    ? {
-        theme: settingsStore.theme,
-        language: settingsStore.language,
-        taskInsertPosition: settingsStore.taskInsertPosition,
-        autoSort: settingsStore.autoSort,
-        notifySharedListUpdates: settingsStore.notifySharedListUpdates,
-        notifyReminders: settingsStore.notifyReminders,
-        hapticsEnabled: settingsStore.hapticsEnabled,
-        notificationToken: settingsStore.notificationToken,
-        startupView: normalizeStartupView(settingsStore.startupView),
-      }
-    : null;
-
-const normalizeStartupView = (value: unknown): StartupView =>
-  value === "calendar" || value === "taskLists" ? value : "taskList";
+const toUser = (user: FirebaseAuthUser | null): User | null =>
+  user ? { uid: user.uid, email: user.email } : null;
 
 const malformedTaskCleanupKeys = new Set<string>();
 
-function isCompleteTaskStoreTask(
+function readTaskStoreTask(
   taskId: string,
-  value: unknown,
-): value is TaskListStoreTask {
-  if (typeof value !== "object" || value === null) return false;
-  const task = value as Record<string, unknown>;
-  return (
-    isSafeId(taskId) &&
-    task.id === taskId &&
-    typeof task.text === "string" &&
-    typeof task.completed === "boolean" &&
-    typeof task.date === "string" &&
-    typeof task.order === "number" &&
-    Number.isFinite(task.order) &&
-    (task.pinned == null || typeof task.pinned === "boolean")
-  );
+  task: unknown,
+): TaskListStoreTask | null {
+  if (
+    !isRecord(task) ||
+    !isSafeId(taskId) ||
+    task.id !== taskId ||
+    typeof task.text !== "string" ||
+    typeof task.completed !== "boolean" ||
+    typeof task.date !== "string" ||
+    typeof task.order !== "number" ||
+    !Number.isFinite(task.order) ||
+    (task.pinned != null && typeof task.pinned !== "boolean")
+  ) {
+    return null;
+  }
+  return {
+    id: taskId,
+    text: task.text,
+    completed: task.completed,
+    date: task.date && parseTaskDateValue(task.date) ? task.date : "",
+    order: task.order,
+    pinned: task.pinned === true,
+  };
 }
 
+const readTaskStoreTasks = (
+  tasks: Record<string, unknown>,
+): TaskListStore["tasks"] =>
+  Object.fromEntries(
+    Object.entries(tasks).flatMap(([taskId, value]) => {
+      const task = readTaskStoreTask(taskId, value);
+      return task ? [[taskId, task]] : [];
+    }),
+  );
+
 function getMalformedTaskIds(taskListData: unknown): string[] {
-  if (typeof taskListData !== "object" || taskListData === null) return [];
-  const tasks = (taskListData as Record<string, unknown>).tasks;
-  if (typeof tasks !== "object" || tasks === null) return [];
-  return Object.entries(tasks)
+  if (!isRecord(taskListData) || !isRecord(taskListData.tasks)) return [];
+  return Object.entries(taskListData.tasks)
     .filter(
-      ([taskId, task]) =>
-        taskId.length > 0 && !isCompleteTaskStoreTask(taskId, task),
+      ([taskId, task]) => taskId.length > 0 && !readTaskStoreTask(taskId, task),
     )
     .map(([taskId]) => taskId)
     .sort();
@@ -1732,12 +1669,8 @@ function getMalformedTaskIds(taskListData: unknown): string[] {
 
 function scheduleMalformedTaskCleanup(
   taskListId: string,
-  taskListData: unknown,
-  fromCache: boolean,
-  hasPendingWrites: boolean,
+  malformedTaskIds: string[],
 ) {
-  if (fromCache || hasPendingWrites) return;
-  const malformedTaskIds = getMalformedTaskIds(taskListData);
   if (malformedTaskIds.length === 0) return;
   const cleanupKey = `${taskListId}:${malformedTaskIds.join("|")}`;
   if (malformedTaskCleanupKeys.has(cleanupKey)) return;
@@ -1760,57 +1693,23 @@ function scheduleMalformedTaskCleanup(
     { waitForCommit: true },
   )
     .catch((error) => {
-      console.error("malformed task cleanup error:", error);
-      logException("malformed_task_cleanup", error);
+      reportError("malformed_task_cleanup", error);
     })
     .finally(() => {
       malformedTaskCleanupKeys.delete(cleanupKey);
     });
 }
 
-function normalizeTaskListStore(taskListData: TaskListStore): TaskListStore {
-  let didNormalize = false;
-  const normalizedTasks: TaskListStore["tasks"] = Object.fromEntries(
-    Object.entries(taskListData.tasks).flatMap(
-      ([taskId, task]): [string, TaskListStoreTask][] => {
-        if (!isCompleteTaskStoreTask(taskId, task)) return [];
-
-        const normalizedDate =
-          task.date && parseTaskDateValue(task.date) ? task.date : "";
-        const normalizedPinned = task.pinned === true;
-        if (normalizedDate === task.date && normalizedPinned === task.pinned) {
-          return [[taskId, task]];
-        }
-
-        didNormalize = true;
-        return [
-          [taskId, { ...task, date: normalizedDate, pinned: normalizedPinned }],
-        ];
-      },
-    ),
-  );
-  if (
-    !didNormalize &&
-    Object.keys(normalizedTasks).length ===
-      Object.keys(taskListData.tasks).length
-  ) {
-    return taskListData;
-  }
-  return { ...taskListData, tasks: normalizedTasks };
-}
-
 const getTaskListOrderEntries = (
   taskListOrder: TaskListOrderStore | null,
 ): Array<[string, TaskListOrderEntry]> =>
-  taskListOrder
-    ? (Object.entries(taskListOrder).filter(
-        ([key, value]) =>
-          !TASK_LIST_ORDER_METADATA_KEYS.has(key) &&
-          typeof value === "object" &&
-          value !== null &&
-          typeof (value as TaskListOrderEntry).order === "number",
-      ) as Array<[string, TaskListOrderEntry]>)
-    : [];
+  Object.entries(taskListOrder ?? {}).flatMap(([key, value]) =>
+    !TASK_LIST_ORDER_METADATA_KEYS.has(key) &&
+    isRecord(value) &&
+    typeof value.order === "number"
+      ? [[key, { order: value.order }] as [string, TaskListOrderEntry]]
+      : [],
+  );
 const mapTaskListStoreToTaskList = (
   taskListId: string,
   taskListData: TaskListStore,
@@ -1853,10 +1752,9 @@ const readStartupSnapshot = (uid: string | null): StartupSnapshot | null => {
   try {
     const data: unknown = JSON.parse(raw);
     if (!isRecord(data) || data.uid !== uid || !Array.isArray(data.taskLists)) {
-      return null;
+      throw new Error("Startup snapshot is malformed");
     }
-    const settings = mapSettingsStore(assertSettingsStore(data.settings, uid));
-    if (!settings) return null;
+    const settings = assertSettings(data.settings);
     const taskListsById: Record<string, TaskListStore> = {};
     data.taskLists.forEach((taskListData: unknown) => {
       if (
@@ -1866,8 +1764,9 @@ const readStartupSnapshot = (uid: string | null): StartupSnapshot | null => {
       ) {
         throw new Error("Startup snapshot is malformed");
       }
-      taskListsById[taskListData.id] = normalizeTaskListStore(
-        assertTaskListStore(taskListData, taskListData.id),
+      taskListsById[taskListData.id] = assertTaskListStore(
+        taskListData,
+        taskListData.id,
       );
     });
     return {
@@ -1876,10 +1775,11 @@ const readStartupSnapshot = (uid: string | null): StartupSnapshot | null => {
       taskListOrder:
         data.taskListOrder == null
           ? null
-          : assertTaskListOrderStore(data.taskListOrder, uid),
+          : assertTaskListOrderStore(data.taskListOrder),
       taskListsById,
     };
   } catch {
+    clearStartupSnapshot();
     return null;
   }
 };
@@ -1969,6 +1869,11 @@ const taskListsReducer = (
     default:
       return state;
   }
+};
+
+type DecodedTaskList = {
+  taskList: TaskListStore | null;
+  malformedTaskIds: string[];
 };
 
 type TaskListsContextValue = {
@@ -2117,15 +2022,9 @@ function AppStateProvider({
               return;
             }
             try {
-              const nextSettings = mapSettingsStore(
-                assertSettingsStore(
-                  snapshot.exists() ? snapshot.data() : {},
-                  activeUid,
-                ),
+              const nextSettings = assertSettings(
+                snapshot.exists() ? snapshot.data() : {},
               );
-              if (!nextSettings) {
-                throw new Error(`Settings mapping failed: ${activeUid}`);
-              }
               const optimisticAutoSort = optimisticAutoSortRef.current;
               if (
                 optimisticAutoSort !== null &&
@@ -2145,10 +2044,7 @@ function AppStateProvider({
                   ? current
                   : { settings, settingsStatus: "ready" },
               );
-              if (
-                !snapshot.metadata.fromCache &&
-                !snapshot.metadata.hasPendingWrites
-              ) {
+              if (isServerSnapshot(snapshot)) {
                 listener.markHealthy();
                 if (
                   !snapshot.exists() &&
@@ -2163,8 +2059,7 @@ function AppStateProvider({
                 }
               }
             } catch (error) {
-              console.error("settings decode error:", error);
-              logException("settings_decode", error);
+              reportError("settings_decode", error);
               setSettingsState((current) => ({
                 settings: current.settings,
                 settingsStatus: "error",
@@ -2217,19 +2112,15 @@ function AppStateProvider({
               dispatchTaskLists({
                 type: "setTaskListOrder",
                 taskListOrder: snapshot.exists()
-                  ? assertTaskListOrderStore(snapshot.data(), activeUid)
+                  ? assertTaskListOrderStore(snapshot.data())
                   : null,
                 taskListOrderStatus: "ready",
               });
-              if (
-                !snapshot.metadata.fromCache &&
-                !snapshot.metadata.hasPendingWrites
-              ) {
+              if (isServerSnapshot(snapshot)) {
                 listener.markHealthy();
               }
             } catch (error) {
-              console.error("taskListOrder decode error:", error);
-              logException("task_list_order_decode", error);
+              reportError("task_list_order_decode", error);
               markOrderError();
             }
           },
@@ -2256,64 +2147,86 @@ function AppStateProvider({
     let disposed = false;
     let failed = false;
     let listener: RetryingListener | null = null;
-    const applyTaskListSnapshot = (snapshot: QuerySnapshot<DocumentData>) => {
+    // docChanges() は同じ listener の前回 snapshot との差分なので、cache は購読ごとに作り直す
+    const applyTaskListSnapshot = (
+      snapshot: QuerySnapshot<DocumentData>,
+      decodedTaskLists: Map<string, DecodedTaskList>,
+    ) => {
+      snapshot.docChanges().forEach((change) => {
+        decodedTaskLists.delete(change.doc.id);
+      });
       const taskListsById: Record<string, TaskListStore> = {};
       snapshot.docs.forEach((documentSnapshot) => {
-        const rawTaskListData = documentSnapshot.data();
-        scheduleMalformedTaskCleanup(
-          documentSnapshot.id,
-          rawTaskListData,
-          documentSnapshot.metadata.fromCache,
-          documentSnapshot.metadata.hasPendingWrites,
-        );
-        try {
-          taskListsById[documentSnapshot.id] = normalizeTaskListStore(
-            assertTaskListStore(rawTaskListData, documentSnapshot.id),
-          );
-        } catch (error) {
-          console.error("taskList decode error:", error);
-          logException("task_list_decode", error);
+        const taskListId = documentSnapshot.id;
+        let decoded = decodedTaskLists.get(taskListId);
+        if (!decoded) {
+          const rawTaskListData = documentSnapshot.data();
+          let taskList: TaskListStore | null = null;
+          try {
+            taskList = assertTaskListStore(rawTaskListData, taskListId);
+          } catch (error) {
+            reportError("task_list_decode", error);
+          }
+          decoded = {
+            taskList,
+            malformedTaskIds: getMalformedTaskIds(rawTaskListData),
+          };
+          decodedTaskLists.set(taskListId, decoded);
         }
+        if (isServerSnapshot(documentSnapshot)) {
+          scheduleMalformedTaskCleanup(taskListId, decoded.malformedTaskIds);
+        }
+        if (decoded.taskList) taskListsById[taskListId] = decoded.taskList;
       });
       dispatchTaskLists({ type: "setTaskListDocs", taskListsById });
     };
-    void getMemberKey(activeUid).then((memberKey) => {
-      if (disposed) return;
-      const taskListsListener = listenWithRetry({
-        source: "task_lists",
-        isAuthLoading,
-        onFailure: () => {
-          markStartupLive("taskLists");
-          failed = true;
-          dispatchTaskLists({
-            type: "setTaskListDocsStatus",
-            taskListDocsStatus: "error",
-          });
-        },
-        subscribe: (onError) =>
-          onSnapshot(
-            getMemberTaskListsQuery(getDbInstance(), memberKey),
-            { includeMetadataChanges: true },
-            (snapshot) => {
-              markStartupLive("taskLists");
-              applyTaskListSnapshot(snapshot);
-              if (
-                !snapshot.metadata.fromCache &&
-                !snapshot.metadata.hasPendingWrites
-              ) {
-                taskListsListener.markHealthy();
-                failed = false;
-              }
-              dispatchTaskLists({
-                type: "setTaskListDocsStatus",
-                taskListDocsStatus: failed ? "error" : "ready",
-              });
-            },
-            onError,
-          ),
+    void getMemberKey(activeUid)
+      .then((memberKey) => {
+        if (disposed) return;
+        const taskListsListener = listenWithRetry({
+          source: "task_lists",
+          isAuthLoading,
+          onFailure: () => {
+            markStartupLive("taskLists");
+            failed = true;
+            dispatchTaskLists({
+              type: "setTaskListDocsStatus",
+              taskListDocsStatus: "error",
+            });
+          },
+          subscribe: (onError) => {
+            const decodedTaskLists = new Map<string, DecodedTaskList>();
+            return onSnapshot(
+              getMemberTaskListsQuery(getDbInstance(), memberKey),
+              { includeMetadataChanges: true },
+              (snapshot) => {
+                markStartupLive("taskLists");
+                applyTaskListSnapshot(snapshot, decodedTaskLists);
+                if (isServerSnapshot(snapshot)) {
+                  taskListsListener.markHealthy();
+                  failed = false;
+                }
+                dispatchTaskLists({
+                  type: "setTaskListDocsStatus",
+                  taskListDocsStatus: failed ? "error" : "ready",
+                });
+              },
+              onError,
+            );
+          },
+        });
+        listener = taskListsListener;
+      })
+      .catch((error: unknown) => {
+        if (disposed) return;
+        logException("task_lists_member_key", error);
+        markStartupLive("taskLists");
+        failed = true;
+        dispatchTaskLists({
+          type: "setTaskListDocsStatus",
+          taskListDocsStatus: "error",
+        });
       });
-      listener = taskListsListener;
-    });
     return () => {
       disposed = true;
       listener?.dispose();
@@ -2503,15 +2416,11 @@ function useSharePreview(shareCode: string | null): SharePreviewState {
                     )
                   : null,
               });
-              if (
-                !snapshot.metadata.fromCache &&
-                !snapshot.metadata.hasPendingWrites
-              ) {
+              if (isServerSnapshot(snapshot)) {
                 listener.markHealthy();
               }
             } catch (error) {
-              console.error("share preview decode error:", error);
-              logException("share_preview_decode", error);
+              reportError("share_preview_decode", error);
               setState({ status: "error" });
             }
           },
@@ -2581,10 +2490,9 @@ const getPreferredLanguage = async (language?: Language): Promise<Language> => {
     return DEFAULT_LANGUAGE;
   }
   const settingsSnapshot = await getDoc(doc(getDbInstance(), "settings", uid));
-  const settingsStore = settingsSnapshot.exists()
-    ? assertSettingsStore(settingsSnapshot.data(), uid)
-    : null;
-  return normalizeLanguage(settingsStore?.language ?? DEFAULT_LANGUAGE);
+  return settingsSnapshot.exists()
+    ? assertSettings(settingsSnapshot.data()).language
+    : DEFAULT_LANGUAGE;
 };
 
 const initialUserDataRequests = new Map<string, Promise<void>>();
@@ -2624,29 +2532,20 @@ const ensureInitialUserData = (
     batch.set(settingsRef, settingsData);
     if (!taskListOrderSnapshot.exists()) {
       const taskListId = doc(collection(db, "taskLists")).id;
-      const taskListData: TaskListStore = {
-        id: taskListId,
-        name: getTranslationBundle(normalizedLanguage).app.initialTaskListName,
-        tasks: {},
-        history: [],
-        shareCode: null,
-        background: null,
-        memberCount: 1,
-        memberKeys: [memberKey],
-        createdAt: now,
-        updatedAt: now,
-      };
-      const taskListOrderData: TaskListOrderStore = {
-        [taskListId]: { order: 1.0 },
-        createdAt: now,
-        updatedAt: now,
-      };
-      batch.set(doc(db, "taskLists", taskListId), taskListData);
-      batch.set(doc(db, "taskLists", taskListId, "members", uid), {
-        joinedAt: now,
-        joinCode: null,
-      });
-      batch.set(taskListOrderRef, taskListOrderData);
+      setNewTaskList(
+        batch,
+        db,
+        {
+          id: taskListId,
+          name: getTranslationBundle(normalizedLanguage).app
+            .initialTaskListName,
+          background: null,
+        },
+        uid,
+        memberKey,
+        now,
+      );
+      appendToTaskListOrder(batch, taskListOrderRef, null, taskListId, now);
     }
     await batch.commit();
   })().finally(() => {
@@ -2740,7 +2639,6 @@ async function deleteAccount(password: string) {
   if (taskListOrderSnapshot.exists()) {
     const taskListOrderData = assertTaskListOrderStore(
       taskListOrderSnapshot.data(),
-      uid,
     );
     const taskListIds = getTaskListOrderEntries(taskListOrderData).map(
       ([taskListId]) => taskListId,
@@ -2939,9 +2837,11 @@ const resolveDateFromPattern = (
     }
     if (pattern.getOffset) {
       const offset = pattern.getOffset(match);
-      if (offset === null) continue;
+      if (offset === null || !Number.isSafeInteger(offset)) continue;
       const date = new Date();
       date.setDate(date.getDate() + offset);
+      const year = date.getFullYear();
+      if (Number.isNaN(date.getTime()) || year < 1 || year > 9999) continue;
       return { targetDate: date, matchedLength: match[0].length };
     }
   }
@@ -2997,14 +2897,12 @@ function resolveTaskSheetInput(
       pinned: values.pinned,
     };
   }
-  const prefix = resolveTaskInput(values.text, language);
+  const parsed = resolveTaskInput(values.text, language, currentTask);
   return {
-    text: currentTask
-      ? resolveTaskInput(values.text, language, currentTask).text
-      : prefix.text,
+    text: parsed.text,
     textChanged: true,
-    date: prefix.date || values.date,
-    pinned: values.pinned || prefix.pinned,
+    date: parsed.dateFromInput ?? values.date,
+    pinned: values.pinned || parsed.pinnedFromInput,
   };
 }
 
@@ -3012,7 +2910,14 @@ function resolveTaskInput(
   text: string,
   language: Language,
   currentTask?: Pick<Task, "text" | "date" | "pinned">,
-): { text: string; date: string; pinned: boolean; pinnedChanged: boolean } {
+): {
+  text: string;
+  date: string;
+  dateFromInput: string | null;
+  pinned: boolean;
+  pinnedChanged: boolean;
+  pinnedFromInput: boolean;
+} {
   let remaining = text.trimStart();
   let date: string | null = null;
   let pinnedFromInput = false;
@@ -3051,20 +2956,24 @@ function resolveTaskInput(
         parsedText ||
         (date === null && !pinnedFromInput ? "" : currentTask.text),
       date: date ?? currentTask.date,
+      dateFromInput: date,
       pinned,
       pinnedChanged: pinned !== currentTask.pinned,
+      pinnedFromInput,
     };
   }
   return {
     text: parsedText,
     date: date ?? "",
+    dateFromInput: date,
     pinned: pinnedFromInput,
     pinnedChanged: pinnedFromInput,
+    pinnedFromInput,
   };
 }
 
 function assertTaskListStore(data: unknown, id: string): TaskListStore {
-  if (!isRecord(data)) throw new Error(`TaskList not found: ${id}`);
+  if (!isRecord(data)) throw new Error("TaskList not found");
   const tasks = isRecord(data.tasks) ? data.tasks : null;
   if (
     !isSafeId(id) ||
@@ -3080,20 +2989,16 @@ function assertTaskListStore(data: unknown, id: string): TaskListStore {
     !Array.isArray(data.memberKeys) ||
     !data.memberKeys.every((value) => typeof value === "string") ||
     typeof data.createdAt !== "number" ||
-    typeof data.updatedAt !== "number"
+    !Number.isFinite(data.createdAt) ||
+    typeof data.updatedAt !== "number" ||
+    !Number.isFinite(data.updatedAt)
   ) {
-    throw new Error(`TaskList data is malformed: ${id}`);
-  }
-  const validTasks: Record<string, TaskListStoreTask> = {};
-  for (const [taskId, task] of Object.entries(tasks)) {
-    if (isCompleteTaskStoreTask(taskId, task)) {
-      validTasks[taskId] = { ...task, pinned: task.pinned === true };
-    }
+    throw new Error("TaskList data is malformed");
   }
   return {
     id,
     name: data.name,
-    tasks: validTasks,
+    tasks: readTaskStoreTasks(tasks),
     // 共有メンバーが書いた文字列以外の要素でリスト全体を捨てないよう、要素単位で除外する
     history: data.history.filter(
       (value): value is string => typeof value === "string",
@@ -3107,18 +3012,15 @@ function assertTaskListStore(data: unknown, id: string): TaskListStore {
   };
 }
 
-function assertTaskListOrderStore(
-  data: unknown,
-  uid: string,
-): TaskListOrderStore {
-  if (!isRecord(data)) throw new Error(`TaskListOrder not found: ${uid}`);
+function assertTaskListOrderStore(data: unknown): TaskListOrderStore {
+  if (!isRecord(data)) throw new Error("TaskListOrder not found");
   if (
     typeof data.createdAt !== "number" ||
     !Number.isFinite(data.createdAt) ||
     typeof data.updatedAt !== "number" ||
     !Number.isFinite(data.updatedAt)
   ) {
-    throw new Error(`TaskListOrder data is malformed: ${uid}`);
+    throw new Error("TaskListOrder data is malformed");
   }
   const result: TaskListOrderStore = {
     createdAt: data.createdAt,
@@ -3143,40 +3045,34 @@ function assertTaskListOrderStore(
   return result;
 }
 
-function assertSettingsStore(data: unknown, uid: string): SettingsStore {
-  if (!isRecord(data)) throw new Error(`Settings not found: ${uid}`);
-  const theme = data.theme == null ? "system" : data.theme;
-  const language = data.language == null ? DEFAULT_LANGUAGE : data.language;
-  const taskInsertPosition =
-    data.taskInsertPosition == null ? "top" : data.taskInsertPosition;
-  const startupView = data.startupView == null ? undefined : data.startupView;
+function assertSettings(data: unknown): Settings {
+  if (!isRecord(data)) throw new Error("Settings not found");
+  const theme = data.theme ?? "system";
+  const language = data.language ?? DEFAULT_LANGUAGE;
+  const taskInsertPosition = data.taskInsertPosition ?? "top";
+  const autoSort = data.autoSort ?? true;
   if (
     (theme !== "system" && theme !== "light" && theme !== "dark") ||
     typeof language !== "string" ||
-    !SUPPORTED_LANGUAGE_SET.has(language as Language) ||
+    !isLanguage(language) ||
     (taskInsertPosition !== "top" && taskInsertPosition !== "bottom") ||
-    (data.autoSort != null && typeof data.autoSort !== "boolean")
+    typeof autoSort !== "boolean"
   ) {
-    throw new Error(`Settings data is malformed: ${uid}`);
+    throw new Error("Settings data is malformed");
   }
   return {
-    theme: theme as Theme,
-    language: language as Language,
-    taskInsertPosition: taskInsertPosition as TaskInsertPosition,
-    autoSort: data.autoSort ?? true,
-    notifySharedListUpdates:
-      typeof data.notifySharedListUpdates === "boolean"
-        ? data.notifySharedListUpdates
-        : false,
-    notifyReminders:
-      typeof data.notifyReminders === "boolean" ? data.notifyReminders : false,
-    hapticsEnabled:
-      typeof data.hapticsEnabled === "boolean" ? data.hapticsEnabled : false,
-    notificationToken: resolveWebNotificationToken(data),
+    theme,
+    language,
+    taskInsertPosition,
+    autoSort,
+    notifySharedListUpdates: data.notifySharedListUpdates === true,
+    notifyReminders: data.notifyReminders === true,
+    hapticsEnabled: data.hapticsEnabled === true,
     startupView:
-      startupView === undefined ? undefined : normalizeStartupView(startupView),
-    createdAt: typeof data.createdAt === "number" ? data.createdAt : undefined,
-    updatedAt: typeof data.updatedAt === "number" ? data.updatedAt : undefined,
+      data.startupView === "calendar" || data.startupView === "taskLists"
+        ? data.startupView
+        : "taskList",
+    notificationToken: resolveWebNotificationToken(data),
   };
 }
 
@@ -3191,7 +3087,7 @@ function assertShareCodeStore(
     typeof data.createdAt !== "number" ||
     !Number.isFinite(data.createdAt)
   ) {
-    throw new Error(`ShareCode data is malformed: ${shareCode}`);
+    throw new Error("ShareCode data is malformed");
   }
   const preview = data.preview;
   if (preview === undefined) {
@@ -3208,21 +3104,15 @@ function assertShareCodeStore(
     (preview.background !== null && typeof preview.background !== "string") ||
     typeof preview.syncedAt !== "number"
   ) {
-    throw new Error(`ShareCode preview is malformed: ${shareCode}`);
-  }
-  const tasks: Record<string, TaskListStoreTask> = {};
-  for (const [taskId, task] of Object.entries(preview.tasks)) {
-    if (isCompleteTaskStoreTask(taskId, task)) {
-      tasks[taskId] = { ...task, pinned: task.pinned === true };
-    }
+    throw new Error("ShareCode preview is malformed");
   }
   return {
     taskListId: data.taskListId,
     createdAt: data.createdAt,
-    preview: normalizeTaskListStore({
+    preview: {
       id: data.taskListId,
       name: preview.name,
-      tasks,
+      tasks: readTaskStoreTasks(preview.tasks),
       history: [],
       shareCode,
       background: preview.background,
@@ -3230,7 +3120,7 @@ function assertShareCodeStore(
       memberKeys: [],
       createdAt: data.createdAt,
       updatedAt: preview.syncedAt,
-    }),
+    },
   };
 }
 
@@ -3256,40 +3146,90 @@ function compareStringIds(left: string, right: string): number {
 }
 
 function getAutoSortedTasks(tasks: TaskListStoreTask[]): TaskListStoreTask[] {
-  const getDateKey = (task: TaskListStoreTask): string =>
-    task.date || "9999-12-31";
-
   return renumberTasks(
-    [...tasks].sort((a, b) => {
-      const aGroup = getTaskDisplayGroup(a);
-      const bGroup = getTaskDisplayGroup(b);
-      if (aGroup !== bGroup) {
-        return aGroup - bGroup;
-      }
-      const aDate = getDateKey(a);
-      const bDate = getDateKey(b);
-      if (aDate !== bDate) {
-        return aDate < bDate ? -1 : 1;
-      }
-      return a.order - b.order || compareStringIds(a.id, b.id);
-    }),
+    [...tasks].sort(
+      (a, b) =>
+        getTaskDisplayGroup(a) - getTaskDisplayGroup(b) ||
+        compareStringIds(a.date || "9999-12-31", b.date || "9999-12-31") ||
+        a.order - b.order ||
+        compareStringIds(a.id, b.id),
+    ),
   );
 }
+
+const getDocCacheFirst = (ref: DocumentReference) =>
+  getDocFromCache(ref).catch(() => getDoc(ref));
+
+const isPermissionDenied = (error: unknown): boolean =>
+  isCodedError(error) && error.code === "permission-denied";
+
+const taskListOrderQueueKey = (uid: string) => `taskListOrder:${uid}`;
 
 async function getTaskListData(taskListId: string): Promise<TaskListStore> {
-  const taskListRef = doc(getDbInstance(), "taskLists", taskListId);
-  const snapshot = await getDocFromCache(taskListRef).catch(() =>
-    getDoc(taskListRef),
+  const snapshot = await getDocCacheFirst(
+    doc(getDbInstance(), "taskLists", taskListId),
   );
   if (!snapshot.exists()) throw new Error("Task list not found");
-  return normalizeTaskListStore(
-    assertTaskListStore(snapshot.data(), taskListId),
-  );
+  return assertTaskListStore(snapshot.data(), taskListId);
 }
 
-function getOrderedTaskListOrders(taskListOrder: TaskListOrderStore): number[] {
-  return getTaskListOrderEntries(taskListOrder).map(([, value]) => value.order);
-}
+const getNextTaskListOrder = (taskListOrder: TaskListOrderStore | null) =>
+  Math.max(
+    0,
+    ...getTaskListOrderEntries(taskListOrder).map(([, { order }]) => order),
+  ) + 1;
+
+// taskListOrder 文書がまだなければ作成時刻も書き、末尾に taskList を追加する
+const appendToTaskListOrder = (
+  batch: WriteBatch,
+  ref: DocumentReference,
+  taskListOrder: TaskListOrderStore | null,
+  taskListId: string,
+  now: number,
+) =>
+  batch.set(
+    ref,
+    {
+      [taskListId]: { order: getNextTaskListOrder(taskListOrder) },
+      updatedAt: now,
+      ...(taskListOrder ? {} : { createdAt: now }),
+    },
+    { merge: true },
+  );
+
+const setNewTaskList = (
+  batch: WriteBatch,
+  db: Firestore,
+  taskList: Pick<TaskListStore, "id" | "name" | "background">,
+  uid: string,
+  memberKey: string,
+  now: number,
+) => {
+  const data: TaskListStore = {
+    ...taskList,
+    tasks: {},
+    history: [],
+    shareCode: null,
+    memberCount: 1,
+    memberKeys: [memberKey],
+    createdAt: now,
+    updatedAt: now,
+  };
+  batch.set(doc(db, "taskLists", taskList.id), data);
+  batch.set(doc(db, "taskLists", taskList.id, "members", uid), {
+    joinedAt: now,
+    joinCode: null,
+  });
+};
+
+const deleteShareCodeDoc = (
+  batch: WriteBatch,
+  db: Firestore,
+  shareCode: string | null,
+) => {
+  const normalizedCode = shareCode ? normalizeShareCode(shareCode) : null;
+  if (normalizedCode) batch.delete(doc(db, "shareCodes", normalizedCode));
+};
 
 function renumberTasks(tasks: TaskListStoreTask[]): TaskListStoreTask[] {
   return tasks.map((task, index) => ({ ...task, order: index + 1 }));
@@ -3324,20 +3264,27 @@ function getOrderedTasks(
     });
 }
 
+const toTask = ({ id, text, completed, date, pinned }: Task): Task => ({
+  id,
+  text,
+  completed,
+  date,
+  pinned,
+});
+
+const withSequentialOrder = (tasks: Task[]): TaskListStoreTask[] =>
+  tasks.map((task, index) => ({ ...task, order: index + 1 }));
+
 function getDisplayOrderedTaskArray(tasks: Task[], autoSort: boolean): Task[] {
   if (!autoSort) return tasks;
-  const taskRecords: Record<string, TaskListStoreTask> = Object.fromEntries(
-    tasks.map((task, index) => [task.id, { ...task, order: index + 1 }]),
-  );
-  return getOrderedTasks({ tasks: taskRecords }, true).map(
-    ({ id, text, completed, date, pinned }) => ({
-      id,
-      text,
-      completed,
-      date,
-      pinned,
-    }),
-  );
+  return getOrderedTasks(
+    {
+      tasks: Object.fromEntries(
+        withSequentialOrder(tasks).map((task) => [task.id, task]),
+      ),
+    },
+    true,
+  ).map(toTask);
 }
 
 function canReorderTasks(
@@ -3345,10 +3292,10 @@ function canReorderTasks(
   second: Pick<TaskListStoreTask, "completed" | "date" | "pinned">,
   autoSort: boolean,
 ) {
-  if (!autoSort) return true;
   return (
-    getTaskDisplayGroup(first) === getTaskDisplayGroup(second) &&
-    first.date === second.date
+    !autoSort ||
+    (getTaskDisplayGroup(first) === getTaskDisplayGroup(second) &&
+      first.date === second.date)
   );
 }
 
@@ -3364,10 +3311,11 @@ function reorderTasksByIds(
     return null;
   }
   const tasksById = new Map(tasks.map((task) => [task.id, task]));
-  const reorderedTasks = orderedTaskIds.map((taskId) => tasksById.get(taskId));
-  if (reorderedTasks.some((task) => task === undefined)) return null;
-  const nextTasks = reorderedTasks as TaskListStoreTask[];
+  const nextTasks = orderedTaskIds.flatMap(
+    (taskId) => tasksById.get(taskId) ?? [],
+  );
   if (
+    nextTasks.length !== tasks.length ||
     nextTasks.some(
       (task, index) => !canReorderTasks(task, tasks[index], autoSort),
     )
@@ -3415,11 +3363,11 @@ function buildHistory(
   oldText?: string,
 ): string[] {
   const candidate = newText.trim();
-  if (!candidate) return taskList.history ?? [];
+  if (!candidate) return taskList.history;
   const trimmedOldText = oldText?.trim();
   const result: string[] = [];
   const seen = new Set<string>();
-  for (const entry of [candidate, ...(taskList.history ?? [])]) {
+  for (const entry of [candidate, ...taskList.history]) {
     const trimmed = entry.trim();
     if (!trimmed) continue;
     if (trimmedOldText && trimmed === trimmedOldText) continue;
@@ -3432,93 +3380,75 @@ function buildHistory(
   return result;
 }
 
-function buildTaskUpdateData(params: {
-  previousTasks?: TaskListStoreTask[];
-  tasks: TaskListStoreTask[];
-  deletedTaskIds?: string[];
-}): Record<string, unknown> {
+const TASK_STORE_FIELDS = [
+  "text",
+  "completed",
+  "date",
+  "order",
+  "pinned",
+] as const;
+
+// tasks の差分を field path で書く。previousTasks にあって tasks にない task は削除する
+function buildTaskUpdateData(
+  previousTasks: TaskListStoreTask[],
+  tasks: TaskListStoreTask[],
+): Record<string, unknown> {
   const updates: Record<string, unknown> = {};
-  const previousTasks = params.previousTasks ?? [];
   const previousById = new Map(previousTasks.map((task) => [task.id, task]));
-  const nextTaskIds = new Set(params.tasks.map((task) => task.id));
-  previousTasks.forEach((task) => {
-    if (!nextTaskIds.has(task.id)) {
-      updates[`tasks.${task.id}`] = deleteField();
-    }
-  });
-  params.deletedTaskIds?.forEach((taskId) => {
-    updates[`tasks.${taskId}`] = deleteField();
-  });
-  params.tasks.forEach((task) => {
+  const nextTaskIds = new Set(tasks.map((task) => task.id));
+  for (const task of previousTasks) {
+    if (!nextTaskIds.has(task.id)) updates[`tasks.${task.id}`] = deleteField();
+  }
+  for (const task of tasks) {
     const previous = previousById.get(task.id);
     if (!previous) {
       updates[`tasks.${task.id}`] = task;
-      return;
+      continue;
     }
-    if (previous.text !== task.text)
-      updates[`tasks.${task.id}.text`] = task.text;
-    if (previous.completed !== task.completed) {
-      updates[`tasks.${task.id}.completed`] = task.completed;
+    for (const field of TASK_STORE_FIELDS) {
+      if (previous[field] !== task[field]) {
+        updates[`tasks.${task.id}.${field}`] = task[field];
+      }
     }
-    if (previous.date !== task.date)
-      updates[`tasks.${task.id}.date`] = task.date;
-    if (previous.order !== task.order) {
-      updates[`tasks.${task.id}.order`] = task.order;
-    }
-    if (previous.pinned !== task.pinned) {
-      updates[`tasks.${task.id}.pinned`] = task.pinned;
-    }
-  });
+  }
   return updates;
 }
 
 async function createTaskList(name: string, background?: string | null) {
   const uid = requireCurrentUserId();
   const taskListId = await enqueueTaskListMutation<string>(
-    `taskListOrder:${uid}`,
+    taskListOrderQueueKey(uid),
     async () => {
       const db = getDbInstance();
       const nextTaskListId = doc(collection(db, "taskLists")).id;
       const now = Date.now();
       const taskListOrderRef = doc(db, "taskListOrder", uid);
       const [taskListOrderSnapshot, memberKey] = await Promise.all([
-        getDocFromCache(taskListOrderRef).catch(() => getDoc(taskListOrderRef)),
+        getDocCacheFirst(taskListOrderRef),
         getMemberKey(uid),
       ]);
       const taskListOrder = taskListOrderSnapshot.exists()
-        ? assertTaskListOrderStore(taskListOrderSnapshot.data(), uid)
+        ? assertTaskListOrderStore(taskListOrderSnapshot.data())
         : null;
-      const nextOrder =
-        Math.max(
-          0,
-          ...(taskListOrder ? getOrderedTaskListOrders(taskListOrder) : []),
-        ) + 1;
-      const normalizedName = name.trim();
       const batch = writeBatch(db);
-      batch.set(doc(db, "taskLists", nextTaskListId), {
-        id: nextTaskListId,
-        name: normalizedName,
-        tasks: {},
-        history: [],
-        shareCode: null,
-        background: background ?? null,
-        memberCount: 1,
-        memberKeys: [memberKey],
-        createdAt: now,
-        updatedAt: now,
-      });
-      batch.set(doc(db, "taskLists", nextTaskListId, "members", uid), {
-        joinedAt: now,
-        joinCode: null,
-      });
-      batch.set(
-        doc(db, "taskListOrder", uid),
+      setNewTaskList(
+        batch,
+        db,
         {
-          [nextTaskListId]: { order: nextOrder },
-          updatedAt: now,
-          ...(taskListOrder ? {} : { createdAt: now }),
+          id: nextTaskListId,
+          name: name.trim(),
+          background: background ?? null,
         },
-        { merge: true },
+        uid,
+        memberKey,
+        now,
+      );
+      appendToTaskListOrder(
+        batch,
+        taskListOrderRef,
+        taskListOrder,
+        nextTaskListId,
+        now,
       );
       return { committed: batch.commit(), result: nextTaskListId };
     },
@@ -3545,22 +3475,17 @@ async function deleteTaskList(
 ) {
   const uid = requireCurrentUserId();
   await enqueueTaskListMutations(
-    [taskListId, `taskListOrder:${uid}`],
+    [taskListId, taskListOrderQueueKey(uid)],
     async () => {
       const db = getDbInstance();
       const taskListRef = doc(db, "taskLists", taskListId);
       const taskListOrderRef = doc(db, "taskListOrder", uid);
       const membershipRef = doc(db, "taskLists", taskListId, "members", uid);
-      const read = (ref: DocumentReference) =>
-        serverConfirmed
-          ? getDocFromServer(ref)
-          : getDocFromCache(ref).catch(() => getDoc(ref));
+      const read = serverConfirmed ? getDocFromServer : getDocCacheFirst;
       const [taskListSnapshot, taskListOrderSnapshot, memberKey] =
         await Promise.all([
           read(taskListRef).catch((error: unknown) => {
-            if (isCodedError(error) && error.code === "permission-denied") {
-              return null;
-            }
+            if (isPermissionDenied(error)) return null;
             throw error;
           }),
           read(taskListOrderRef),
@@ -3574,7 +3499,6 @@ async function deleteTaskList(
       }
       const taskListOrder = assertTaskListOrderStore(
         taskListOrderSnapshot.data(),
-        uid,
       );
       if (
         !getTaskListOrderEntries(taskListOrder).some(
@@ -3597,12 +3521,7 @@ async function deleteTaskList(
       }
       batch.delete(membershipRef);
       if (taskList.memberCount <= 1) {
-        if (taskList.shareCode) {
-          const shareCode = normalizeShareCode(taskList.shareCode);
-          if (shareCode) {
-            batch.delete(doc(db, "shareCodes", shareCode));
-          }
-        }
+        deleteShareCodeDoc(batch, db, taskList.shareCode);
         batch.delete(taskListRef);
       } else {
         batch.update(taskListRef, {
@@ -3621,7 +3540,8 @@ async function updateTaskListOrder(
   taskListOrders: Array<{ taskListId: string; order: number }>,
 ) {
   const uid = requireCurrentUserId();
-  await enqueueTaskListMutation(`taskListOrder:${uid}`, async () => {
+  const queueKey = taskListOrderQueueKey(uid);
+  await enqueueTaskListMutation(queueKey, async () => {
     const updates: Record<string, unknown> = { updatedAt: Date.now() };
     taskListOrders.forEach(({ taskListId, order }) => {
       updates[`${taskListId}.order`] = order;
@@ -3630,7 +3550,7 @@ async function updateTaskListOrder(
       committed: updateDoc(doc(getDbInstance(), "taskListOrder", uid), updates),
     };
   });
-  await waitForTaskListMutations([`taskListOrder:${uid}`]);
+  await waitForTaskListMutations([queueKey]);
 }
 
 async function addTask(
@@ -3642,34 +3562,22 @@ async function addTask(
   await enqueueTaskListMutation(taskListId, async () => {
     const taskList = await getTaskListData(taskListId);
     const parsed = resolveTaskInput(rawText, settings.language);
-    const now = Date.now();
-    const tasks = getOrderedTasks(taskList);
-    const nextOrder =
-      settings.taskInsertPosition === "bottom"
-        ? (tasks[tasks.length - 1]?.order ?? 0) + 1
-        : (tasks[0]?.order ?? 1) - 1;
-    const nextTask: TaskListStoreTask = {
+    const task = {
       id: options?.taskId ?? doc(collection(getDbInstance(), "taskLists")).id,
       text: parsed.text,
       completed: false,
       date: options?.date ?? parsed.date,
-      order: nextOrder,
       pinned: options?.pinned ?? parsed.pinned,
     };
-    if (!hasTaskContent(nextTask)) {
+    if (!hasTaskContent(task)) {
       throw new Error("Task has no content");
     }
-    const nextTasks = getSortedTasks(
-      settings.taskInsertPosition === "top"
-        ? [nextTask, ...tasks]
-        : [...tasks, nextTask],
-      settings,
-    );
+    const tasks = getOrderedTasks(taskList);
     return {
       committed: updateDoc(doc(getDbInstance(), "taskLists", taskListId), {
-        ...buildTaskUpdateData({ previousTasks: tasks, tasks: nextTasks }),
+        ...buildTaskUpdateData(tasks, insertTask(tasks, task, settings)),
         history: buildHistory(taskList, parsed.text),
-        updatedAt: now,
+        updatedAt: Date.now(),
       }),
     };
   });
@@ -3678,7 +3586,7 @@ async function addTask(
 async function updateTask(
   taskListId: string,
   taskId: string,
-  updates: Partial<Pick<Task, "completed" | "date" | "pinned" | "text">>,
+  updates: TaskUpdates,
   settings: ResolvedTaskSettings,
 ) {
   await enqueueTaskListMutation(taskListId, async () => {
@@ -3687,90 +3595,93 @@ async function updateTask(
     if (!currentTask) {
       throw new Error("Task not found");
     }
-    const resolvedTextAndDate =
-      typeof updates.text === "string"
-        ? resolveTaskInput(updates.text, settings.language, currentTask)
-        : null;
-    const normalizedUpdates: Partial<
-      Pick<Task, "completed" | "date" | "pinned" | "text">
-    > = {
-      ...updates,
-    };
-    if (resolvedTextAndDate) {
-      normalizedUpdates.text = resolvedTextAndDate.text;
-      if (!("date" in updates)) {
-        normalizedUpdates.date = resolvedTextAndDate.date;
-      }
-      if (!("pinned" in updates) && resolvedTextAndDate.pinnedChanged) {
-        normalizedUpdates.pinned = resolvedTextAndDate.pinned;
-      }
-    }
+    const taskListRef = doc(getDbInstance(), "taskLists", taskListId);
+    const changes = resolveTaskUpdates(currentTask, updates, settings.language);
     const now = Date.now();
-    const historyUpdate =
-      resolvedTextAndDate &&
-      resolvedTextAndDate.text.trim() !== currentTask.text.trim()
-        ? buildHistory(taskList, resolvedTextAndDate.text, currentTask.text)
-        : null;
-
-    const nextCurrentTask = { ...currentTask, ...normalizedUpdates };
-    if (!hasTaskContent(nextCurrentTask)) {
-      return {
-        committed: updateDoc(doc(getDbInstance(), "taskLists", taskListId), {
-          [`tasks.${taskId}`]: deleteField(),
-          updatedAt: now,
-        }),
-      };
+    const nextTask = { ...currentTask, ...changes };
+    if (!hasTaskContent(nextTask)) {
+      return { committed: updateDoc(taskListRef, deleteTaskData(taskId, now)) };
     }
-
-    if (!settings.autoSort && typeof normalizedUpdates.pinned !== "boolean") {
-      const nextUpdates: Record<string, unknown> = {
-        updatedAt: now,
-      };
-      Object.entries(normalizedUpdates).forEach(([key, value]) => {
-        nextUpdates[`tasks.${taskId}.${key}`] = value;
-      });
-      if (historyUpdate) {
-        nextUpdates.history = historyUpdate;
-      }
-      return {
-        committed: updateDoc(
-          doc(getDbInstance(), "taskLists", taskListId),
-          nextUpdates,
-        ),
-      };
-    }
-
+    // 並び順が変わりうる更新だけ全 task を並べ直し、それ以外は変更した field だけを書く
     const tasks = getOrderedTasks(taskList);
-    const updatedTasks = tasks.map((task) => {
-      if (task.id !== taskId) return task;
-      const nextTask: TaskListStoreTask = {
-        ...task,
-        ...normalizedUpdates,
-      };
-      return nextTask;
-    });
-    const nextTasks = getSortedTasks(updatedTasks, settings);
-    const nextUpdates: Record<string, unknown> = {
-      ...buildTaskUpdateData({ previousTasks: tasks, tasks: nextTasks }),
-      updatedAt: now,
-    };
-    if (historyUpdate) {
-      nextUpdates.history = historyUpdate;
+    const nextUpdates: Record<string, unknown> =
+      settings.autoSort || changes.pinned !== undefined
+        ? buildTaskUpdateData(
+            tasks,
+            getSortedTasks(
+              tasks.map((task) => (task.id === taskId ? nextTask : task)),
+              settings,
+            ),
+          )
+        : Object.fromEntries(
+            Object.entries(changes).map(([key, value]) => [
+              `tasks.${taskId}.${key}`,
+              value,
+            ]),
+          );
+    nextUpdates.updatedAt = now;
+    if (
+      changes.text !== undefined &&
+      changes.text.trim() !== currentTask.text.trim()
+    ) {
+      nextUpdates.history = buildHistory(
+        taskList,
+        changes.text,
+        currentTask.text,
+      );
     }
-    return {
-      committed: updateDoc(
-        doc(getDbInstance(), "taskLists", taskListId),
-        nextUpdates,
-      ),
-    };
+    return { committed: updateDoc(taskListRef, nextUpdates) };
   });
+}
+
+type TaskUpdates = Partial<
+  Pick<Task, "completed" | "date" | "pinned" | "text">
+>;
+
+function resolveTaskUpdates(
+  task: Pick<Task, "text" | "date" | "pinned">,
+  updates: TaskUpdates,
+  language: Language,
+): TaskUpdates {
+  if (updates.text === undefined) return updates;
+  const resolved = resolveTaskInput(updates.text, language, task);
+  return {
+    ...updates,
+    text: resolved.text,
+    date: updates.date ?? resolved.date,
+    ...(updates.pinned !== undefined || resolved.pinnedChanged
+      ? { pinned: updates.pinned ?? resolved.pinned }
+      : {}),
+  };
+}
+
+function deleteTaskData(taskId: string, now: number) {
+  return { [`tasks.${taskId}`]: deleteField(), updatedAt: now };
+}
+
+function insertTask(
+  tasks: TaskListStoreTask[],
+  task: Omit<TaskListStoreTask, "order">,
+  settings: ResolvedTaskSettings,
+): TaskListStoreTask[] {
+  const atTop = settings.taskInsertPosition === "top";
+  const nextTask: TaskListStoreTask = {
+    ...task,
+    order: atTop
+      ? (tasks[0]?.order ?? 1) - 1
+      : (tasks[tasks.length - 1]?.order ?? 0) + 1,
+  };
+  return getSortedTasks(
+    atTop ? [nextTask, ...tasks] : [...tasks, nextTask],
+    settings,
+  );
 }
 
 async function moveTask(
   sourceTaskListId: string,
   targetTaskListId: string,
   taskId: string,
-  updates: Partial<Pick<Task, "date" | "pinned" | "text">>,
+  updates: Omit<TaskUpdates, "completed">,
   settings: ResolvedTaskSettings,
 ) {
   await enqueueTaskListMutations(
@@ -3784,70 +3695,25 @@ async function moveTask(
       if (!currentTask) {
         throw new Error("Task not found");
       }
-      const resolved =
-        typeof updates.text === "string"
-          ? resolveTaskInput(updates.text, settings.language, currentTask)
-          : null;
-      const nextText = resolved ? resolved.text : currentTask.text;
-      const nextDate =
-        updates.date !== undefined
-          ? updates.date
-          : (resolved?.date ?? currentTask.date);
-      const nextPinned =
-        typeof updates.pinned === "boolean"
-          ? updates.pinned
-          : resolved?.pinnedChanged
-            ? resolved.pinned
-            : currentTask.pinned;
-      if (
-        !hasTaskContent({
-          text: nextText,
-          date: nextDate,
-          pinned: nextPinned,
-        })
-      ) {
-        return {
-          committed: updateDoc(
-            doc(getDbInstance(), "taskLists", sourceTaskListId),
-            {
-              [`tasks.${taskId}`]: deleteField(),
-              updatedAt: Date.now(),
-            },
-          ),
-        };
-      }
       const now = Date.now();
-      const targetTasks = getOrderedTasks(targetTaskList);
-      const nextOrder =
-        settings.taskInsertPosition === "bottom"
-          ? (targetTasks[targetTasks.length - 1]?.order ?? 0) + 1
-          : (targetTasks[0]?.order ?? 1) - 1;
-      const movedTask: TaskListStoreTask = {
-        id: taskId,
-        text: nextText,
-        completed: currentTask.completed,
-        date: nextDate,
-        order: nextOrder,
-        pinned: nextPinned,
-      };
-      const nextTargetTasks = getSortedTasks(
-        settings.taskInsertPosition === "top"
-          ? [movedTask, ...targetTasks]
-          : [...targetTasks, movedTask],
-        settings,
-      );
       const db = getDbInstance();
+      const sourceRef = doc(db, "taskLists", sourceTaskListId);
+      const movedTask = {
+        ...currentTask,
+        ...resolveTaskUpdates(currentTask, updates, settings.language),
+      };
+      if (!hasTaskContent(movedTask)) {
+        return { committed: updateDoc(sourceRef, deleteTaskData(taskId, now)) };
+      }
+      const targetTasks = getOrderedTasks(targetTaskList);
       const batch = writeBatch(db);
-      batch.update(doc(db, "taskLists", sourceTaskListId), {
-        [`tasks.${taskId}`]: deleteField(),
-        updatedAt: now,
-      });
+      batch.update(sourceRef, deleteTaskData(taskId, now));
       batch.update(doc(db, "taskLists", targetTaskListId), {
-        ...buildTaskUpdateData({
-          previousTasks: targetTasks,
-          tasks: nextTargetTasks,
-        }),
-        history: buildHistory(targetTaskList, nextText),
+        ...buildTaskUpdateData(
+          targetTasks,
+          insertTask(targetTasks, movedTask, settings),
+        ),
+        history: buildHistory(targetTaskList, movedTask.text),
         updatedAt: now,
       });
       return { committed: batch.commit() };
@@ -3862,24 +3728,15 @@ async function deleteCompletedTasks(
   await enqueueTaskListMutation(taskListId, async () => {
     const taskList = await getTaskListData(taskListId);
     const tasks = getOrderedTasks(taskList);
-    const completedTasks = tasks.filter((task) => task.completed);
     const remainingTasks = getSortedTasks(
       tasks.filter((task) => !task.completed),
       settings,
     );
-    const nextData: Record<string, unknown> = {
-      ...buildTaskUpdateData({
-        previousTasks: tasks,
-        tasks: remainingTasks,
-        deletedTaskIds: completedTasks.map((task) => task.id),
-      }),
-      updatedAt: Date.now(),
-    };
     return {
-      committed: updateDoc(
-        doc(getDbInstance(), "taskLists", taskListId),
-        nextData,
-      ),
+      committed: updateDoc(doc(getDbInstance(), "taskLists", taskListId), {
+        ...buildTaskUpdateData(tasks, remainingTasks),
+        updatedAt: Date.now(),
+      }),
     };
   });
 }
@@ -3888,10 +3745,9 @@ async function sortTasks(taskListId: string) {
   await enqueueTaskListMutation(taskListId, async () => {
     const taskList = await getTaskListData(taskListId);
     const tasks = getOrderedTasks(taskList);
-    const sortedTasks = getAutoSortedTasks(tasks);
     return {
       committed: updateDoc(doc(getDbInstance(), "taskLists", taskListId), {
-        ...buildTaskUpdateData({ previousTasks: tasks, tasks: sortedTasks }),
+        ...buildTaskUpdateData(tasks, getAutoSortedTasks(tasks)),
         updatedAt: Date.now(),
       }),
     };
@@ -3905,14 +3761,12 @@ async function updateTasksOrder(
 ) {
   await enqueueTaskListMutation(taskListId, async () => {
     const taskList = await getTaskListData(taskListId);
-    const tasks = autoSort
-      ? getOrderedTasks(taskList, true)
-      : getOrderedTasks(taskList);
+    const tasks = getOrderedTasks(taskList, autoSort);
     const nextTasks = reorderTasksByIds(tasks, orderedTaskIds, autoSort);
     if (!nextTasks) return;
     return {
       committed: updateDoc(doc(getDbInstance(), "taskLists", taskListId), {
-        ...buildTaskUpdateData({ previousTasks: tasks, tasks: nextTasks }),
+        ...buildTaskUpdateData(tasks, nextTasks),
         updatedAt: Date.now(),
       }),
     };
@@ -4071,7 +3925,7 @@ async function fetchTaskListIdByShareCode(shareCode: string) {
       ? assertShareCodeStore(snapshot.data(), normalizedCode).taskListId
       : null;
   } catch (error) {
-    if (isCodedError(error) && error.code === "permission-denied") return null;
+    if (isPermissionDenied(error)) return null;
     throw error;
   }
 }
@@ -4082,7 +3936,7 @@ async function addSharedTaskListToOrder(taskListId: string, shareCode: string) {
   if (!normalizedCode) throw new Error("Invalid share code");
   if (!isSafeId(taskListId)) throw new Error("Invalid task list ID");
   await enqueueTaskListMutations(
-    [taskListId, `taskListOrder:${uid}`],
+    [taskListId, taskListOrderQueueKey(uid)],
     async () => {
       const db = getDbInstance();
       const taskListRef = doc(db, "taskLists", taskListId);
@@ -4095,7 +3949,7 @@ async function addSharedTaskListToOrder(taskListId: string, shareCode: string) {
           getMemberKey(uid),
         ]);
       const taskListOrder = taskListOrderSnapshot.exists()
-        ? assertTaskListOrderStore(taskListOrderSnapshot.data(), uid)
+        ? assertTaskListOrderStore(taskListOrderSnapshot.data())
         : null;
       if (
         taskListOrder &&
@@ -4106,21 +3960,14 @@ async function addSharedTaskListToOrder(taskListId: string, shareCode: string) {
       ) {
         return;
       }
-      const nextOrder =
-        Math.max(
-          0,
-          ...(taskListOrder ? getOrderedTaskListOrders(taskListOrder) : []),
-        ) + 1;
       const now = Date.now();
       const batch = writeBatch(db);
-      batch.set(
+      appendToTaskListOrder(
+        batch,
         taskListOrderRef,
-        {
-          [taskListId]: { order: nextOrder },
-          updatedAt: now,
-          ...(taskListOrder ? {} : { createdAt: now }),
-        },
-        { merge: true },
+        taskListOrder,
+        taskListId,
+        now,
       );
       if (!membershipSnapshot.exists()) {
         batch.set(membershipRef, {
@@ -4147,11 +3994,8 @@ async function removeShareCode(taskListId: string) {
       const snapshot = await getDocFromServer(doc(db, "taskLists", taskListId));
       const taskList = assertTaskListStore(snapshot.data(), taskListId);
       if (!taskList.shareCode) return;
-      const normalizedCode = normalizeShareCode(taskList.shareCode);
       const batch = writeBatch(db);
-      if (normalizedCode) {
-        batch.delete(doc(db, "shareCodes", normalizedCode));
-      }
+      deleteShareCodeDoc(batch, db, taskList.shareCode);
       batch.update(doc(db, "taskLists", taskListId), {
         shareCode: null,
         updatedAt: Date.now(),
@@ -4188,9 +4032,8 @@ async function generateShareCode(taskListId: string): Promise<string> {
           const shareCodeExists = await getDocFromServer(shareCodeRef).then(
             (shareCodeSnapshot) => shareCodeSnapshot.exists(),
             (error: unknown) => {
-              if (isCodedError(error) && error.code === "permission-denied") {
-                return true;
-              }
+              // 他のリストが使っている共有コードは読めないため、使用中として扱う
+              if (isPermissionDenied(error)) return true;
               throw error;
             },
           );
@@ -4200,12 +4043,7 @@ async function generateShareCode(taskListId: string): Promise<string> {
           );
           const taskList = assertTaskListStore(snapshot.data(), taskListId);
           const batch = writeBatch(db);
-          if (taskList.shareCode) {
-            const previousShareCode = normalizeShareCode(taskList.shareCode);
-            if (previousShareCode) {
-              batch.delete(doc(db, "shareCodes", previousShareCode));
-            }
-          }
+          deleteShareCodeDoc(batch, db, taskList.shareCode);
           batch.set(shareCodeRef, {
             taskListId,
             createdAt: Date.now(),
@@ -4566,6 +4404,7 @@ window.addEventListener("popstate", () => {
     .slice(getDialogHistoryDepth(window.history.state))
     .reverse()
     .forEach((closer) => closer.current());
+  scheduleDialogHistorySync();
 });
 
 function useRetainedWhileClosing<T>(value: T | null): T | null {
@@ -4591,7 +4430,10 @@ function Dialog({
     openDialogClosers.push(closer);
     scheduleDialogHistorySync();
     return () => {
-      openDialogClosers.splice(openDialogClosers.indexOf(closer), 1);
+      const index = openDialogClosers.indexOf(closer);
+      if (index >= 0) {
+        openDialogClosers.splice(index, 1);
+      }
       scheduleDialogHistorySync();
     };
   }, [open]);
@@ -4725,19 +4567,6 @@ type SettingsViewProps = {
   onOpenLicenses?: () => void;
 };
 
-type SelectRowProps = {
-  disabled: boolean;
-  id: string;
-  label: string;
-  onChange: (value: string) => void;
-  options: Array<{ value: string; label: string }>;
-  value: string;
-};
-
-type SettingsSectionProps = {
-  children: ReactNode;
-};
-
 function BackButton({ onBack }: { onBack?: () => void }) {
   const { t } = useTranslation();
   return (
@@ -4813,7 +4642,6 @@ function ConfirmDialog({
           <DialogClose asChild>
             <button
               type="button"
-              onClick={onClose}
               disabled={disabled}
               className={BUTTON_SECONDARY_CLASS}
             >
@@ -5036,7 +4864,13 @@ function ApiTokensDialog({
               className="ll-field ll-font-mono ll-min-w-0"
             />
           </label>
-          <div className="ll-flex ll-flex-col ll-gap-2">
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void handleCreate();
+            }}
+            className="ll-flex ll-flex-col ll-gap-2"
+          >
             <label htmlFor="api-token-name" className="ll-field-label">
               {t("settings.apiTokens.nameLabel")}
             </label>
@@ -5052,8 +4886,7 @@ function ApiTokensDialog({
                 className="ll-field ll-min-w-0"
               />
               <button
-                type="button"
-                onClick={() => void handleCreate()}
+                type="submit"
                 disabled={pendingAction !== null || !isOnline}
                 className={BUTTON_PRIMARY_CLASS}
               >
@@ -5063,7 +4896,7 @@ function ApiTokensDialog({
               </button>
             </div>
             {isOnline ? null : <ConnectionRequiredNote className="" />}
-          </div>
+          </form>
           <div className="ll-flex ll-flex-col">
             <h3 className="ll-settings-heading">
               {t("settings.apiTokens.listTitle")}
@@ -5133,7 +4966,7 @@ function ApiTokensDialog({
   );
 }
 
-function SettingsSection({ children }: SettingsSectionProps) {
+function SettingsSection({ children }: { children: ReactNode }) {
   return (
     <section className="ll-rounded-xl ll-bg-white-b ll-px-4 ll-py-3 ll-dark-bg-gray-900b">
       {children}
@@ -5141,20 +4974,28 @@ function SettingsSection({ children }: SettingsSectionProps) {
   );
 }
 
-function SelectRow({
+function SelectRow<T extends string>({
   disabled,
   id,
   label,
   onChange,
   options,
   value,
-}: SelectRowProps) {
+}: {
+  disabled: boolean;
+  id: string;
+  label: string;
+  onChange: (value: T) => void;
+  options: ReadonlyArray<{ value: T; label: string }>;
+  value: T;
+}) {
   return (
     <label
       htmlFor={id}
-      className={`ll-settings-row ll-transition ll-focus-within-outline-1 ll-focus-within-outline-2 ll-focus-within-outline-offset-2 ll-focus-within-outline-gray-300 ll-dark-focus-within-outline-gray-700 ${
-        disabled ? "ll-opacity-50" : ""
-      }`}
+      className={clsx(
+        "ll-settings-row ll-transition ll-focus-within-outline-2 ll-focus-within-outline-offset-2 ll-focus-within-outline-gray-300 ll-dark-focus-within-outline-gray-700",
+        disabled && "ll-opacity-50",
+      )}
     >
       <span className="ll-min-w-0 ll-flex-1">{label}</span>
       <span className="ll-settings-select-wrap">
@@ -5162,7 +5003,12 @@ function SelectRow({
           id={id}
           value={value}
           disabled={disabled}
-          onChange={(event) => onChange(event.target.value)}
+          onChange={(event) => {
+            const option = options.find(
+              (candidate) => candidate.value === event.target.value,
+            );
+            if (option) onChange(option.value);
+          }}
           className="ll-settings-select ll-text-sm ll-text-gray-900 ll-dark-text-gray-50"
         >
           {options.map((option) => (
@@ -5173,6 +5019,98 @@ function SelectRow({
         </select>
       </span>
     </label>
+  );
+}
+
+function SettingsSwitchRow({
+  name,
+  title,
+  description,
+  checked,
+  disabled,
+  onChange,
+}: {
+  name: string;
+  title: string;
+  description: string;
+  checked: boolean;
+  disabled: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label
+      className={clsx(
+        "ll-flex ll-cursor-pointer ll-items-center ll-justify-between ll-gap-4 ll-border-t ll-border-gray-300 ll-py-3 ll-transition ll-focus-within-outline-2 ll-focus-within-outline-offset-2 ll-focus-within-outline-gray-300 ll-dark-border-gray-700 ll-dark-focus-within-outline-gray-700",
+        disabled && "ll-opacity-50",
+      )}
+    >
+      <input
+        type="checkbox"
+        name={name}
+        role="switch"
+        aria-checked={checked}
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+        disabled={disabled}
+        className="ll-peer ll-sr-only"
+      />
+      <span className="ll-flex ll-flex-col ll-gap-0x5">
+        <span className="ll-text-sm ll-font-medium ll-text-gray-900 ll-dark-text-gray-50">
+          {title}
+        </span>
+        <span className="ll-text-xs ll-text-gray-600 ll-dark-text-gray-300">
+          {description}
+        </span>
+      </span>
+      <SwitchTrack checked={checked} />
+    </label>
+  );
+}
+
+function SwitchTrack({ checked }: { checked: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={clsx(
+        "ll-settings-toggle ll-relative ll-inline-flex ll-h-7 ll-w-12 ll-items-center ll-rounded-full ll-border",
+        checked
+          ? "ll-border-gray-900 ll-bg-gray-900 ll-dark-border-gray-50 ll-dark-bg-gray-50"
+          : "ll-border-gray-300 ll-bg-gray-300 ll-dark-border-gray-700 ll-dark-bg-gray-900",
+      )}
+    >
+      <span
+        data-checked={checked ? "true" : "false"}
+        className="ll-settings-toggle-thumb ll-inline-block ll-h-5 ll-w-5 ll-rounded-full ll-bg-white-b ll-shadow-sm ll-dark-bg-gray-950"
+      />
+    </span>
+  );
+}
+
+function SettingsNavRow({
+  children,
+  onClick,
+  disabled,
+}: {
+  children: ReactNode;
+  onClick?: () => void;
+  disabled: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className="ll-settings-row"
+    >
+      {children}
+      <AppIcon
+        name="chevron-right"
+        size={20}
+        className="ll-muted-icon"
+        aria-hidden="true"
+        focusable="false"
+      />
+    </button>
   );
 }
 
@@ -5206,15 +5144,17 @@ function SettingsView({
   const [apiTokensDialogKey, setApiTokensDialogKey] = useState(0);
 
   const updateSetting = (
-    next: {
-      theme?: Theme;
-      language?: Language;
-      taskInsertPosition?: TaskInsertPosition;
-      autoSort?: boolean;
-      notifySharedListUpdates?: boolean;
-      hapticsEnabled?: boolean;
-      startupView?: StartupView;
-    },
+    next: Partial<
+      Pick<
+        Settings,
+        | "theme"
+        | "language"
+        | "taskInsertPosition"
+        | "autoSort"
+        | "hapticsEnabled"
+        | "startupView"
+      >
+    >,
     onFailure?: () => void,
   ): boolean => {
     setError(null);
@@ -5315,6 +5255,8 @@ function SettingsView({
 
     try {
       await signOut(settings?.notificationToken !== undefined);
+      writeLastUid(null);
+      clearStartupSnapshot();
       logAppEvent("sign_out");
       window.location.assign("/");
     } catch (err) {
@@ -5336,6 +5278,8 @@ function SettingsView({
       await deleteAccount(deletePassword);
       setDeletePassword("");
       setShowDeleteConfirm(false);
+      writeLastUid(null);
+      clearStartupSnapshot();
       logAppEvent("delete_account");
       window.location.assign("/");
     } catch (err) {
@@ -5383,7 +5327,8 @@ function SettingsView({
     (!settings && settingsStatus !== "error");
   const actionsDisabled =
     isLoading || pendingAction !== null || isChangingEmail;
-  const settingsDisabled = isLoading || actionsDisabled;
+  const notificationsDisabled =
+    actionsDisabled || !isOnline || isUpdatingNotifications;
   const signOutLabel =
     pendingAction === "signOut"
       ? t("settings.signingOut")
@@ -5396,20 +5341,16 @@ function SettingsView({
     value: language,
     label: LANGUAGE_DISPLAY_NAMES[language],
   }));
-  const themeOptions = [
-    { value: "system", label: t("settings.theme.system") },
-    { value: "light", label: t("settings.theme.light") },
-    { value: "dark", label: t("settings.theme.dark") },
-  ] as const;
-  const taskInsertPositionOptions = [
-    { value: "top", label: t("settings.taskInsertPosition.top") },
-    { value: "bottom", label: t("settings.taskInsertPosition.bottom") },
-  ] as const;
-  const startupViewOptions = [
-    { value: "taskList", label: t("settings.startupView.taskList") },
-    { value: "calendar", label: t("settings.startupView.calendar") },
-    { value: "taskLists", label: t("settings.startupView.taskLists") },
-  ] as const;
+  const themeOptions = (["system", "light", "dark"] as const).map((value) => ({
+    value,
+    label: t(`settings.theme.${value}`),
+  }));
+  const taskInsertPositionOptions = (["top", "bottom"] as const).map(
+    (value) => ({ value, label: t(`settings.taskInsertPosition.${value}`) }),
+  );
+  const startupViewOptions = (
+    ["taskList", "calendar", "taskLists"] as const
+  ).map((value) => ({ value, label: t(`settings.startupView.${value}`) }));
 
   const skeletonSelect = (
     <div className="ll-h-5 ll-w-32 ll-animate-pulse ll-rounded ll-bg-gray-300 ll-dark-bg-gray-700" />
@@ -5459,21 +5400,12 @@ function SettingsView({
                   </div>
                   <div className="ll-border-t ll-border-gray-300 ll-dark-border-gray-700" />
                   {!showEmailChangeForm && (
-                    <button
-                      type="button"
+                    <SettingsNavRow
                       onClick={() => setShowEmailChangeForm(true)}
                       disabled={actionsDisabled || !isOnline}
-                      className="ll-settings-row"
                     >
                       {t("settings.emailChange.title")}
-                      <AppIcon
-                        name="chevron-right"
-                        size={20}
-                        className="ll-muted-icon"
-                        aria-hidden="true"
-                        focusable="false"
-                      />
-                    </button>
+                    </SettingsNavRow>
                   )}
                   {!isOnline && <ConnectionRequiredNote />}
                   {showEmailChangeForm && (
@@ -5483,7 +5415,13 @@ function SettingsView({
                           {t("settings.emailChange.successMessage")}
                         </Alert>
                       ) : (
-                        <>
+                        <form
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            void handleEmailChangeSubmit();
+                          }}
+                          className="ll-flex ll-flex-col ll-gap-3"
+                        >
                           {emailChangeError && (
                             <Alert variant="error">{emailChangeError}</Alert>
                           )}
@@ -5516,8 +5454,7 @@ function SettingsView({
                               {t("common.cancel")}
                             </button>
                             <button
-                              type="button"
-                              onClick={() => void handleEmailChangeSubmit()}
+                              type="submit"
                               disabled={
                                 isChangingEmail || !newEmail.trim() || !isOnline
                               }
@@ -5528,7 +5465,7 @@ function SettingsView({
                                 : t("settings.emailChange.submitButton")}
                             </button>
                           </div>
-                        </>
+                        </form>
                       )}
                       {emailChangeSuccess && (
                         <button
@@ -5542,24 +5479,15 @@ function SettingsView({
                     </div>
                   )}
                   <div className="ll-border-t ll-border-gray-300 ll-dark-border-gray-700" />
-                  <button
-                    type="button"
+                  <SettingsNavRow
                     onClick={() => {
                       setApiTokensDialogKey((key) => key + 1);
                       setShowApiTokens(true);
                     }}
                     disabled={actionsDisabled}
-                    className="ll-settings-row"
                   >
                     {t("settings.apiTokens.title")}
-                    <AppIcon
-                      name="chevron-right"
-                      size={20}
-                      className="ll-muted-icon"
-                      aria-hidden="true"
-                      focusable="false"
-                    />
-                  </button>
+                  </SettingsNavRow>
                   <ApiTokensDialog
                     key={apiTokensDialogKey}
                     open={showApiTokens}
@@ -5581,43 +5509,33 @@ function SettingsView({
                         id="settings-language"
                         label={t("settings.language.title")}
                         value={settings.language}
-                        disabled={settingsDisabled}
-                        options={[...languageOptions]}
-                        onChange={(next) =>
-                          void handleLanguageChange(next as Language)
-                        }
+                        disabled={actionsDisabled}
+                        options={languageOptions}
+                        onChange={handleLanguageChange}
                       />
                       <SelectRow
                         id="settings-theme"
                         label={t("settings.theme.title")}
                         value={settings.theme}
-                        disabled={settingsDisabled}
-                        options={[...themeOptions]}
-                        onChange={(next) =>
-                          void handleThemeChange(next as Theme)
-                        }
+                        disabled={actionsDisabled}
+                        options={themeOptions}
+                        onChange={handleThemeChange}
                       />
                       <SelectRow
                         id="settings-startup-view"
                         label={t("settings.startupView.title")}
                         value={settings.startupView}
-                        disabled={settingsDisabled}
-                        options={[...startupViewOptions]}
-                        onChange={(next) =>
-                          void handleStartupViewChange(next as StartupView)
-                        }
+                        disabled={actionsDisabled}
+                        options={startupViewOptions}
+                        onChange={handleStartupViewChange}
                       />
                       <SelectRow
                         id="settings-task-insert-position"
                         label={t("settings.taskInsertPosition.title")}
                         value={settings.taskInsertPosition}
-                        disabled={settingsDisabled}
-                        options={[...taskInsertPositionOptions]}
-                        onChange={(next) =>
-                          void handleTaskInsertPositionChange(
-                            next as TaskInsertPosition,
-                          )
-                        }
+                        disabled={actionsDisabled}
+                        options={taskInsertPositionOptions}
+                        onChange={handleTaskInsertPositionChange}
                       />
                     </>
                   ) : (
@@ -5637,184 +5555,47 @@ function SettingsView({
                     ))
                   )}
                 </div>
-                <label
-                  className={`ll-flex ll-cursor-pointer ll-items-center ll-justify-between ll-gap-4 ll-border-t ll-border-gray-300 ll-py-3 ll-transition ll-focus-within-outline-1 ll-focus-within-outline-2 ll-focus-within-outline-offset-2 ll-focus-within-outline-gray-300 ll-dark-border-gray-700 ll-dark-focus-within-outline-gray-700 ${
-                    settingsDisabled ? "ll-opacity-50" : ""
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    name="autoSort"
-                    role="switch"
-                    aria-checked={settings?.autoSort ?? true}
-                    checked={settings?.autoSort ?? true}
-                    onChange={(event) =>
-                      void handleAutoSortChange(event.target.checked)
-                    }
-                    disabled={settingsDisabled}
-                    className="ll-peer ll-sr-only"
-                  />
-                  <span className="ll-flex ll-flex-col ll-gap-0x5">
-                    <span className="ll-text-sm ll-font-medium ll-text-gray-900 ll-dark-text-gray-50">
-                      {t("settings.autoSort.title")}
-                    </span>
-                    <span className="ll-text-xs ll-text-gray-600 ll-dark-text-gray-300">
-                      {t("settings.autoSort.enable")}
-                    </span>
-                  </span>
-                  <span
-                    aria-hidden="true"
-                    className={`ll-settings-toggle ll-relative ll-inline-flex ll-h-7 ll-w-12 ll-items-center ll-rounded-full ll-border ${
-                      settings?.autoSort
-                        ? "ll-border-gray-900 ll-bg-gray-900 ll-dark-border-gray-50 ll-dark-bg-gray-50"
-                        : "ll-border-gray-300 ll-bg-gray-300 ll-dark-border-gray-700 ll-dark-bg-gray-900"
-                    }`}
-                  >
-                    <span
-                      data-checked={settings?.autoSort ? "true" : "false"}
-                      className="ll-settings-toggle-thumb ll-inline-block ll-h-5 ll-w-5 ll-rounded-full ll-bg-white-b ll-shadow-sm ll-dark-bg-gray-950"
-                    />
-                  </span>
-                </label>
+                <SettingsSwitchRow
+                  name="autoSort"
+                  title={t("settings.autoSort.title")}
+                  description={t("settings.autoSort.enable")}
+                  checked={settings?.autoSort ?? true}
+                  disabled={actionsDisabled}
+                  onChange={handleAutoSortChange}
+                />
                 {supportsHaptics() ? (
-                  <label
-                    className={`ll-flex ll-cursor-pointer ll-items-center ll-justify-between ll-gap-4 ll-border-t ll-border-gray-300 ll-py-3 ll-transition ll-focus-within-outline-1 ll-focus-within-outline-2 ll-focus-within-outline-offset-2 ll-focus-within-outline-gray-300 ll-dark-border-gray-700 ll-dark-focus-within-outline-gray-700 ${
-                      settingsDisabled ? "ll-opacity-50" : ""
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      name="hapticsEnabled"
-                      role="switch"
-                      aria-checked={settings?.hapticsEnabled ?? false}
-                      checked={settings?.hapticsEnabled ?? false}
-                      onChange={(event) =>
-                        handleHapticsChange(event.target.checked)
-                      }
-                      disabled={settingsDisabled}
-                      className="ll-peer ll-sr-only"
-                    />
-                    <span className="ll-flex ll-flex-col ll-gap-0x5">
-                      <span className="ll-text-sm ll-font-medium ll-text-gray-900 ll-dark-text-gray-50">
-                        {t("settings.haptics.title")}
-                      </span>
-                      <span className="ll-text-xs ll-text-gray-600 ll-dark-text-gray-300">
-                        {t("settings.haptics.enable")}
-                      </span>
-                    </span>
-                    <span
-                      aria-hidden="true"
-                      className={`ll-settings-toggle ll-relative ll-inline-flex ll-h-7 ll-w-12 ll-items-center ll-rounded-full ll-border ${
-                        settings?.hapticsEnabled
-                          ? "ll-border-gray-900 ll-bg-gray-900 ll-dark-border-gray-50 ll-dark-bg-gray-50"
-                          : "ll-border-gray-300 ll-bg-gray-300 ll-dark-border-gray-700 ll-dark-bg-gray-900"
-                      }`}
-                    >
-                      <span
-                        data-checked={
-                          settings?.hapticsEnabled ? "true" : "false"
-                        }
-                        className="ll-settings-toggle-thumb ll-inline-block ll-h-5 ll-w-5 ll-rounded-full ll-bg-white-b ll-shadow-sm ll-dark-bg-gray-950"
-                      />
-                    </span>
-                  </label>
+                  <SettingsSwitchRow
+                    name="hapticsEnabled"
+                    title={t("settings.haptics.title")}
+                    description={t("settings.haptics.enable")}
+                    checked={settings?.hapticsEnabled ?? false}
+                    disabled={actionsDisabled}
+                    onChange={handleHapticsChange}
+                  />
                 ) : null}
-                <label
-                  className={`ll-flex ll-cursor-pointer ll-items-center ll-justify-between ll-gap-4 ll-border-t ll-border-gray-300 ll-py-3 ll-transition ll-dark-border-gray-700 ${
-                    settingsDisabled || !isOnline || isUpdatingNotifications
-                      ? "ll-opacity-50"
-                      : ""
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    name="notifySharedListUpdates"
-                    role="switch"
-                    aria-checked={settings?.notifySharedListUpdates ?? false}
-                    checked={settings?.notifySharedListUpdates ?? false}
-                    onChange={(event) =>
-                      void handleNotificationsChange(
-                        "notifySharedListUpdates",
-                        event.target.checked,
-                      )
-                    }
-                    disabled={
-                      settingsDisabled || !isOnline || isUpdatingNotifications
-                    }
-                    className="ll-peer ll-sr-only"
-                  />
-                  <span className="ll-flex ll-flex-col ll-gap-0x5">
-                    <span className="ll-text-sm ll-font-medium ll-text-gray-900 ll-dark-text-gray-50">
-                      {t("settings.notifications.title")}
-                    </span>
-                    <span className="ll-text-xs ll-text-gray-600 ll-dark-text-gray-300">
-                      {t("settings.notifications.enable")}
-                    </span>
-                  </span>
-                  <span
-                    aria-hidden="true"
-                    className={`ll-settings-toggle ll-relative ll-inline-flex ll-h-7 ll-w-12 ll-items-center ll-rounded-full ll-border ${
-                      settings?.notifySharedListUpdates
-                        ? "ll-border-gray-900 ll-bg-gray-900 ll-dark-border-gray-50 ll-dark-bg-gray-50"
-                        : "ll-border-gray-300 ll-bg-gray-300 ll-dark-border-gray-700 ll-dark-bg-gray-900"
-                    }`}
-                  >
-                    <span
-                      data-checked={
-                        settings?.notifySharedListUpdates ? "true" : "false"
-                      }
-                      className="ll-settings-toggle-thumb ll-inline-block ll-h-5 ll-w-5 ll-rounded-full ll-bg-white-b ll-shadow-sm ll-dark-bg-gray-950"
-                    />
-                  </span>
-                </label>
-                <label
-                  className={`ll-flex ll-cursor-pointer ll-items-center ll-justify-between ll-gap-4 ll-border-t ll-border-gray-300 ll-py-3 ll-transition ll-dark-border-gray-700 ${
-                    settingsDisabled || !isOnline || isUpdatingNotifications
-                      ? "ll-opacity-50"
-                      : ""
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    name="notifyReminders"
-                    role="switch"
-                    aria-checked={settings?.notifyReminders ?? false}
-                    checked={settings?.notifyReminders ?? false}
-                    onChange={(event) =>
-                      void handleNotificationsChange(
-                        "notifyReminders",
-                        event.target.checked,
-                      )
-                    }
-                    disabled={
-                      settingsDisabled || !isOnline || isUpdatingNotifications
-                    }
-                    className="ll-peer ll-sr-only"
-                  />
-                  <span className="ll-flex ll-flex-col ll-gap-0x5">
-                    <span className="ll-text-sm ll-font-medium ll-text-gray-900 ll-dark-text-gray-50">
-                      {t("settings.reminderNotifications.title")}
-                    </span>
-                    <span className="ll-text-xs ll-text-gray-600 ll-dark-text-gray-300">
-                      {t("settings.reminderNotifications.enable")}
-                    </span>
-                  </span>
-                  <span
-                    aria-hidden="true"
-                    className={`ll-settings-toggle ll-relative ll-inline-flex ll-h-7 ll-w-12 ll-items-center ll-rounded-full ll-border ${
-                      settings?.notifyReminders
-                        ? "ll-border-gray-900 ll-bg-gray-900 ll-dark-border-gray-50 ll-dark-bg-gray-50"
-                        : "ll-border-gray-300 ll-bg-gray-300 ll-dark-border-gray-700 ll-dark-bg-gray-900"
-                    }`}
-                  >
-                    <span
-                      data-checked={
-                        settings?.notifyReminders ? "true" : "false"
-                      }
-                      className="ll-settings-toggle-thumb ll-inline-block ll-h-5 ll-w-5 ll-rounded-full ll-bg-white-b ll-shadow-sm ll-dark-bg-gray-950"
-                    />
-                  </span>
-                </label>
+                <SettingsSwitchRow
+                  name="notifySharedListUpdates"
+                  title={t("settings.notifications.title")}
+                  description={t("settings.notifications.enable")}
+                  checked={settings?.notifySharedListUpdates ?? false}
+                  disabled={notificationsDisabled}
+                  onChange={(enabled) =>
+                    void handleNotificationsChange(
+                      "notifySharedListUpdates",
+                      enabled,
+                    )
+                  }
+                />
+                <SettingsSwitchRow
+                  name="notifyReminders"
+                  title={t("settings.reminderNotifications.title")}
+                  description={t("settings.reminderNotifications.enable")}
+                  checked={settings?.notifyReminders ?? false}
+                  disabled={notificationsDisabled}
+                  onChange={(enabled) =>
+                    void handleNotificationsChange("notifyReminders", enabled)
+                  }
+                />
                 {!isOnline && <ConnectionRequiredNote />}
               </fieldset>
             </SettingsSection>
@@ -5830,21 +5611,12 @@ function SettingsView({
                       {index > 0 ? (
                         <div className="ll-border-t ll-border-gray-300 ll-dark-border-gray-700" />
                       ) : null}
-                      <button
-                        type="button"
+                      <SettingsNavRow
                         onClick={onOpenLicenses}
                         disabled={!onOpenLicenses}
-                        className="ll-settings-row"
                       >
                         {t(`settings.licenses.${key}`)}
-                        <AppIcon
-                          name="chevron-right"
-                          size={20}
-                          className="ll-muted-icon"
-                          aria-hidden="true"
-                          focusable="false"
-                        />
-                      </button>
+                      </SettingsNavRow>
                     </Fragment>
                   ),
                 )}
@@ -6118,7 +5890,6 @@ function useDocumentTitle(pageTitle: string | null | undefined) {
   }, [pageTitle, t]);
 }
 
-// pages/404.tsx
 function NotFoundPage() {
   const { t } = useTranslation();
   useDocumentTitle(t("pages.notFound.title"));
@@ -6133,7 +5904,6 @@ function NotFoundPage() {
   );
 }
 
-// pages/500.tsx
 function ServerErrorPage() {
   const { t } = useTranslation();
   useDocumentTitle(t("pages.serverError.title"));
@@ -6149,7 +5919,6 @@ function ServerErrorPage() {
   );
 }
 
-// pages/app.tsx
 const COLORS: readonly ColorOption[] = [
   {
     value: null,
@@ -6294,47 +6063,65 @@ type DatedTask = {
 const getDatedTaskId = (task: DatedTask): string =>
   `${task.taskListId}:${task.task.id}`;
 
+function toDatedTask(
+  taskList: TaskList,
+  task: Task,
+  taskListIndex: number,
+  taskIndex: number,
+): DatedTask {
+  const dateValue = parseTaskDateValue(task.date) ?? null;
+  return {
+    taskListId: taskList.id,
+    taskListName: taskList.name,
+    taskListBackground: taskList.background,
+    task,
+    dateValue,
+    dateKey: dateValue ? formatDate(dateValue) : "",
+    taskListIndex,
+    taskIndex,
+  };
+}
+
 type OptimisticDatedTaskOverride = {
   revision: number;
   task: DatedTask | null;
 };
 
-const TASK_LISTS_ROUTE = "/task-lists";
-const SETTINGS_ROUTE = "/settings";
-const SETTINGS_LICENSES_ROUTE = "/settings/licenses";
-const CALENDAR_ROUTE = "/calendar";
-const REMINDERS_ROUTE = "/reminders";
+type RouteView = Exclude<AppView, "detail">;
+
+const ROUTE_PATHS: Record<RouteView, string> = {
+  taskLists: "/task-lists",
+  settings: "/settings",
+  licenses: "/settings/licenses",
+  calendar: "/calendar",
+  reminders: "/reminders",
+};
+const ROUTE_VIEWS: RouteView[] = [
+  "taskLists",
+  "settings",
+  "licenses",
+  "calendar",
+  "reminders",
+];
 
 type KnownAppHashRoute =
-  | { view: "taskLists" | "settings" | "licenses" | "calendar" | "reminders" }
-  | { view: "detail"; taskListId: string };
+  { view: RouteView } | { view: "detail"; taskListId: string };
 type AppHashRoute = KnownAppHashRoute | { view: "unknown" };
 
 const parseAppHashRoute = (hash: string): AppHashRoute => {
-  const normalizedHash = hash.startsWith("#") ? hash.slice(1) : hash;
-  if (!normalizedHash) return { view: "unknown" };
-  if (normalizedHash === TASK_LISTS_ROUTE) return { view: "taskLists" };
-  if (normalizedHash === SETTINGS_LICENSES_ROUTE) return { view: "licenses" };
-  if (normalizedHash === SETTINGS_ROUTE) return { view: "settings" };
-  if (normalizedHash === CALENDAR_ROUTE) return { view: "calendar" };
-  if (normalizedHash === REMINDERS_ROUTE) return { view: "reminders" };
-
-  const detailPrefix = `${TASK_LISTS_ROUTE}/`;
-  if (normalizedHash.startsWith(detailPrefix)) {
-    const encodedTaskListId = normalizedHash.slice(detailPrefix.length);
-    if (!encodedTaskListId) return { view: "unknown" };
-
-    try {
-      const taskListId = decodeURIComponent(encodedTaskListId);
-      return isSafeId(taskListId)
-        ? { view: "detail", taskListId }
-        : { view: "unknown" };
-    } catch {
-      return { view: "unknown" };
-    }
+  const path = hash.startsWith("#") ? hash.slice(1) : hash;
+  const view = ROUTE_VIEWS.find((candidate) => ROUTE_PATHS[candidate] === path);
+  if (view) return { view };
+  const detailPrefix = `${ROUTE_PATHS.taskLists}/`;
+  if (!path.startsWith(detailPrefix)) return { view: "unknown" };
+  try {
+    const taskListId = decodeURIComponent(path.slice(detailPrefix.length));
+    return isSafeId(taskListId)
+      ? { view: "detail", taskListId }
+      : { view: "unknown" };
+  } catch {
+    return { view: "unknown" };
   }
-
-  return { view: "unknown" };
 };
 
 type AppHeaderProps = {
@@ -6394,18 +6181,14 @@ const detectRtlScrollMode = (): RtlScrollMode => {
   child.style.height = "1px";
   container.appendChild(child);
   document.body.appendChild(container);
-
-  const initial = container.scrollLeft;
-  if (initial > 0) {
+  if (container.scrollLeft > 0) {
     rtlScrollModeCache = "positive-descending";
-    document.body.removeChild(container);
-    return rtlScrollModeCache;
+  } else {
+    container.scrollLeft = 1;
+    rtlScrollModeCache =
+      container.scrollLeft === 0 ? "negative" : "positive-ascending";
   }
-
-  container.scrollLeft = 1;
-  rtlScrollModeCache =
-    container.scrollLeft === 0 ? "negative" : "positive-ascending";
-  document.body.removeChild(container);
+  container.remove();
   return rtlScrollModeCache;
 };
 
@@ -6454,7 +6237,7 @@ function Carousel({
   onScrollStart,
   onScrollEnd,
 }: {
-  children: React.ReactNode;
+  children: ReactNode;
   index: number;
   onIndexChange: (index: number) => void;
   direction?: CarouselDirection;
@@ -6667,7 +6450,7 @@ function Carousel({
         ref={containerRef}
         onScroll={scrollEnabled ? handleScroll : undefined}
         className={clsx(
-          "ll-relative ll-flex ll-w-full ll-snap-x ll-snap-mandatory no-scrollbar ll-scroll-smooth",
+          "ll-relative ll-flex ll-w-full ll-snap-x ll-snap-mandatory ll-scroll-smooth",
           fitContent ? "ll-flex-1" : "ll-h-full",
           scrollEnabled
             ? "ll-overflow-x-auto ll-overflow-y-hidden"
@@ -6720,15 +6503,11 @@ const reconcileOptimisticItems = <T extends { id: string }>(
 ): T[] | null => {
   if (optimisticItems.length !== latestItems.length) return null;
 
-  const latestItemsById = new Map(
-    latestItems.map((item) => [item.id, item] as const),
+  const latestItemsById = new Map(latestItems.map((item) => [item.id, item]));
+  const nextItems = optimisticItems.flatMap(
+    (item) => latestItemsById.get(item.id) ?? [],
   );
-  const mergedItems = optimisticItems.map((item) =>
-    latestItemsById.get(item.id),
-  );
-  if (mergedItems.some((item) => item === undefined)) return null;
-
-  const nextItems = mergedItems as T[];
+  if (nextItems.length !== latestItems.length) return null;
   return nextItems.every((item, index) => item.id === latestItems[index]?.id)
     ? null
     : nextItems;
@@ -7024,6 +6803,7 @@ function TaskItemComponent({
   onEditingTextChange,
   onEditStart,
   onEditEnd,
+  onEditCancel,
   onToggle,
   onOpenTaskActions,
   onDragInteractionChange,
@@ -7038,6 +6818,7 @@ function TaskItemComponent({
   onEditingTextChange: (text: string) => void;
   onEditStart: (task: Task) => void;
   onEditEnd: (task: Task, text?: string) => void;
+  onEditCancel: (task: Task) => void;
   onToggle: (task: Task) => void;
   onOpenTaskActions?: (task: Task, trigger: HTMLButtonElement | null) => void;
   onDragInteractionChange?: (active: boolean) => void;
@@ -7055,7 +6836,6 @@ function TaskItemComponent({
   });
   const style = {
     scale: isDragging ? "1.03" : undefined,
-    transition: "opacity 180ms ease",
     opacity: isDragging ? 0.8 : 1,
   };
   const [isHandlePointerDown, setIsHandlePointerDown] = useState(false);
@@ -7075,6 +6855,21 @@ function TaskItemComponent({
     ? t("pages.tasklist.unpinTask")
     : dateTitle;
   const taskAriaLabelFallback = dateDisplayValue ?? t("pages.tasklist.noDate");
+  const textToneClassName = task.completed
+    ? "ll-font-medium ll-muted-text"
+    : clsx(
+        "ll-text-gray-900 ll-dark-text-gray-50",
+        task.pinned ? "ll-font-bold" : "ll-font-medium",
+      );
+  const textClassName = clsx(
+    "ll-task-row-text ll-task-text-wrap ll-flex ll-min-h-12 ll-min-w-0 ll-w-full ll-items-center ll-text-start ll-leading-7",
+    textToneClassName,
+  );
+  const textContent = (
+    <span className="ll-min-w-0">
+      <span className="ll-task-strike">{task.text}</span>
+    </span>
+  );
 
   useEffect(() => {
     if (!isHandlePointerDown) return;
@@ -7135,7 +6930,7 @@ function TaskItemComponent({
             if (event.pointerType === "mouse" && event.button !== 0) return;
             setIsHandlePointerDown(true);
           }}
-          className="ll-task-row-handle ll-muted-icon ll-flex ll-h-12 ll-w-12 ll-shrink-0 ll-touch-none ll-items-center ll-justify-center ll-focus-visible-outline-1 ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2"
+          className="ll-task-row-handle ll-muted-icon ll-flex ll-h-12 ll-w-12 ll-shrink-0 ll-touch-none ll-items-center ll-justify-center ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2"
         >
           <AppIcon
             name="drag-indicator"
@@ -7153,11 +6948,14 @@ function TaskItemComponent({
           onChange={() => onToggle(task)}
           aria-labelledby={task.text.trim() ? taskTextId : undefined}
           aria-label={task.text.trim() ? undefined : taskAriaLabelFallback}
-          className="ll-peer ll-absolute ll-inset-0 ll-z-10 ll-h-full ll-w-full ll-cursor-pointer ll-opacity-0"
+          className={clsx(
+            "ll-peer ll-absolute ll-inset-0 ll-z-10 ll-h-full ll-w-full ll-opacity-0",
+            canEdit && "ll-cursor-pointer",
+          )}
         />
         <div
           data-completed={task.completed ? "true" : "false"}
-          className="ll-check-circle ll-task-completion-circle ll-flex ll-h-5 ll-w-5 ll-items-center ll-justify-center ll-rounded-full ll-border ll-bg-transparent ll-peer-checked-bg-gray-300 ll-peer-focus-visible-ring-2 ll-peer-focus-visible-ring-gray-600 ll-dark-peer-checked-bg-gray-700"
+          className="ll-check-circle ll-task-completion-circle ll-flex ll-h-5 ll-w-5 ll-items-center ll-justify-center ll-rounded-full ll-border ll-bg-transparent ll-peer-focus-visible-ring-2 ll-peer-focus-visible-ring-gray-600"
         />
       </div>
       <div
@@ -7189,45 +6987,43 @@ function TaskItemComponent({
                 event.preventDefault();
                 onEditEnd(task);
               }
-              if (event.key === "Escape") onEditEnd(task, task.text);
+              if (event.key === "Escape") {
+                event.preventDefault();
+                onEditCancel(task);
+              }
             }}
             autoFocus
             className={clsx(
               "ll-task-row-edit ll-task-text-wrap ll-min-w-0 ll-w-full ll-bg-transparent ll-leading-7 ll-focus-outline-none",
-              task.completed
-                ? "ll-muted-text ll-font-medium ll-line-through"
-                : "ll-text-gray-900 ll-dark-text-gray-50",
-              !task.completed &&
-                (task.pinned ? "ll-font-bold" : "ll-font-medium"),
+              textToneClassName,
+              task.completed && "ll-line-through",
             )}
           />
-        ) : (
+        ) : canEdit ? (
           <button
             id={taskTextId}
             type="button"
             data-completed={task.completed ? "true" : undefined}
             data-task-text=""
             aria-label={task.text.trim() ? undefined : taskAriaLabelFallback}
-            onClick={canEdit ? () => onEditStart(task) : undefined}
-            className={
-              task.completed
-                ? clsx(
-                    "ll-task-row-text ll-task-text-wrap ll-flex ll-min-h-12 ll-min-w-0 ll-w-full ll-items-center ll-border-0 ll-bg-transparent ll-p-0 ll-text-start ll-font-medium ll-leading-7 ll-muted-text",
-                    canEdit &&
-                      "ll-cursor-pointer ll-focus-visible-outline-1 ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-dark-focus-visible-outline-gray-300",
-                  )
-                : clsx(
-                    "ll-task-row-text ll-task-text-wrap ll-flex ll-min-h-12 ll-min-w-0 ll-w-full ll-items-center ll-border-0 ll-bg-transparent ll-p-0 ll-text-start ll-leading-7 ll-text-gray-900 ll-dark-text-gray-50",
-                    canEdit &&
-                      "ll-cursor-pointer ll-underline-offset-4 ll-hover-underline ll-focus-visible-outline-1 ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-dark-focus-visible-outline-gray-300",
-                    task.pinned ? "ll-font-bold" : "ll-font-medium",
-                  )
-            }
+            onClick={() => onEditStart(task)}
+            className={clsx(
+              textClassName,
+              "ll-cursor-pointer ll-border-0 ll-bg-transparent ll-p-0 ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-dark-focus-visible-outline-gray-300",
+              !task.completed && "ll-underline-offset-4 ll-hover-underline",
+            )}
           >
-            <span className="ll-min-w-0">
-              <span className="ll-task-strike">{task.text}</span>
-            </span>
+            {textContent}
           </button>
+        ) : (
+          <div
+            id={taskTextId}
+            data-completed={task.completed ? "true" : undefined}
+            data-task-text=""
+            className={textClassName}
+          >
+            {textContent}
+          </div>
         )}
       </div>
       {canEdit ? (
@@ -7237,7 +7033,7 @@ function TaskItemComponent({
           aria-label={taskActionLabel}
           title={taskActionLabel}
           onClick={() => onOpenTaskActions?.(task, actionButtonRef.current)}
-          className="ll-pressable ll-icon-btn ll-muted-icon ll-focus-visible-outline-1 ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-dark-focus-visible-outline-gray-300"
+          className="ll-pressable ll-icon-btn ll-muted-icon ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-dark-focus-visible-outline-gray-300"
         >
           <AppIcon
             name={task.pinned ? "push-pin" : "calendar-today"}
@@ -7263,12 +7059,14 @@ function TaskStateNotice({
     | "pages.tasklist.noTasks"
     | "pages.tasklist.allCompleted"
     | "app.emptyState"
-    | "app.calendarNoDatedTasks";
+    | "app.calendarNoDatedTasks"
+    | "reminders.empty";
   hintKey?:
     | "pages.tasklist.noTasksHint"
     | "pages.tasklist.allCompletedHint"
     | "app.emptyStateHint"
-    | "app.calendarEmptyHint";
+    | "app.calendarEmptyHint"
+    | "reminders.emptyHint";
 }) {
   const { t } = useTranslation();
   return (
@@ -7360,8 +7158,9 @@ function EditTaskListDialog({
           <span className="ll-sr-only">{t("taskList.editDetails")}</span>
         </button>
       </DialogTrigger>
-      <DialogContent title={t("taskList.editTitle")}>
+      <ActionSheetContent title={t("taskList.editTitle")}>
         <form
+          className="ll-flex ll-min-h-0 ll-flex-1 ll-flex-col ll-gap-3"
           onSubmit={(event) => {
             event.preventDefault();
             if (!name.trim() || saving || deleting) return;
@@ -7382,42 +7181,43 @@ function EditTaskListDialog({
               .finally(() => setSaving(false));
           }}
         >
-          <div className="ll-mt-5 ll-flex ll-flex-col ll-gap-5">
-            {error ? <Alert variant="error">{error}</Alert> : null}
-            <TaskListFields
-              name={name}
-              onNameChange={setName}
-              background={background}
-              onBackgroundChange={setBackground}
-            />
+          <TaskSheetHeader
+            title={t("taskList.editTitle")}
+            closeDisabled={saving || deleting}
+          />
+          <div className="ll-min-h-0 ll-flex-1 ll-overflow-y-auto">
+            <div className="ll-flex ll-flex-col ll-gap-4">
+              {error ? <Alert variant="error">{error}</Alert> : null}
+              <TaskListFields
+                name={name}
+                onNameChange={setName}
+                background={background}
+                onBackgroundChange={setBackground}
+              />
+              {canDelete ? (
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setShowDeleteConfirm(true)}
+                    disabled={deleting}
+                    className={clsx(
+                      BUTTON_DANGER_CLASS,
+                      "ll-sheet-start-action",
+                    )}
+                  >
+                    {deleting ? t("common.deleting") : t("taskList.deleteList")}
+                  </button>
+                </div>
+              ) : null}
+            </div>
           </div>
-          <DialogFooter
-            start={
-              canDelete ? (
-                <button
-                  type="button"
-                  onClick={() => setShowDeleteConfirm(true)}
-                  disabled={deleting}
-                  className={BUTTON_DANGER_CLASS}
-                >
-                  {deleting ? t("common.deleting") : t("taskList.deleteList")}
-                </button>
-              ) : null
-            }
+          <button
+            type="submit"
+            disabled={!name.trim() || saving || deleting}
+            className={clsx(BUTTON_PRIMARY_CLASS, "ll-w-full ll-shrink-0")}
           >
-            <DialogClose asChild>
-              <button type="button" className={BUTTON_SECONDARY_CLASS}>
-                {t("common.cancel")}
-              </button>
-            </DialogClose>
-            <button
-              type="submit"
-              disabled={!name.trim() || saving || deleting}
-              className={BUTTON_PRIMARY_CLASS}
-            >
-              {t("taskList.save")}
-            </button>
-          </DialogFooter>
+            {t("taskList.save")}
+          </button>
         </form>
         <ConfirmDialog
           isOpen={showDeleteConfirm}
@@ -7430,7 +7230,7 @@ function EditTaskListDialog({
           isDestructive
           disabled={deleting}
         />
-      </DialogContent>
+      </ActionSheetContent>
     </Dialog>
   );
 }
@@ -7456,6 +7256,9 @@ function ShareTaskListDialog({
   const [removing, setRemoving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const isOnline = useIsOnline();
+  const shareUrl = shareCode
+    ? `${window.location.origin}/sharecodes/?code=${shareCode}`
+    : null;
 
   useEffect(() => {
     if (!open) return;
@@ -7509,97 +7312,105 @@ function ShareTaskListDialog({
           <span className="ll-sr-only">{t("taskList.share")}</span>
         </button>
       </DialogTrigger>
-      <DialogContent
+      <ActionSheetContent
         title={t("taskList.shareTitle")}
         description={t("taskList.shareDescription")}
       >
-        {error ? (
-          <Alert variant="error" className="ll-mt-4">
-            {error}
-          </Alert>
-        ) : null}
-        {shareCode ? (
-          <div className="ll-mt-5 ll-flex ll-flex-col ll-items-center ll-gap-2">
-            <span className="ll-field-label">{t("taskList.shareQrCode")}</span>
-            <QRCodeSVG
-              value={`${window.location.origin}/sharecodes/?code=${shareCode}`}
-              size={192}
-              marginSize={4}
-              bgColor="#FFFFFF"
-              fgColor="#111827"
-              title={t("taskList.shareQrCode")}
-              className="ll-block ll-rounded-lg ll-bg-white ll-p-3"
-            />
-          </div>
-        ) : null}
-        {shareCode ? (
-          <label className="ll-mt-5 ll-flex ll-flex-col ll-gap-2">
-            <span className="ll-field-label">{t("taskList.shareCode")}</span>
-            <div className="ll-flex ll-gap-2">
-              <input
-                type="text"
-                value={shareCode}
-                readOnly
-                className="ll-field ll-font-mono ll-min-w-0"
-              />
-              <button
-                type="button"
-                onClick={async () => {
-                  const request = ++copyRequestRef.current;
-                  try {
-                    await navigator.clipboard.writeText(
-                      `${window.location.origin}/sharecodes/?code=${shareCode}`,
-                    );
-                    if (request === copyRequestRef.current) {
-                      setCopiedRequest(request);
-                    }
-                  } catch {
-                    if (request === copyRequestRef.current) {
-                      setError(t("common.error"));
-                    }
-                  }
-                }}
-                className={BUTTON_SECONDARY_CLASS}
-              >
-                {copySuccess ? t("common.copied") : t("common.copy")}
-              </button>
+        <div className="ll-flex ll-min-h-0 ll-flex-1 ll-flex-col ll-gap-3">
+          <TaskSheetHeader
+            title={t("taskList.shareTitle")}
+            closeDisabled={generating || removing}
+          />
+          <div className="ll-min-h-0 ll-flex-1 ll-overflow-y-auto">
+            <div className="ll-flex ll-flex-col ll-gap-4">
+              <p className="ll-m-0 ll-text-sm ll-muted-text">
+                {t("taskList.shareDescription")}
+              </p>
+              {error ? <Alert variant="error">{error}</Alert> : null}
+              {shareCode && shareUrl ? (
+                <div className="ll-flex ll-flex-col ll-items-center ll-gap-2">
+                  <span className="ll-field-label">
+                    {t("taskList.shareQrCode")}
+                  </span>
+                  <QRCodeSVG
+                    value={shareUrl}
+                    size={192}
+                    marginSize={4}
+                    bgColor="#FFFFFF"
+                    fgColor="#111827"
+                    title={t("taskList.shareQrCode")}
+                    className="ll-block ll-rounded-lg ll-bg-white ll-p-3"
+                  />
+                </div>
+              ) : null}
+              {shareCode && shareUrl ? (
+                <label className="ll-flex ll-flex-col ll-gap-2">
+                  <span className="ll-field-label">
+                    {t("taskList.shareCode")}
+                  </span>
+                  <div className="ll-flex ll-gap-2">
+                    <input
+                      type="text"
+                      value={shareCode}
+                      readOnly
+                      className="ll-field ll-font-mono ll-min-w-0"
+                    />
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const request = ++copyRequestRef.current;
+                        try {
+                          await navigator.clipboard.writeText(shareUrl);
+                          if (request === copyRequestRef.current) {
+                            setCopiedRequest(request);
+                          }
+                        } catch {
+                          if (request === copyRequestRef.current) {
+                            setError(t("common.error"));
+                          }
+                        }
+                      }}
+                      className={BUTTON_SECONDARY_CLASS}
+                    >
+                      {copySuccess ? t("common.copied") : t("common.copy")}
+                    </button>
+                  </div>
+                </label>
+              ) : null}
+              {isOnline ? null : <ConnectionRequiredNote className="" />}
+              {shareCode ? (
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRemoving(true);
+                      setError(null);
+                      void removeShareCode(taskList.id)
+                        .then(() => {
+                          setShareCode(null);
+                          logAppEvent("share_code_remove");
+                        })
+                        .catch((removeError) =>
+                          setError(
+                            resolveErrorMessage(removeError, t, "common.error"),
+                          ),
+                        )
+                        .finally(() => setRemoving(false));
+                    }}
+                    disabled={removing || !isOnline}
+                    className={clsx(
+                      BUTTON_DANGER_CLASS,
+                      "ll-sheet-start-action",
+                    )}
+                  >
+                    {removing
+                      ? t("common.deleting")
+                      : t("taskList.removeShare")}
+                  </button>
+                </div>
+              ) : null}
             </div>
-          </label>
-        ) : null}
-        {isOnline ? null : <ConnectionRequiredNote className="ll-mt-4" />}
-        <DialogFooter
-          start={
-            shareCode ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setRemoving(true);
-                  setError(null);
-                  void removeShareCode(taskList.id)
-                    .then(() => {
-                      setShareCode(null);
-                      logAppEvent("share_code_remove");
-                    })
-                    .catch((removeError) =>
-                      setError(
-                        resolveErrorMessage(removeError, t, "common.error"),
-                      ),
-                    )
-                    .finally(() => setRemoving(false));
-                }}
-                disabled={removing || !isOnline}
-                className={BUTTON_DANGER_CLASS}
-              >
-                {removing ? t("common.deleting") : t("taskList.removeShare")}
-              </button>
-            ) : null
-          }
-        >
-          <DialogClose asChild>
-            <button type="button" className={BUTTON_SECONDARY_CLASS}>
-              {t("common.close")}
-            </button>
-          </DialogClose>
+          </div>
           {shareCode ? null : (
             <button
               type="button"
@@ -7619,18 +7430,18 @@ function ShareTaskListDialog({
                   .finally(() => setGenerating(false));
               }}
               disabled={generating || !isOnline}
-              className={BUTTON_PRIMARY_CLASS}
+              className={clsx(BUTTON_PRIMARY_CLASS, "ll-w-full ll-shrink-0")}
             >
               {generating ? t("common.loading") : t("taskList.generateShare")}
             </button>
           )}
-        </DialogFooter>
-      </DialogContent>
+        </div>
+      </ActionSheetContent>
     </Dialog>
   );
 }
 
-function TaskListCard({
+function TaskListCardComponent({
   taskList,
   autoSort,
   taskInsertPosition,
@@ -7678,8 +7489,9 @@ function TaskListCard({
     [autoSort, i18n.language, taskInsertPosition],
   );
   const [taskError, setTaskError] = useState<string | null>(null);
+  const showTaskError = (error: unknown) =>
+    setTaskError(resolveErrorMessage(error, t, "common.error"));
   const uid = useUser()?.uid ?? null;
-  const { taskLists } = useTaskListIndexState();
   const {
     error: reminderNotificationError,
     notificationsEnabled,
@@ -7692,21 +7504,13 @@ function TaskListCard({
   const shownReminderDraft = useRetainedWhileClosing(reminderDraft);
   const [pendingTasks, setPendingTasks] = useState<Task[] | null>(null);
   const pendingTasksRef = useRef<Task[] | null>(null);
-  const baseTasks = useMemo(
+  const pendingRevisionRef = useRef(0);
+  const orderedTasks = useMemo(
     () => pendingTasks ?? getDisplayOrderedTaskArray(taskList.tasks, autoSort),
     [autoSort, pendingTasks, taskList.tasks],
   );
   const taskListTasksRef = useRef(taskList.tasks);
   taskListTasksRef.current = taskList.tasks;
-  const { items: orderedTasks, reorder: reorderTask } = useOptimisticReorder(
-    baseTasks,
-    (_draggedId, _targetId, nextItems) =>
-      updateTasksOrder(
-        taskList.id,
-        nextItems.map((task) => task.id),
-        autoSort,
-      ).then(() => waitForTaskListMutations([taskList.id])),
-  );
   const [heldTaskIndexes, setHeldTaskIndexes] = useState<ReadonlyMap<
     string,
     number
@@ -7758,39 +7562,14 @@ function TaskListCard({
   }, [isActive, shouldFocusNewTaskInput]);
 
   const normalizePendingTasks = useCallback(
-    (nextTasks: Task[]): Task[] => {
-      const normalizedTasks = nextTasks
-        .filter(hasTaskContent)
-        .map((task, index) => ({
-          id: task.id,
-          text: task.text,
-          completed: task.completed,
-          date: task.date,
-          order: index + 1,
-          pinned: task.pinned,
-        }));
-      const sortedTasks = autoSort
-        ? getAutoSortedTasks(normalizedTasks)
-        : normalizedTasks;
-      return sortedTasks.map((task) => ({
-        id: task.id,
-        text: task.text,
-        completed: task.completed,
-        date: task.date,
-        pinned: task.pinned,
-      }));
+    (nextTasks: Task[], sort = true): Task[] => {
+      const tasksWithContent = nextTasks.filter(hasTaskContent);
+      return sort && autoSort
+        ? getAutoSortedTasks(withSequentialOrder(tasksWithContent)).map(toTask)
+        : tasksWithContent.map(toTask);
     },
     [autoSort],
   );
-
-  useEffect(() => {
-    if (!pendingTasks) return;
-    if (taskListMutationQueues.has(taskList.id)) return;
-    if (areTasksEqual(pendingTasks, normalizePendingTasks(taskList.tasks))) {
-      pendingTasksRef.current = null;
-      setPendingTasks(null);
-    }
-  }, [normalizePendingTasks, pendingTasks, taskList.id, taskList.tasks]);
 
   useEffect(() => {
     if (isActive) return;
@@ -7837,43 +7616,61 @@ function TaskListCard({
   };
 
   const applyPendingTasks = useCallback(
-    (buildNextTasks: (currentTasks: Task[]) => Task[]) => {
-      const current = pendingTasksRef.current ?? taskListTasksRef.current;
-      const nextTasks = normalizePendingTasks(buildNextTasks(current));
+    (buildNextTasks: (currentTasks: Task[]) => Task[], sort = true) => {
+      const current =
+        pendingTasksRef.current ??
+        getDisplayOrderedTaskArray(taskListTasksRef.current, autoSort);
+      const nextTasks = normalizePendingTasks(buildNextTasks(current), sort);
       pendingTasksRef.current = nextTasks;
       setPendingTasks(nextTasks);
+      return nextTasks;
     },
-    [normalizePendingTasks],
+    [autoSort, normalizePendingTasks],
   );
 
   const runTaskMutation = useCallback(
     async ({
       buildNextTasks,
+      sort = true,
       commit,
       onSuccess,
       onError,
     }: {
       buildNextTasks: (currentTasks: Task[]) => Task[];
-      commit: () => Promise<void>;
+      sort?: boolean;
+      commit: (nextTasks: Task[]) => Promise<void>;
       onSuccess?: () => void;
       onError?: (error: unknown) => void;
     }) => {
       setTaskError(null);
-      applyPendingTasks(buildNextTasks);
+      const revision = pendingRevisionRef.current + 1;
+      pendingRevisionRef.current = revision;
+      const nextTasks = applyPendingTasks(buildNextTasks, sort);
       try {
-        await commit();
+        await commit(nextTasks);
         onSuccess?.();
       } catch (error) {
-        if (!taskListMutationQueues.has(taskList.id)) {
+        if (
+          pendingRevisionRef.current === revision &&
+          !taskListMutationQueues.has(taskList.id)
+        ) {
           pendingTasksRef.current = null;
           setPendingTasks(null);
         }
         onError?.(error);
       } finally {
         void waitForTaskListMutations([taskList.id]).then(() => {
-          if (taskListMutationQueues.has(taskList.id)) return;
+          if (
+            pendingRevisionRef.current !== revision ||
+            taskListMutationQueues.has(taskList.id)
+          ) {
+            return;
+          }
           setTimeout(() => {
-            if (!taskListMutationQueues.has(taskList.id)) {
+            if (
+              pendingRevisionRef.current === revision &&
+              !taskListMutationQueues.has(taskList.id)
+            ) {
               pendingTasksRef.current = null;
               setPendingTasks(null);
             }
@@ -7889,13 +7686,7 @@ function TaskListCard({
 
   const historyOptions = useMemo(() => {
     const input = deferredNewTaskText.trim();
-    if (
-      !taskList.history ||
-      taskList.history.length === 0 ||
-      input.length < 2
-    ) {
-      return [];
-    }
+    if (taskList.history.length === 0 || input.length < 2) return [];
     const inputLower = input.toLowerCase();
     const seen = new Set<string>();
     const options: string[] = [];
@@ -7925,10 +7716,7 @@ function TaskListCard({
     );
   }, [historyOptions.length]);
 
-  const completedTaskCount = tasks.reduce(
-    (count, task) => count + (task.completed ? 1 : 0),
-    0,
-  );
+  const completedTaskCount = tasks.filter((task) => task.completed).length;
   const allTasksCompleted =
     tasks.length > 0 && completedTaskCount === tasks.length;
   const allTasksCompletedRef = useRef<boolean | null>(null);
@@ -7939,7 +7727,7 @@ function TaskListCard({
   const historyListId = `task-history-${reactId.replace(/:/g, "")}`;
   const activeTaskActionTask = useMemo(
     () =>
-      activeTaskActionTaskId === null || activeTaskActionTaskId === undefined
+      activeTaskActionTaskId == null
         ? null
         : (tasks.find((task) => task.id === activeTaskActionTaskId) ?? null),
     [activeTaskActionTaskId, tasks],
@@ -7948,10 +7736,7 @@ function TaskListCard({
   useEffect(() => {
     const previousTaskActionTaskId = previousTaskActionTaskIdRef.current;
     previousTaskActionTaskIdRef.current = activeTaskActionTaskId ?? null;
-    if (
-      previousTaskActionTaskId !== null &&
-      (activeTaskActionTaskId === null || activeTaskActionTaskId === undefined)
-    ) {
+    if (previousTaskActionTaskId !== null && activeTaskActionTaskId == null) {
       window.requestAnimationFrame(() => {
         taskActionTriggerRef.current?.focus();
         taskActionTriggerRef.current = null;
@@ -7959,14 +7744,20 @@ function TaskListCard({
     }
   }, [activeTaskActionTaskId]);
 
+  const tasksRef = useRef(tasks);
+  tasksRef.current = tasks;
   const taskDndAccessibility = useMemo(
     () =>
       buildDndAccessibility(
         t,
-        (id) => tasks.find((task) => task.id === id)?.text ?? "",
-        () => tasks.map((task) => task.id),
+        (id) => tasksRef.current.find((task) => task.id === id)?.text ?? "",
+        () => tasksRef.current.map((task) => task.id),
       ),
-    [t, tasks],
+    [t],
+  );
+  const taskDndPlugins = useCallback(
+    <T,>(defaults: T[]) => [...defaults, taskDndAccessibility],
+    [taskDndAccessibility],
   );
 
   const addNewTask = (textToAdd: string, textOnError: string) => {
@@ -8024,9 +7815,7 @@ function TaskListCard({
         logAppEvent("task_update", { fields: field });
         onCloseTaskAction?.();
       },
-      onError: (error) => {
-        setTaskError(resolveErrorMessage(error, t, "common.error"));
-      },
+      onError: showTaskError,
     });
   };
 
@@ -8050,9 +7839,7 @@ function TaskListCard({
           logAppEvent("task_delete_completed", {
             count: completedTaskCount,
           }),
-        onError: (error) => {
-          setTaskError(resolveErrorMessage(error, t, "common.error"));
-        },
+        onError: showTaskError,
       })
       .finally(() => {
         setDeleteCompletedPending(false);
@@ -8095,15 +7882,16 @@ function TaskListCard({
             resolvedTaskSettings,
           ),
         onSuccess: () => {
-          setEditingTaskId(null);
+          setEditingTaskId((current) => (current === task.id ? null : current));
           const fields = ["text", "date"];
           if (resolved.pinnedChanged) fields.push("pinned");
           logAppEvent("task_update", { fields: fields.join(",") });
         },
-        onError: (error) => {
-          setTaskError(resolveErrorMessage(error, t, "common.error"));
-        },
+        onError: showTaskError,
       });
+    },
+    editCancel: (task: Task) => {
+      setEditingTaskId((current) => (current === task.id ? null : current));
     },
     dragInteractionChange: (active: boolean) => {
       onDragInteractionChange?.(isActive && active);
@@ -8136,9 +7924,7 @@ function TaskListCard({
             resolvedTaskSettings,
           ),
         onSuccess: () => logAppEvent("task_update", { fields: "completed" }),
-        onError: (error) => {
-          setTaskError(resolveErrorMessage(error, t, "common.error"));
-        },
+        onError: showTaskError,
       });
     },
     openTaskActions: (task: Task, trigger: HTMLButtonElement | null) => {
@@ -8156,6 +7942,10 @@ function TaskListCard({
   const handleTaskEditEnd = useCallback(
     (task: Task, text?: string) =>
       taskItemHandlersRef.current.editEnd(task, text),
+    [],
+  );
+  const handleTaskEditCancel = useCallback(
+    (task: Task) => taskItemHandlersRef.current.editCancel(task),
     [],
   );
   const handleTaskDragInteractionChange = useCallback(
@@ -8310,7 +8100,7 @@ function TaskListCard({
                           }
                         }}
                         placeholder={t("pages.tasklist.addTaskPlaceholder")}
-                        className="ll-add-task-input ll-w-full ll-rounded-14px ll-border ll-border-gray-300 ll-bg-white-92 ll-px-3x5 ll-py-2x5 ll-text-gray-900 ll-shadow-sm ll-focus-border-gray-600 ll-focus-outline-none ll-focus-ring-2 ll-focus-ring-gray-300 ll-disabled-cursor-not-allowed ll-disabled-opacity-60 ll-dark-border-gray-700 ll-dark-bg-gray-900-92 ll-dark-text-gray-50 ll-dark-focus-border-gray-300 ll-dark-focus-ring-gray-700"
+                        className="ll-add-task-input ll-w-full ll-rounded-14px ll-px-3x5 ll-py-2x5 ll-disabled-cursor-not-allowed ll-disabled-opacity-60"
                       />
                       {historyOpen && historyOptions.length > 0 ? (
                         <CommandPrimitive.List
@@ -8374,33 +8164,16 @@ function TaskListCard({
                   <div className="ll-task-toolbar ll-flex ll-items-center ll-justify-between ll-gap-2">
                     <button
                       type="button"
-                      disabled={tasks.length < 2}
+                      disabled={autoSort || tasks.length < 2}
                       onClick={() => {
                         void runTaskMutation({
-                          buildNextTasks: (currentTasks) => {
-                            if (autoSort) return currentTasks;
-                            const asStore = currentTasks.map((task, index) => ({
-                              ...task,
-                              order: (index + 1) * 1.0,
-                            }));
-                            const sorted = getAutoSortedTasks(asStore);
-                            return sorted.map(
-                              ({ id, text, completed, date, pinned }) => ({
-                                id,
-                                text,
-                                completed,
-                                date,
-                                pinned,
-                              }),
-                            );
-                          },
+                          buildNextTasks: (currentTasks) =>
+                            getAutoSortedTasks(
+                              withSequentialOrder(currentTasks),
+                            ).map(toTask),
                           commit: () => sortTasks(taskList.id),
                           onSuccess: () => logAppEvent("task_sort"),
-                          onError: (error) => {
-                            setTaskError(
-                              resolveErrorMessage(error, t, "common.error"),
-                            );
-                          },
+                          onError: showTaskError,
                         });
                       }}
                       className="ll-pressable ll-task-toolbar-button"
@@ -8443,7 +8216,7 @@ function TaskListCard({
           <DragDropProvider
             sensors={TASK_SORTABLE_SENSORS}
             modifiers={SORTABLE_MODIFIERS}
-            plugins={(defaults) => [...defaults, taskDndAccessibility]}
+            plugins={taskDndPlugins}
             onBeforeDragStart={releaseHeldTasks}
             onDragStart={(event: DragStartEvent) => {
               triggerHaptic("medium");
@@ -8473,14 +8246,35 @@ function TaskListCard({
               ) {
                 return;
               }
-              setTaskError(null);
-              try {
-                await reorderTask(draggedTaskId, targetTaskId);
-                triggerHaptic("selection");
-                logAppEvent("task_reorder");
-              } catch (error) {
-                setTaskError(resolveErrorMessage(error, t, "common.error"));
-              }
+              await runTaskMutation({
+                sort: false,
+                buildNextTasks: (currentTasks) => {
+                  const fromIndex = currentTasks.findIndex(
+                    (task) => task.id === draggedTaskId,
+                  );
+                  const toIndex = currentTasks.findIndex(
+                    (task) => task.id === targetTaskId,
+                  );
+                  if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) {
+                    return currentTasks;
+                  }
+                  const next = [...currentTasks];
+                  const [moved] = next.splice(fromIndex, 1);
+                  next.splice(toIndex, 0, moved);
+                  return next;
+                },
+                commit: (nextTasks) =>
+                  updateTasksOrder(
+                    taskList.id,
+                    nextTasks.map((task) => task.id),
+                    autoSort,
+                  ),
+                onSuccess: () => {
+                  triggerHaptic("selection");
+                  logAppEvent("task_reorder");
+                },
+                onError: showTaskError,
+              });
             }}
           >
             {tasks.length === 0 ? (
@@ -8510,6 +8304,7 @@ function TaskListCard({
                     onEditingTextChange={setEditingTaskText}
                     onEditStart={handleTaskEditStart}
                     onEditEnd={handleTaskEditEnd}
+                    onEditCancel={handleTaskEditCancel}
                     onDragInteractionChange={handleTaskDragInteractionChange}
                     onToggle={handleTaskToggle}
                     onOpenTaskActions={handleOpenTaskActions}
@@ -8595,30 +8390,15 @@ function TaskListCard({
                 />
               </div>
               {canAddReminders && uid ? (
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const draft = {
-                        text: shownTaskActionTask.text.trim(),
-                        date: shownTaskActionTask.date,
-                      };
-                      onCloseTaskAction?.(() => setReminderDraft(draft));
-                    }}
-                    className={clsx(
-                      BUTTON_GHOST_CLASS,
-                      "ll-sheet-start-action",
-                    )}
-                  >
-                    <AppIcon
-                      name="notifications"
-                      size={18}
-                      aria-hidden="true"
-                      focusable="false"
-                    />
-                    {t("reminders.add")}
-                  </button>
-                </div>
+                <AddReminderButton
+                  onClick={() => {
+                    const draft = {
+                      text: shownTaskActionTask.text.trim(),
+                      date: shownTaskActionTask.date,
+                    };
+                    onCloseTaskAction?.(() => setReminderDraft(draft));
+                  }}
+                />
               ) : null}
             </div>
           </ActionSheetContent>
@@ -8632,10 +8412,10 @@ function TaskListCard({
       >
         {shownReminderDraft && uid ? (
           <ReminderSheetContent
+            key={`${shownReminderDraft.text}:${shownReminderDraft.date}`}
             reminder={null}
             draft={shownReminderDraft}
             language={resolvedTaskSettings.language}
-            taskLists={taskLists}
             onSubmit={(values) => {
               writeReminder(uid, null, values);
               logAppEvent("reminder_create", { repeat: values.repeat.freq });
@@ -8662,24 +8442,13 @@ function TaskListCard({
   );
 }
 
+const TaskListCard = memo(TaskListCardComponent);
+
 const toAppUrl = (route: KnownAppHashRoute): string => {
   const baseUrl = `${window.location.pathname}${window.location.search}`;
-  if (route.view === "detail") {
-    return `${baseUrl}#${TASK_LISTS_ROUTE}/${encodeURIComponent(route.taskListId)}`;
-  }
-  if (route.view === "licenses") {
-    return `${baseUrl}#${SETTINGS_LICENSES_ROUTE}`;
-  }
-  if (route.view === "settings") {
-    return `${baseUrl}#${SETTINGS_ROUTE}`;
-  }
-  if (route.view === "calendar") {
-    return `${baseUrl}#${CALENDAR_ROUTE}`;
-  }
-  if (route.view === "reminders") {
-    return `${baseUrl}#${REMINDERS_ROUTE}`;
-  }
-  return `${baseUrl}#${TASK_LISTS_ROUTE}`;
+  return route.view === "detail"
+    ? `${baseUrl}#${ROUTE_PATHS.taskLists}/${encodeURIComponent(route.taskListId)}`
+    : `${baseUrl}#${ROUTE_PATHS[route.view]}`;
 };
 
 const buildAppHistoryState = (
@@ -8689,16 +8458,12 @@ const buildAppHistoryState = (
     taskListId: string;
     taskId: string;
   } | null = null,
-  historyDepth = currentState &&
-  typeof currentState === "object" &&
-  typeof (currentState as Record<string, unknown>).lightlistAppHistoryDepth ===
-    "number"
-    ? (currentState as Record<string, unknown>).lightlistAppHistoryDepth
+  historyDepth = isRecord(currentState) &&
+  typeof currentState.lightlistAppHistoryDepth === "number"
+    ? currentState.lightlistAppHistoryDepth
     : 0,
 ): Record<string, unknown> => ({
-  ...(currentState && typeof currentState === "object"
-    ? (currentState as Record<string, unknown>)
-    : {}),
+  ...(isRecord(currentState) ? currentState : {}),
   lightlistMobileStackInitialized: true,
   lightlistSheetDepth: 0,
   lightlistAppView: route.view,
@@ -8714,42 +8479,30 @@ const readTaskActionHistoryState = (
   taskListId: string;
   taskId: string;
 } | null => {
-  if (!state || typeof state !== "object") {
-    return null;
-  }
-  const record = state as Record<string, unknown>;
-  const taskListId = record.lightlistTaskActionTaskListId;
-  const taskId = record.lightlistTaskActionTaskId;
-  if (typeof taskListId !== "string" || typeof taskId !== "string") {
-    return null;
-  }
-  if (taskListId.length === 0 || taskId.length === 0) {
-    return null;
-  }
-  return { taskListId, taskId };
+  if (!isRecord(state)) return null;
+  const taskListId = state.lightlistTaskActionTaskListId;
+  const taskId = state.lightlistTaskActionTaskId;
+  return typeof taskListId === "string" &&
+    typeof taskId === "string" &&
+    taskListId.length > 0 &&
+    taskId.length > 0
+    ? { taskListId, taskId }
+    : null;
 };
 
 const isInitializedAppHistoryState = (state: unknown): boolean =>
-  Boolean(
-    state &&
-    typeof state === "object" &&
-    (state as Record<string, unknown>).lightlistMobileStackInitialized === true,
-  );
+  isRecord(state) && state.lightlistMobileStackInitialized === true;
 
 const getAppHistoryDepth = (state: unknown): number => {
-  if (!isInitializedAppHistoryState(state) || typeof state !== "object") {
-    return 0;
-  }
-  const depth = (state as Record<string, unknown>).lightlistAppHistoryDepth;
+  if (!isRecord(state) || !isInitializedAppHistoryState(state)) return 0;
+  const depth = state.lightlistAppHistoryDepth;
   return typeof depth === "number" && Number.isInteger(depth) && depth >= 0
     ? depth
     : 0;
 };
 
 const getCurrentHistoryState = (): Record<string, unknown> | null =>
-  window.history.state && typeof window.history.state === "object"
-    ? (window.history.state as Record<string, unknown>)
-    : null;
+  isRecord(window.history.state) ? window.history.state : null;
 
 const replaceHistoryForRoute = (route: KnownAppHashRoute): void => {
   window.history.replaceState(
@@ -8863,6 +8616,23 @@ function RollingCountLabel({ label, count }: { label: string; count: number }) {
   );
 }
 
+function TaskListDot({
+  color,
+  className,
+}: {
+  color: string | null | undefined;
+  className?: string;
+}) {
+  return (
+    <span
+      aria-hidden="true"
+      className={clsx("ll-list-dot", className)}
+      data-empty={color ? undefined : "true"}
+      style={color ? { backgroundColor: color } : undefined}
+    />
+  );
+}
+
 function SortableTaskListItem({
   taskList,
   index,
@@ -8886,7 +8656,6 @@ function SortableTaskListItem({
       ref={ref}
       style={{
         scale: isDragging ? "1.03" : undefined,
-        transition: "opacity 180ms ease",
         opacity: isDragging ? 0.5 : 1,
       }}
       data-active={isActive ? "true" : "false"}
@@ -8899,16 +8668,7 @@ function SortableTaskListItem({
         className="ll-sidebar-item-main"
       >
         <span className="ll-sidebar-icon-slot">
-          <span
-            aria-hidden="true"
-            className="ll-list-dot"
-            data-empty={taskList.background ? undefined : "true"}
-            style={
-              taskList.background
-                ? { backgroundColor: taskList.background }
-                : undefined
-            }
-          />
+          <TaskListDot color={taskList.background} />
         </span>
         <span className="ll-flex ll-min-w-0 ll-flex-1 ll-flex-col">
           <span
@@ -8944,6 +8704,7 @@ function SortableTaskListItem({
 
 type CalendarTaskItemProps = {
   task: DatedTask;
+  showDate: boolean;
   onOpenTaskList: (taskListId: string) => void;
   onSelectDate: (date: Date) => void;
   onToggleComplete: () => void;
@@ -8955,6 +8716,7 @@ type CalendarTaskItemProps = {
 
 function CalendarTaskItem({
   task,
+  showDate,
   onOpenTaskList,
   onSelectDate,
   onToggleComplete,
@@ -8970,6 +8732,17 @@ function CalendarTaskItem({
     return getTaskDateFormatter(language).format(task.dateValue);
   }, [language, task.dateValue]);
   const taskLabelFallback = dateDisplayValue ?? t("pages.tasklist.noDate");
+  const textClassName = clsx(
+    "ll-calendar-task-text ll-task-text-wrap ll-flex ll-rounded-md ll-text-start ll-font-medium",
+    task.task.completed
+      ? "ll-muted-text"
+      : "ll-text-gray-900 ll-dark-text-gray-50",
+  );
+  const textContent = (
+    <span className="ll-min-w-0">
+      <span className="ll-task-strike">{task.task.text}</span>
+    </span>
+  );
 
   return (
     <div
@@ -8977,48 +8750,6 @@ function CalendarTaskItem({
       data-highlighted={isHighlighted ? "true" : undefined}
       className={clsx("ll-calendar-task-row", isExiting && "ll-anim-task-exit")}
     >
-      <div className="ll-calendar-task-meta">
-        <span className="ll-muted-text ll-flex ll-min-w-0 ll-flex-1 ll-items-center ll-gap-1">
-          {task.dateValue && dateDisplayValue ? (
-            <button
-              type="button"
-              onClick={() => {
-                if (task.dateValue) onSelectDate(task.dateValue);
-              }}
-              className="ll-rounded-md ll-text-xs ll-focus-visible-outline-1 ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-dark-text-gray-300 ll-dark-focus-visible-outline-gray-300"
-            >
-              {dateDisplayValue}
-            </button>
-          ) : null}
-          {task.task.pinned ? (
-            <AppIcon
-              name="push-pin"
-              size={14}
-              aria-hidden="true"
-              focusable="false"
-            />
-          ) : null}
-        </span>
-        <button
-          type="button"
-          onClick={() => onOpenTaskList(task.taskListId)}
-          className="ll-calendar-task-list-meta ll-inline-flex ll-min-w-0 ll-items-center ll-justify-end ll-gap-1x5 ll-rounded-md ll-focus-visible-outline-1 ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-dark-focus-visible-outline-gray-300"
-        >
-          <span
-            aria-hidden="true"
-            className="ll-list-dot"
-            data-empty={task.taskListBackground ? undefined : "true"}
-            style={
-              task.taskListBackground
-                ? { backgroundColor: task.taskListBackground }
-                : undefined
-            }
-          />
-          <span className="ll-min-w-0 ll-truncate ll-text-xs ll-font-medium ll-text-gray-900 ll-dark-text-gray-50">
-            {task.taskListName}
-          </span>
-        </button>
-      </div>
       <div className="ll-calendar-task-content">
         <div className="ll-calendar-task-check ll-relative ll-flex ll-h-12 ll-w-12 ll-justify-center">
           <input
@@ -9032,44 +8763,58 @@ function CalendarTaskItem({
           />
           <div
             data-completed={task.task.completed ? "true" : "false"}
-            className="ll-check-circle ll-task-completion-circle ll-flex ll-h-5 ll-w-5 ll-items-center ll-justify-center ll-rounded-full ll-border ll-bg-transparent ll-peer-checked-bg-gray-300 ll-peer-focus-visible-ring-2 ll-peer-focus-visible-ring-gray-600 ll-dark-peer-checked-bg-gray-700"
+            className="ll-check-circle ll-task-completion-circle ll-flex ll-h-5 ll-w-5 ll-items-center ll-justify-center ll-rounded-full ll-border ll-bg-transparent ll-peer-focus-visible-ring-2 ll-peer-focus-visible-ring-gray-600"
           />
         </div>
-        {task.dateValue ? (
-          <button
-            type="button"
-            data-completed={task.task.completed ? "true" : undefined}
-            aria-label={task.task.text.trim() ? undefined : taskLabelFallback}
-            onClick={() => {
-              const dateValue = task.dateValue;
-              if (dateValue) onSelectDate(dateValue);
-            }}
-            className={clsx(
-              "ll-calendar-task-text ll-task-text-wrap ll-flex ll-min-h-12 ll-rounded-md ll-text-start ll-font-medium ll-leading-6 ll-focus-visible-outline-1 ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-dark-focus-visible-outline-gray-300",
-              task.task.completed
-                ? "ll-muted-text"
-                : "ll-text-gray-900 ll-dark-text-gray-50",
-            )}
-          >
-            <span className="ll-min-w-0">
-              <span className="ll-task-strike">{task.task.text}</span>
-            </span>
-          </button>
-        ) : (
-          <div
-            data-completed={task.task.completed ? "true" : undefined}
-            className={clsx(
-              "ll-calendar-task-text ll-task-text-wrap ll-flex ll-min-h-12 ll-rounded-md ll-text-start ll-font-medium ll-leading-6",
-              task.task.completed
-                ? "ll-muted-text"
-                : "ll-text-gray-900 ll-dark-text-gray-50",
-            )}
-          >
-            <span className="ll-min-w-0">
-              <span className="ll-task-strike">{task.task.text}</span>
-            </span>
+        <div className="ll-calendar-task-body">
+          {task.dateValue ? (
+            <button
+              type="button"
+              data-completed={task.task.completed ? "true" : undefined}
+              aria-label={task.task.text.trim() ? undefined : taskLabelFallback}
+              onClick={() => {
+                const dateValue = task.dateValue;
+                if (dateValue) onSelectDate(dateValue);
+              }}
+              className={clsx(
+                textClassName,
+                "ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-dark-focus-visible-outline-gray-300",
+              )}
+            >
+              {textContent}
+            </button>
+          ) : (
+            <div
+              data-completed={task.task.completed ? "true" : undefined}
+              className={textClassName}
+            >
+              {textContent}
+            </div>
+          )}
+          <div className="ll-calendar-task-subline">
+            {showDate && task.dateValue && dateDisplayValue ? (
+              <button
+                type="button"
+                onClick={() => {
+                  if (task.dateValue) onSelectDate(task.dateValue);
+                }}
+                className="ll-rounded-md ll-text-xs ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-dark-focus-visible-outline-gray-300"
+              >
+                {dateDisplayValue}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => onOpenTaskList(task.taskListId)}
+              className="ll-calendar-task-list-button ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-dark-focus-visible-outline-gray-300"
+            >
+              <TaskListDot color={task.taskListBackground} />
+              <span className="ll-min-w-0 ll-truncate ll-text-xs ll-font-medium">
+                {task.taskListName}
+              </span>
+            </button>
           </div>
-        )}
+        </div>
         <button
           type="button"
           aria-label={`${t("a11y.editTask")}: ${
@@ -9077,7 +8822,7 @@ function CalendarTaskItem({
           }`}
           title={t("a11y.editTask")}
           onClick={onOpenActions}
-          className="ll-calendar-task-edit ll-pressable ll-muted-icon ll-flex ll-h-12 ll-w-12 ll-justify-center ll-rounded-lg ll-focus-visible-outline-1 ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-dark-focus-visible-outline-gray-300"
+          className="ll-calendar-task-edit ll-pressable ll-muted-icon ll-flex ll-h-12 ll-w-12 ll-justify-center ll-rounded-lg ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-dark-focus-visible-outline-gray-300"
         >
           <AppIcon name="edit" size={20} aria-hidden="true" focusable="false" />
         </button>
@@ -9121,6 +8866,16 @@ function CalendarDotDayButton(props: DayButtonProps) {
 }
 
 const CALENDAR_DOT_COMPONENTS = { DayButton: CalendarDotDayButton };
+
+type CalendarMonthMarks = {
+  dates: Date[];
+  dotColors: Record<string, Array<string | null>>;
+};
+
+const EMPTY_CALENDAR_MONTH_MARKS: CalendarMonthMarks = {
+  dates: [],
+  dotColors: {},
+};
 
 type CalendarScreenProps = {
   showCompactHeaderOffset?: boolean;
@@ -9187,6 +8942,34 @@ function PinToggleButton({
   );
 }
 
+function AddReminderButton({
+  onClick,
+  disabled = false,
+}: {
+  onClick: () => void;
+  disabled?: boolean;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={onClick}
+        className={clsx(BUTTON_GHOST_CLASS, "ll-sheet-start-action")}
+      >
+        <AppIcon
+          name="notifications"
+          size={18}
+          aria-hidden="true"
+          focusable="false"
+        />
+        {t("reminders.add")}
+      </button>
+    </div>
+  );
+}
+
 function TaskSheetContent({
   mode,
   taskLists,
@@ -9197,6 +8980,7 @@ function TaskSheetContent({
   submitting,
   error,
   onSubmit,
+  onAddReminder,
 }: {
   mode: "add" | "edit";
   taskLists: TaskList[];
@@ -9207,6 +8991,7 @@ function TaskSheetContent({
   submitting: boolean;
   error: string | null;
   onSubmit: (values: TaskSheetSubmitValues) => void;
+  onAddReminder?: (draft: Pick<ReminderValues, "text" | "date">) => void;
 }) {
   const { t } = useTranslation();
   const [taskListId, setTaskListId] = useState(initialTaskListId);
@@ -9214,6 +8999,13 @@ function TaskSheetContent({
   const [pinned, setPinned] = useState(initialPinned);
   const [date, setDate] = useState<Date | null>(initialDate);
   const title = mode === "add" ? t("a11y.addTask") : t("a11y.editTask");
+  const selectedTaskList = taskLists.find(
+    (taskList) => taskList.id === taskListId,
+  );
+  const canSubmit =
+    (mode === "edit" || text.trim() !== "" || pinned || date !== null) &&
+    taskListId !== "" &&
+    !submitting;
 
   return (
     <ActionSheetContent title={title}>
@@ -9221,28 +9013,25 @@ function TaskSheetContent({
         className="ll-flex ll-min-h-0 ll-flex-1 ll-flex-col ll-gap-3"
         onSubmit={(event) => {
           event.preventDefault();
-          const textToSubmit = text.trim();
-          if (
-            (mode === "add" && !textToSubmit && !pinned && !date) ||
-            !taskListId ||
-            submitting
-          ) {
-            return;
-          }
+          if (!canSubmit) return;
           onSubmit({
             taskListId,
-            text: textToSubmit,
+            text: text.trim(),
             pinned,
             date: date ? formatDate(date) : "",
           });
         }}
       >
         <TaskSheetHeader title={title} closeDisabled={submitting} />
-        <div className="ll-min-h-0 ll-overflow-y-auto">
+        <div className="ll-min-h-0 ll-flex-1 ll-overflow-y-auto">
           <div className="ll-flex ll-flex-col ll-gap-3">
             {error ? <Alert variant="error">{error}</Alert> : null}
-            <label className="ll-select-wrap">
+            <label className="ll-select-wrap ll-select-with-dot">
               <span className="ll-sr-only">{t("app.drawerTitle")}</span>
+              <TaskListDot
+                color={selectedTaskList?.background}
+                className="ll-select-dot"
+              />
               <select
                 value={taskListId}
                 onChange={(event) => setTaskListId(event.target.value)}
@@ -9290,15 +9079,22 @@ function TaskSheetContent({
                 onSelect={(next) => setDate(next ?? null)}
               />
             </div>
+            {mode === "edit" && onAddReminder ? (
+              <AddReminderButton
+                disabled={submitting}
+                onClick={() =>
+                  onAddReminder({
+                    text: text.trim().slice(0, REMINDER_TEXT_MAX_LENGTH),
+                    date: date ? formatDate(date) : "",
+                  })
+                }
+              />
+            ) : null}
           </div>
         </div>
         <button
           type="submit"
-          disabled={
-            (mode === "add" && !text.trim() && !pinned && !date) ||
-            !taskListId ||
-            submitting
-          }
+          disabled={!canSubmit}
           className={clsx(BUTTON_PRIMARY_CLASS, "ll-w-full ll-shrink-0")}
         >
           {submitting
@@ -9322,6 +9118,12 @@ function CalendarScreen({
   onSelectTaskList,
 }: CalendarScreenProps) {
   const { t, i18n } = useTranslation();
+  const uid = useUser()?.uid ?? null;
+  const {
+    notificationsEnabled,
+    error: reminderNotificationError,
+    enableNotifications,
+  } = useReminderNotifications(uid);
   const [selectedCalendarDate, setSelectedCalendarDate] = useState<
     Date | undefined
   >(undefined);
@@ -9330,23 +9132,32 @@ function CalendarScreen({
     { mode: "add"; date: Date } | { mode: "edit"; task: DatedTask } | null
   >(null);
   const shownTaskSheet = useRetainedWhileClosing(taskSheet);
+  const [reminderDraft, setReminderDraft] = useState<Pick<
+    ReminderValues,
+    "text" | "date"
+  > | null>(null);
+  const shownReminderDraft = useRetainedWhileClosing(reminderDraft);
   const [taskSheetSaving, setTaskSheetSaving] = useState(false);
   const [taskSheetError, setTaskSheetError] = useState<string | null>(null);
   const [optimisticDatedTasks, setOptimisticDatedTasks] = useState<DatedTask[]>(
     [],
   );
   useEffect(() => {
+    const timers = new Set<ReturnType<typeof setTimeout>>();
     // サーバーが書き込みを拒否した場合、listener が追いつくまで待って楽観タスクを回収する
     const handleSyncFailure = () => {
-      window.setTimeout(() => {
+      const timer = window.setTimeout(() => {
+        timers.delete(timer);
         setOptimisticDatedTasks((current) =>
           current.length === 0 ? current : [],
         );
       }, 1500);
+      timers.add(timer);
     };
     syncFailureListeners.add(handleSyncFailure);
     return () => {
       syncFailureListeners.delete(handleSyncFailure);
+      timers.forEach((timer) => window.clearTimeout(timer));
     };
   }, []);
   const [optimisticDatedTaskOverrides, setOptimisticDatedTaskOverrides] =
@@ -9357,8 +9168,16 @@ function CalendarScreen({
   const [updateError, setUpdateError] = useState<string | null>(null);
   const taskScrollContainerRef = useRef<HTMLDivElement | null>(null);
   const calendarAsideRef = useRef<HTMLDivElement | null>(null);
-  const datedTaskRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const datedTaskRefs = useRef<Record<string, HTMLDivElement>>({});
   const optimisticDatedTaskRevisionRef = useRef(0);
+
+  const toInsertedDatedTask = (taskList: TaskList, task: Task) =>
+    toDatedTask(
+      taskList,
+      task,
+      taskLists.findIndex((entry) => entry.id === taskList.id),
+      taskSettings.taskInsertPosition === "top" ? -1 : taskList.tasks.length,
+    );
 
   const nextOptimisticDatedTaskRevision = () => {
     optimisticDatedTaskRevisionRef.current += 1;
@@ -9447,28 +9266,13 @@ function CalendarScreen({
       }
       triggerHaptic("light");
       const taskId = crypto.randomUUID();
-      const dateValue = parseTaskDateValue(input.date) ?? null;
-      const optimisticTask: DatedTask = {
-        taskListId: targetTaskList.id,
-        taskListName: targetTaskList.name,
-        taskListBackground: targetTaskList.background,
-        task: {
-          id: taskId,
-          text: input.text,
-          completed: false,
-          date: dateValue ? input.date : "",
-          pinned: input.pinned,
-        },
-        dateValue,
-        dateKey: dateValue ? input.date : "",
-        taskListIndex: taskLists.findIndex(
-          (taskList) => taskList.id === targetTaskList.id,
-        ),
-        taskIndex:
-          taskSettings.taskInsertPosition === "top"
-            ? -1
-            : targetTaskList.tasks.length,
-      };
+      const optimisticTask = toInsertedDatedTask(targetTaskList, {
+        id: taskId,
+        text: input.text,
+        completed: false,
+        date: parseTaskDateValue(input.date) ? input.date : "",
+        pinned: input.pinned,
+      });
       setOptimisticDatedTasks((current) => [...current, optimisticTask]);
       void addTask(targetTaskList.id, values.text, taskSettings, {
         taskId,
@@ -9513,10 +9317,6 @@ function CalendarScreen({
     const shouldKeepTask = hasTaskContent(nextTask);
     triggerHaptic("light");
     const sourceTaskId = getDatedTaskId(editedTask);
-    const targetTaskId =
-      targetTaskList && isMove
-        ? `${targetTaskList.id}:${editedTask.task.id}`
-        : null;
     const revision = nextOptimisticDatedTaskRevision();
     const optimisticOverrides: Record<string, OptimisticDatedTaskOverride> = {
       [sourceTaskId]: {
@@ -9532,24 +9332,11 @@ function CalendarScreen({
               },
       },
     };
-    if (targetTaskList && isMove && shouldKeepTask && targetTaskId) {
-      optimisticOverrides[targetTaskId] = {
+    if (targetTaskList && isMove && shouldKeepTask) {
+      const movedTask = toInsertedDatedTask(targetTaskList, nextTask);
+      optimisticOverrides[getDatedTaskId(movedTask)] = {
         revision,
-        task: {
-          taskListId: targetTaskList.id,
-          taskListName: targetTaskList.name,
-          taskListBackground: targetTaskList.background,
-          task: nextTask,
-          dateValue: nextDateValue,
-          dateKey: nextTask.date,
-          taskListIndex: taskLists.findIndex(
-            (taskList) => taskList.id === targetTaskList.id,
-          ),
-          taskIndex:
-            taskSettings.taskInsertPosition === "top"
-              ? -1
-              : targetTaskList.tasks.length,
-        },
+        task: movedTask,
       };
     }
     const optimisticOverrideIds = Object.keys(optimisticOverrides);
@@ -9557,8 +9344,14 @@ function CalendarScreen({
       ...current,
       ...optimisticOverrides,
     }));
+    const changedFields: string[] = [];
+    if (input.textChanged) changedFields.push("text");
+    if (nextTask.date !== editedTask.task.date) changedFields.push("date");
+    if (nextTask.pinned !== editedTask.task.pinned)
+      changedFields.push("pinned");
+    if (isMove) changedFields.push("taskList");
     logAppEvent("task_update", {
-      fields: isMove ? "text,date,pinned,taskList" : "text,date,pinned",
+      fields: changedFields.length > 0 ? changedFields.join(",") : "text",
     });
     const taskWrite = isMove
       ? moveTask(
@@ -9592,16 +9385,18 @@ function CalendarScreen({
   };
 
   useEffect(() => {
-    const loadedTaskIds = new Set(
-      taskLists.flatMap((taskList) =>
-        taskList.tasks.map((task) => `${taskList.id}:${task.id}`),
-      ),
-    );
-    setOptimisticDatedTasks((current) =>
-      current.filter(
-        (task) => !loadedTaskIds.has(`${task.taskListId}:${task.task.id}`),
-      ),
-    );
+    setOptimisticDatedTasks((current) => {
+      if (current.length === 0) return current;
+      const next = current.filter(
+        (optimisticTask) =>
+          !taskLists.some(
+            (taskList) =>
+              taskList.id === optimisticTask.taskListId &&
+              taskList.tasks.some((task) => task.id === optimisticTask.task.id),
+          ),
+      );
+      return next.length === current.length ? current : next;
+    });
   }, [taskLists]);
 
   const datedTasks = useMemo<DatedTask[]>(() => {
@@ -9613,24 +9408,12 @@ function CalendarScreen({
       );
       for (const [taskIndex, task] of orderedTasks.entries()) {
         if (task.completed) continue;
-        const parsedDate = parseTaskDateValue(task.date);
-        flattened.push({
-          taskListId: taskList.id,
-          taskListName: taskList.name,
-          taskListBackground: taskList.background,
-          task,
-          dateValue: parsedDate ?? null,
-          dateKey: parsedDate ? formatDate(parsedDate) : "",
-          taskListIndex,
-          taskIndex,
-        });
+        flattened.push(toDatedTask(taskList, task, taskListIndex, taskIndex));
       }
     }
-    const loadedTaskIds = new Set(
-      flattened.map((task) => `${task.taskListId}:${task.task.id}`),
-    );
+    const loadedTaskIds = new Set(flattened.map(getDatedTaskId));
     for (const task of optimisticDatedTasks) {
-      if (!loadedTaskIds.has(`${task.taskListId}:${task.task.id}`)) {
+      if (!loadedTaskIds.has(getDatedTaskId(task))) {
         flattened.push(task);
       }
     }
@@ -9647,19 +9430,16 @@ function CalendarScreen({
         flattened.push(override);
       }
     }
-    flattened.sort((left, right) => {
-      const byPinned =
-        Number(right.task.pinned ?? false) - Number(left.task.pinned ?? false);
-      if (byPinned !== 0) return byPinned;
-      const leftDateKey = left.dateKey === "" ? "9999-12-31" : left.dateKey;
-      const rightDateKey = right.dateKey === "" ? "9999-12-31" : right.dateKey;
-      if (leftDateKey !== rightDateKey) {
-        return leftDateKey < rightDateKey ? -1 : 1;
-      }
-      const byTaskList = left.taskListIndex - right.taskListIndex;
-      if (byTaskList !== 0) return byTaskList;
-      return left.taskIndex - right.taskIndex;
-    });
+    flattened.sort(
+      (left, right) =>
+        Number(right.task.pinned) - Number(left.task.pinned) ||
+        compareStringIds(
+          left.dateKey || "9999-12-31",
+          right.dateKey || "9999-12-31",
+        ) ||
+        left.taskListIndex - right.taskListIndex ||
+        left.taskIndex - right.taskIndex,
+    );
     return flattened;
   }, [
     optimisticDatedTaskOverrides,
@@ -9668,55 +9448,125 @@ function CalendarScreen({
     taskSettings.autoSort,
   ]);
 
-  const datedTasksByMonth = useMemo<Record<string, DatedTask[]>>(() => {
-    const map: Record<string, DatedTask[]> = {};
+  // 月ごとに、タスクのある日付と日付ごとのリスト色（最大 3 色）を集計する
+  const calendarMarksByMonth = useMemo(() => {
+    const byMonth: Record<string, CalendarMonthMarks> = {};
     for (const task of datedTasks) {
       if (!task.dateValue) continue;
-      const monthKey = formatMonthKey(task.dateValue);
-      if (!map[monthKey]) {
-        map[monthKey] = [];
+      const month = (byMonth[formatMonthKey(task.dateValue)] ??= {
+        dates: [],
+        dotColors: {},
+      });
+      const colors = month.dotColors[task.dateKey];
+      if (!colors) {
+        month.dates.push(task.dateValue);
+        month.dotColors[task.dateKey] = [task.taskListBackground];
+      } else if (
+        colors.length < 3 &&
+        !colors.includes(task.taskListBackground)
+      ) {
+        colors.push(task.taskListBackground);
       }
-      map[monthKey].push(task);
     }
-    return map;
+    return byMonth;
   }, [datedTasks]);
 
-  const monthTaskDates = useMemo<Record<string, Date[]>>(() => {
-    const map: Record<string, Date[]> = {};
-    for (const [monthKey, tasks] of Object.entries(datedTasksByMonth)) {
-      const dateSet = new Set(tasks.map((task) => task.dateKey));
-      map[monthKey] = Array.from(dateSet).flatMap(
-        (dateKey) => parseTaskDateValue(dateKey) ?? [],
-      );
-    }
-    return map;
-  }, [datedTasksByMonth]);
-
-  const monthDateDotColors = useMemo<
-    Record<string, Record<string, Array<string | null>>>
-  >(() => {
-    const map: Record<string, Record<string, Array<string | null>>> = {};
-    for (const [monthKey, tasks] of Object.entries(datedTasksByMonth)) {
-      const monthDotColors: Record<string, Array<string | null>> = {};
-      for (const task of tasks) {
-        if (!monthDotColors[task.dateKey]) {
-          monthDotColors[task.dateKey] = [];
-        }
-        if (!monthDotColors[task.dateKey].includes(task.taskListBackground)) {
-          if (monthDotColors[task.dateKey].length < 3) {
-            monthDotColors[task.dateKey].push(task.taskListBackground);
-          }
-        }
-      }
-      map[monthKey] = monthDotColors;
-    }
-    return map;
-  }, [datedTasksByMonth]);
-
+  const [pendingScrollDateKey, setPendingScrollDateKey] = useState<
+    string | null
+  >(null);
   const selectedCalendarDateKey = useMemo(
     () => (selectedCalendarDate ? formatDate(selectedCalendarDate) : null),
     [selectedCalendarDate],
   );
+
+  const displayedMonthKey = formatMonthKey(displayedMonth);
+  const visibleDatedTasks = useMemo(
+    () =>
+      datedTasks.filter(
+        (task) =>
+          task.dateKey === "" || task.dateKey.startsWith(displayedMonthKey),
+      ),
+    [datedTasks, displayedMonthKey],
+  );
+
+  const { pinnedTasks, dateGroups, undatedTasks } = useMemo(() => {
+    const pinned: DatedTask[] = [];
+    const groupsByDate = new Map<
+      string,
+      { dateKey: string; label: string; tasks: DatedTask[] }
+    >();
+    const undated: DatedTask[] = [];
+    const formatter = getTaskDateFormatter(i18n.language);
+    for (const task of visibleDatedTasks) {
+      if (task.task.pinned) {
+        pinned.push(task);
+      } else if (task.dateValue) {
+        let group = groupsByDate.get(task.dateKey);
+        if (!group) {
+          group = {
+            dateKey: task.dateKey,
+            label: formatter.format(task.dateValue),
+            tasks: [],
+          };
+          groupsByDate.set(task.dateKey, group);
+        }
+        group.tasks.push(task);
+      } else {
+        undated.push(task);
+      }
+    }
+    return {
+      pinnedTasks: pinned,
+      dateGroups: Array.from(groupsByDate.values()),
+      undatedTasks: undated,
+    };
+  }, [i18n.language, visibleDatedTasks]);
+
+  const scrollToTaskForDateKey = useCallback(
+    (dateKey: string, tasksInMonth: DatedTask[]) => {
+      const targetTask =
+        tasksInMonth.find(
+          (task) => !task.task.pinned && task.dateKey === dateKey,
+        ) ?? tasksInMonth.find((task) => task.dateKey === dateKey);
+      if (!targetTask) return false;
+      const targetElement = datedTaskRefs.current[getDatedTaskId(targetTask)];
+      if (!targetElement) return false;
+
+      requestAnimationFrame(() => {
+        const container = taskScrollContainerRef.current;
+        if (!container) return;
+        const containerRect = container.getBoundingClientRect();
+        const targetRect = targetElement.getBoundingClientRect();
+        const asideRect = calendarAsideRef.current?.getBoundingClientRect();
+        const visibleTop =
+          asideRect &&
+          asideRect.left < targetRect.right &&
+          asideRect.right > targetRect.left
+            ? Math.max(containerRect.top, asideRect.bottom)
+            : containerRect.top;
+        const top =
+          targetRect.top +
+          targetRect.height / 2 -
+          (visibleTop + containerRect.bottom) / 2;
+
+        container.scrollTo({
+          top: container.scrollTop + top,
+          behavior: window.matchMedia("(prefers-reduced-motion: reduce)")
+            .matches
+            ? "auto"
+            : "smooth",
+        });
+      });
+      return true;
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!pendingScrollDateKey) return;
+    setPendingScrollDateKey(null);
+    scrollToTaskForDateKey(pendingScrollDateKey, visibleDatedTasks);
+  }, [pendingScrollDateKey, scrollToTaskForDateKey, visibleDatedTasks]);
 
   const handleSelectCalendarDate = (
     next: Date | undefined,
@@ -9730,48 +9580,45 @@ function CalendarScreen({
     setSelectedCalendarDate(next);
     if (!next) return;
     const dateKey = formatDate(next);
-    const targetTask = tasksInMonth.find((task) => task.dateKey === dateKey);
-    if (!targetTask) return;
-    const targetElement = datedTaskRefs.current[getDatedTaskId(targetTask)];
-    if (!targetElement) return;
-
-    requestAnimationFrame(() => {
-      const container = taskScrollContainerRef.current;
-      if (!container) return;
-      const containerRect = container.getBoundingClientRect();
-      const targetRect = targetElement.getBoundingClientRect();
-      const asideRect = calendarAsideRef.current?.getBoundingClientRect();
-      const visibleTop =
-        asideRect &&
-        asideRect.left < targetRect.right &&
-        asideRect.right > targetRect.left
-          ? Math.max(containerRect.top, asideRect.bottom)
-          : containerRect.top;
-      const top =
-        targetRect.top +
-        targetRect.height / 2 -
-        (visibleTop + containerRect.bottom) / 2;
-
-      container.scrollTo({
-        top: container.scrollTop + top,
-        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
-          ? "auto"
-          : "smooth",
-      });
-    });
+    const nextMonthKey = formatMonthKey(next);
+    if (nextMonthKey !== displayedMonthKey) {
+      setDisplayedMonth(new Date(next.getFullYear(), next.getMonth(), 1));
+      setPendingScrollDateKey(dateKey);
+      return;
+    }
+    scrollToTaskForDateKey(dateKey, tasksInMonth);
   };
+  const calendarMarks =
+    calendarMarksByMonth[displayedMonthKey] ?? EMPTY_CALENDAR_MONTH_MARKS;
 
-  const displayedMonthKey = formatMonthKey(displayedMonth);
-  const visibleDatedTasks = useMemo(
-    () =>
-      datedTasks.filter(
-        (task) =>
-          task.dateKey === "" || task.dateKey.startsWith(displayedMonthKey),
-      ),
-    [datedTasks, displayedMonthKey],
-  );
-  const calendarTaskDates = monthTaskDates[displayedMonthKey] ?? [];
-  const dateDotColors = monthDateDotColors[displayedMonthKey] ?? {};
+  const renderCalendarTask = (task: DatedTask, showDate: boolean) => {
+    const taskId = getDatedTaskId(task);
+    return (
+      <CalendarTaskItem
+        key={taskId}
+        task={task}
+        showDate={showDate}
+        onOpenTaskList={onSelectTaskList}
+        onSelectDate={(date) =>
+          handleSelectCalendarDate(date, visibleDatedTasks)
+        }
+        onToggleComplete={() => completeTask(task)}
+        onOpenActions={() => {
+          setTaskSheet({ mode: "edit", task });
+          setTaskSheetError(null);
+        }}
+        isHighlighted={selectedCalendarDateKey === task.dateKey}
+        isExiting={exitingCalendarTaskIds.has(taskId)}
+        itemRef={(element) => {
+          if (element) {
+            datedTaskRefs.current[taskId] = element;
+          } else {
+            delete datedTaskRefs.current[taskId];
+          }
+        }}
+      />
+    );
+  };
 
   return (
     <section className="ll-flex ll-h-full ll-min-h-0 ll-flex-col ll-bg-gray-50 ll-dark-bg-gray-950">
@@ -9789,7 +9636,7 @@ function CalendarScreen({
           )}
         >
           {showCompactHeaderOffset ? null : (
-            <header className="ll-page-header ll-mb-2">
+            <header className="ll-page-header ll-calendar-header">
               <h1 className="ll-page-title">{t("app.calendar")}</h1>
             </header>
           )}
@@ -9798,7 +9645,9 @@ function CalendarScreen({
               ref={calendarAsideRef}
               className="ll-calendar-layout-aside ll-w-full"
             >
-              <CalendarDotColorsContext.Provider value={dateDotColors}>
+              <CalendarDotColorsContext.Provider
+                value={calendarMarks.dotColors}
+              >
                 <Calendar
                   className="ll-w-full"
                   mode="single"
@@ -9811,7 +9660,7 @@ function CalendarScreen({
                     setDisplayedMonth(newMonth);
                     setSelectedCalendarDate(undefined);
                   }}
-                  modifiers={{ hasTask: calendarTaskDates }}
+                  modifiers={{ hasTask: calendarMarks.dates }}
                   components={CALENDAR_DOT_COMPONENTS}
                   dotLabel={t("a11y.hasTasks")}
                 />
@@ -9825,7 +9674,7 @@ function CalendarScreen({
                   });
                   setTaskSheetError(null);
                 }}
-                className={clsx(BUTTON_PRIMARY_CLASS, "ll-mt-2 ll-w-full")}
+                className={clsx(BUTTON_TONAL_CLASS, "ll-mt-2 ll-w-full")}
               >
                 <AppIcon
                   name="add"
@@ -9841,45 +9690,47 @@ function CalendarScreen({
               </button>
             </div>
             <div className="ll-calendar-task-list">
+              {reminderNotificationError ? (
+                <div className="ll-p-4">
+                  <Alert variant="error">{reminderNotificationError}</Alert>
+                </div>
+              ) : null}
               {updateError ? (
                 <div className="ll-p-4">
                   <Alert variant="error">{updateError}</Alert>
                 </div>
               ) : null}
               {visibleDatedTasks.length > 0 ? (
-                visibleDatedTasks.map((task, index) => {
-                  const taskId = getDatedTaskId(task);
-                  const startsUndatedGroup =
-                    !task.dateValue &&
-                    (index === 0 ||
-                      Boolean(visibleDatedTasks[index - 1]?.dateValue));
-                  return (
-                    <Fragment key={taskId}>
-                      {startsUndatedGroup ? (
-                        <p className="ll-calendar-group-label">
-                          {t("pages.tasklist.noDate")}
-                        </p>
-                      ) : null}
-                      <CalendarTaskItem
-                        task={task}
-                        onOpenTaskList={onSelectTaskList}
-                        onSelectDate={(date) =>
-                          handleSelectCalendarDate(date, visibleDatedTasks)
-                        }
-                        onToggleComplete={() => completeTask(task)}
-                        onOpenActions={() => {
-                          setTaskSheet({ mode: "edit", task });
-                          setTaskSheetError(null);
-                        }}
-                        isHighlighted={selectedCalendarDateKey === task.dateKey}
-                        isExiting={exitingCalendarTaskIds.has(taskId)}
-                        itemRef={(element) => {
-                          datedTaskRefs.current[taskId] = element;
-                        }}
-                      />
+                <>
+                  {pinnedTasks.length > 0 ? (
+                    <>
+                      <h2 className="ll-calendar-group-label">
+                        {t("pages.tasklist.pinned")}
+                      </h2>
+                      {pinnedTasks.map((task) =>
+                        renderCalendarTask(task, true),
+                      )}
+                    </>
+                  ) : null}
+                  {dateGroups.map((group) => (
+                    <Fragment key={group.dateKey}>
+                      <h2 className="ll-calendar-group-label">{group.label}</h2>
+                      {group.tasks.map((task) =>
+                        renderCalendarTask(task, false),
+                      )}
                     </Fragment>
-                  );
-                })
+                  ))}
+                  {undatedTasks.length > 0 ? (
+                    <>
+                      <h2 className="ll-calendar-group-label">
+                        {t("pages.tasklist.noDate")}
+                      </h2>
+                      {undatedTasks.map((task) =>
+                        renderCalendarTask(task, false),
+                      )}
+                    </>
+                  ) : null}
+                </>
               ) : isLoading ? (
                 <div
                   className="ll-task-state ll-muted-text"
@@ -9962,6 +9813,36 @@ function CalendarScreen({
             submitting={taskSheetSaving}
             error={taskSheetError}
             onSubmit={handleTaskSheetSubmit}
+            onAddReminder={
+              uid
+                ? (draft) => {
+                    setTaskSheet(null);
+                    setTaskSheetError(null);
+                    setReminderDraft(draft);
+                  }
+                : undefined
+            }
+          />
+        ) : null}
+      </Dialog>
+      <Dialog
+        open={reminderDraft !== null}
+        onOpenChange={(open: boolean) => {
+          if (!open) setReminderDraft(null);
+        }}
+      >
+        {shownReminderDraft && uid ? (
+          <ReminderSheetContent
+            key={`${shownReminderDraft.text}:${shownReminderDraft.date}`}
+            reminder={null}
+            draft={shownReminderDraft}
+            language={taskSettings.language}
+            onSubmit={(values) => {
+              writeReminder(uid, null, values);
+              logAppEvent("reminder_create", { repeat: values.repeat.freq });
+              setReminderDraft(null);
+              if (!notificationsEnabled) void enableNotifications();
+            }}
           />
         ) : null}
       </Dialog>
@@ -10025,6 +9906,9 @@ const CUSTOM_REPEAT_FREQS: CustomRepeatFreq[] = [
   "monthly",
   "yearly",
 ];
+const REPEAT_FREQS: RepeatFreq[] = ["none", ...CUSTOM_REPEAT_FREQS];
+const isRepeatFreq = (value: unknown): value is RepeatFreq =>
+  REPEAT_FREQS.some((freq) => freq === value);
 const WEEKDAYS_MON_TO_FRI = [1, 2, 3, 4, 5];
 const REPEAT_UNIT_KEYS = {
   daily: "reminders.repeat.unitDay",
@@ -10050,11 +9934,7 @@ function assertReminderRepeat(value: unknown): ReminderRepeat | null {
   if (!isRecord(value)) return null;
   const { freq, interval, weekdays, monthlyBy } = value;
   if (
-    (freq !== "none" &&
-      freq !== "daily" &&
-      freq !== "weekly" &&
-      freq !== "monthly" &&
-      freq !== "yearly") ||
+    !isRepeatFreq(freq) ||
     typeof interval !== "number" ||
     !Number.isInteger(interval) ||
     interval < 1 ||
@@ -10085,6 +9965,7 @@ function assertReminderStore(id: string, data: unknown): Reminder | null {
     typeof timeZone !== "string" ||
     typeof enabled !== "boolean" ||
     typeof createdAt !== "number" ||
+    !Number.isFinite(createdAt) ||
     !repeat
   ) {
     return null;
@@ -10215,10 +10096,12 @@ const describeRepeat = (
   });
 };
 
-const toDayNumber = (date: Date): number =>
-  Math.round(
-    Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000,
-  );
+const toDayNumber = (date: Date): number => {
+  const utc = new Date(0);
+  utc.setUTCFullYear(date.getFullYear(), date.getMonth(), date.getDate());
+  utc.setUTCHours(0, 0, 0, 0);
+  return Math.round(utc.getTime() / 86400000);
+};
 
 const isReminderOccurrence = (
   anchor: Date,
@@ -10329,34 +10212,35 @@ function useReminders(uid: string | null): {
       source: "reminders",
       isAuthLoading: () => false,
       onFailure: () => setState((current) => ({ ...current, status: "error" })),
-      subscribe: (onError) =>
-        onSnapshot(
+      subscribe: (onError) => {
+        let hasSnapshot = false;
+        return onSnapshot(
           query(
             collection(getDbInstance(), "reminders"),
             where("ownerUid", "==", uid),
           ),
           { includeMetadataChanges: true },
           (snapshot) => {
+            if (isServerSnapshot(snapshot)) {
+              listener.markHealthy();
+            }
+            if (hasSnapshot && snapshot.docChanges().length === 0) return;
+            hasSnapshot = true;
             const reminders = snapshot.docs
-              .map((reminderDoc) =>
-                assertReminderStore(reminderDoc.id, reminderDoc.data()),
+              .flatMap(
+                (reminderDoc) =>
+                  assertReminderStore(reminderDoc.id, reminderDoc.data()) ?? [],
               )
-              .filter((reminder): reminder is Reminder => reminder !== null)
               .sort(
                 (left, right) =>
                   left.time.localeCompare(right.time) ||
                   left.createdAt - right.createdAt,
               );
             setState({ status: "ready", reminders });
-            if (
-              !snapshot.metadata.fromCache &&
-              !snapshot.metadata.hasPendingWrites
-            ) {
-              listener.markHealthy();
-            }
           },
           onError,
-        ),
+        );
+      },
     });
     return listener.dispose;
   }, [uid]);
@@ -10369,15 +10253,25 @@ function ReminderSelect<Value extends string | number>({
   value,
   options,
   onChange,
+  dotColor,
 }: {
   label: string;
   value: Value;
   options: { value: Value; label: string }[];
   onChange: (value: Value) => void;
+  dotColor?: string | null;
 }) {
   return (
-    <label className="ll-select-wrap ll-min-w-0 ll-flex-1">
+    <label
+      className={clsx(
+        "ll-select-wrap ll-min-w-0 ll-flex-1",
+        dotColor !== undefined && "ll-select-with-dot",
+      )}
+    >
       <span className="ll-sr-only">{label}</span>
+      {dotColor !== undefined ? (
+        <TaskListDot color={dotColor} className="ll-select-dot" />
+      ) : null}
       <select
         value={value}
         onChange={(event) => {
@@ -10402,18 +10296,17 @@ function ReminderSheetContent({
   reminder,
   draft,
   language,
-  taskLists,
   onSubmit,
   onDelete,
 }: {
   reminder: Reminder | null;
   draft?: Pick<ReminderValues, "text" | "date">;
   language: Language;
-  taskLists: TaskList[];
   onSubmit: (values: ReminderValues) => void;
   onDelete?: () => void;
 }) {
   const { t } = useTranslation();
+  const { taskLists } = useTaskListIndexState();
   const initialDate =
     parseTaskDateValue(reminder?.date ?? draft?.date) ?? new Date();
   const initialPreset = reminder
@@ -10448,18 +10341,25 @@ function ReminderSheetContent({
   );
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const title = reminder ? t("reminders.edit") : t("reminders.add");
-  const repeat: ReminderRepeat =
-    preset === "custom"
-      ? {
-          freq: customFreq,
-          interval,
-          weekdays:
-            customFreq === "weekly"
-              ? [...weekdays].sort((left, right) => left - right)
-              : [],
-          monthlyBy: customFreq === "monthly" ? monthlyBy : "day",
-        }
-      : getPresetRepeat(preset, date);
+  const repeat = useMemo<ReminderRepeat>(
+    () =>
+      preset === "custom"
+        ? {
+            freq: customFreq,
+            interval,
+            weekdays:
+              customFreq === "weekly"
+                ? [...weekdays].sort((left, right) => left - right)
+                : [],
+            monthlyBy: customFreq === "monthly" ? monthlyBy : "day",
+          }
+        : getPresetRepeat(preset, date),
+    [customFreq, date, interval, monthlyBy, preset, weekdays],
+  );
+  const reminderOccurrenceDots = useMemo(
+    () => getReminderOccurrenceDots(date, repeat, displayedMonth),
+    [date, displayedMonth, repeat],
+  );
   const values: ReminderValues = {
     text: text.trim(),
     date: formatDate(date),
@@ -10491,214 +10391,226 @@ function ReminderSheetContent({
         }}
       >
         <TaskSheetHeader title={title} />
-        <div className="ll-min-h-0 ll-overflow-y-auto">
-          <div className="ll-flex ll-flex-col ll-gap-3">
-            <label className="ll-flex ll-flex-col">
-              <span className="ll-sr-only">
-                {t("reminders.textPlaceholder")}
-              </span>
-              <input
-                autoFocus={!reminder && !draft?.text.trim()}
-                type="text"
-                value={text}
-                maxLength={REMINDER_TEXT_MAX_LENGTH}
-                onChange={(event) => setText(event.target.value)}
-                placeholder={t("reminders.textPlaceholder")}
-                className="ll-field"
-              />
-            </label>
-            <div className="ll-flex ll-items-center ll-gap-2">
-              <label className="ll-reminder-time">
-                <span className="ll-sr-only">{t("reminders.time")}</span>
+        <div className="ll-min-h-0 ll-flex-1 ll-overflow-y-auto">
+          <div className="ll-flex ll-flex-col ll-gap-4">
+            <div className="ll-sheet-section">
+              <label className="ll-flex ll-flex-col">
+                <span className="ll-sr-only">
+                  {t("reminders.textPlaceholder")}
+                </span>
                 <input
-                  type="time"
-                  required
-                  value={time}
-                  onChange={(event) => setTime(event.target.value)}
+                  autoFocus={!reminder && !draft?.text.trim()}
+                  type="text"
+                  value={text}
+                  maxLength={REMINDER_TEXT_MAX_LENGTH}
+                  onChange={(event) => setText(event.target.value)}
+                  placeholder={t("reminders.textPlaceholder")}
                   className="ll-field"
                 />
               </label>
-              <ReminderSelect
-                label={t("reminders.repeat.title")}
-                value={preset}
-                options={REPEAT_PRESETS.map((value) => ({
-                  value,
-                  label:
-                    value === "custom"
-                      ? t("reminders.repeat.custom")
-                      : describeRepeat(
-                          getPresetRepeat(value, date),
-                          date,
-                          language,
-                          t,
-                        ),
-                }))}
-                onChange={setPreset}
-              />
             </div>
-            {preset === "custom" ? (
-              <div className="ll-flex ll-flex-col ll-gap-3">
-                <div className="ll-flex ll-flex-col ll-gap-1">
-                  <span className="ll-field-label" aria-hidden="true">
-                    {t("reminders.repeat.interval")}
-                  </span>
-                  <div className="ll-flex ll-items-center ll-gap-2">
-                    <ReminderSelect
-                      label={t("reminders.repeat.interval")}
-                      value={interval}
-                      options={REMINDER_INTERVALS.map((value) => ({
-                        value,
-                        label: String(value),
-                      }))}
-                      onChange={setRepeatInterval}
-                    />
+            <div className="ll-sheet-section">
+              <div className="ll-flex ll-items-center ll-gap-2">
+                <label className="ll-reminder-time">
+                  <span className="ll-sr-only">{t("reminders.time")}</span>
+                  <input
+                    type="time"
+                    required
+                    value={time}
+                    onChange={(event) => setTime(event.target.value)}
+                    className="ll-field"
+                  />
+                </label>
+                <ReminderSelect
+                  label={t("reminders.repeat.title")}
+                  value={preset}
+                  options={REPEAT_PRESETS.map((value) => ({
+                    value,
+                    label:
+                      value === "custom"
+                        ? t("reminders.repeat.custom")
+                        : describeRepeat(
+                            getPresetRepeat(value, date),
+                            date,
+                            language,
+                            t,
+                          ),
+                  }))}
+                  onChange={setPreset}
+                />
+              </div>
+              {preset === "custom" ? (
+                <div className="ll-flex ll-flex-col ll-gap-3">
+                  <div className="ll-flex ll-flex-col ll-gap-1">
+                    <span className="ll-field-label" aria-hidden="true">
+                      {t("reminders.repeat.interval")}
+                    </span>
+                    <div className="ll-flex ll-items-center ll-gap-2">
+                      <ReminderSelect
+                        label={t("reminders.repeat.interval")}
+                        value={interval}
+                        options={REMINDER_INTERVALS.map((value) => ({
+                          value,
+                          label: String(value),
+                        }))}
+                        onChange={setRepeatInterval}
+                      />
+                      <ReminderSelect
+                        label={t("reminders.repeat.title")}
+                        value={customFreq}
+                        options={CUSTOM_REPEAT_FREQS.map((value) => ({
+                          value,
+                          label: t(REPEAT_UNIT_KEYS[value]),
+                        }))}
+                        onChange={setCustomFreq}
+                      />
+                    </div>
+                  </div>
+                  {customFreq === "weekly" ? (
+                    <div className="ll-reminder-weekdays">
+                      {getReminderWeekdayOrder(language).map((weekday) => (
+                        <button
+                          key={weekday}
+                          type="button"
+                          aria-pressed={weekdays.includes(weekday)}
+                          aria-label={getReminderWeekdayLabel(
+                            language,
+                            weekday,
+                            "long",
+                          )}
+                          onClick={() =>
+                            setWeekdays((current) =>
+                              current.includes(weekday)
+                                ? current.filter((day) => day !== weekday)
+                                : [...current, weekday],
+                            )
+                          }
+                          className="ll-pressable ll-btn ll-pin-toggle ll-reminder-weekday"
+                        >
+                          {getReminderWeekdayLabel(language, weekday, "short")}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                  {customFreq === "monthly" ? (
                     <ReminderSelect
                       label={t("reminders.repeat.title")}
-                      value={customFreq}
-                      options={CUSTOM_REPEAT_FREQS.map((value) => ({
-                        value,
-                        label: t(REPEAT_UNIT_KEYS[value]),
-                      }))}
-                      onChange={setCustomFreq}
+                      value={monthlyBy}
+                      options={[
+                        {
+                          value: "day" as const,
+                          label: t("reminders.repeat.dayOfMonth", {
+                            day: date.getDate(),
+                          }),
+                        },
+                        {
+                          value: "weekday" as const,
+                          label: t(
+                            NTH_WEEKDAY_KEYS[
+                              Math.min(Math.ceil(date.getDate() / 7), 5) - 1
+                            ],
+                            { weekday: weekdayName },
+                          ),
+                        },
+                      ]}
+                      onChange={setMonthlyBy}
                     />
-                  </div>
+                  ) : null}
                 </div>
-                {customFreq === "weekly" ? (
-                  <div className="ll-reminder-weekdays">
-                    {getReminderWeekdayOrder(language).map((weekday) => (
-                      <button
-                        key={weekday}
-                        type="button"
-                        aria-pressed={weekdays.includes(weekday)}
-                        aria-label={getReminderWeekdayLabel(
-                          language,
-                          weekday,
-                          "long",
-                        )}
-                        onClick={() =>
-                          setWeekdays((current) =>
-                            current.includes(weekday)
-                              ? current.filter((day) => day !== weekday)
-                              : [...current, weekday],
-                          )
-                        }
-                        className="ll-pressable ll-btn ll-pin-toggle ll-reminder-weekday"
-                      >
-                        {getReminderWeekdayLabel(language, weekday, "short")}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-                {customFreq === "monthly" ? (
-                  <ReminderSelect
-                    label={t("reminders.repeat.title")}
-                    value={monthlyBy}
-                    options={[
-                      {
-                        value: "day" as const,
-                        label: t("reminders.repeat.dayOfMonth", {
-                          day: date.getDate(),
-                        }),
-                      },
-                      {
-                        value: "weekday" as const,
-                        label: t(
-                          NTH_WEEKDAY_KEYS[
-                            Math.min(Math.ceil(date.getDate() / 7), 5) - 1
-                          ],
-                          { weekday: weekdayName },
-                        ),
-                      },
-                    ]}
-                    onChange={setMonthlyBy}
-                  />
-                ) : null}
-              </div>
-            ) : null}
-            <button
-              type="button"
-              aria-expanded={showsCalendar}
-              aria-label={`${dateLabel}, ${getTaskDateFormatter(language).format(date)}`}
-              onClick={() => {
-                setDisplayedMonth(date);
-                setShowsCalendar((current) => !current);
-              }}
-              className="ll-field ll-reminder-field-button"
-            >
-              <AppIcon
-                name="calendar-today"
-                size={18}
-                aria-hidden="true"
-                focusable="false"
-              />
-              {repeat.freq === "none"
-                ? getTaskDateFormatter(language).format(date)
-                : `${dateLabel} ${getTaskDateFormatter(language).format(date)}`}
-            </button>
-            {showsCalendar ? (
-              <div className="ll-sheet-calendar">
-                <CalendarDotColorsContext.Provider
-                  value={getReminderOccurrenceDots(
-                    date,
-                    repeat,
-                    displayedMonth,
-                  )}
-                >
-                  <Calendar
-                    mode="single"
-                    selected={date}
-                    month={displayedMonth}
-                    onMonthChange={setDisplayedMonth}
-                    components={CALENDAR_DOT_COMPONENTS}
-                    dotLabel={t("reminders.title")}
-                    onSelect={(next) => {
-                      if (!next) return;
-                      setDate(next);
-                      setShowsCalendar(false);
-                    }}
-                  />
-                </CalendarDotColorsContext.Provider>
-              </div>
-            ) : null}
-            <div className="ll-flex ll-flex-col ll-gap-1">
-              <span className="ll-field-label" aria-hidden="true">
-                {t("reminders.addToTaskList")}
-              </span>
-              <ReminderSelect
-                label={t("reminders.addToTaskList")}
-                value={taskListId}
-                options={[
-                  { value: "", label: t("reminders.addToTaskListNone") },
-                  ...taskLists.map((taskList) => ({
-                    value: taskList.id,
-                    label: taskList.name,
-                  })),
-                ]}
-                onChange={setTaskListId}
-              />
+              ) : null}
+              <button
+                type="button"
+                aria-expanded={showsCalendar}
+                aria-label={`${dateLabel}, ${getTaskDateFormatter(language).format(date)}`}
+                onClick={() => {
+                  setDisplayedMonth(date);
+                  setShowsCalendar((current) => !current);
+                }}
+                className="ll-field ll-reminder-field-button"
+              >
+                <AppIcon
+                  name="calendar-today"
+                  size={18}
+                  aria-hidden="true"
+                  focusable="false"
+                />
+                {repeat.freq === "none"
+                  ? getTaskDateFormatter(language).format(date)
+                  : `${dateLabel} ${getTaskDateFormatter(language).format(date)}`}
+              </button>
+              {showsCalendar ? (
+                <div className="ll-sheet-calendar">
+                  <CalendarDotColorsContext.Provider
+                    value={reminderOccurrenceDots}
+                  >
+                    <Calendar
+                      mode="single"
+                      selected={date}
+                      month={displayedMonth}
+                      onMonthChange={setDisplayedMonth}
+                      components={CALENDAR_DOT_COMPONENTS}
+                      dotLabel={t("reminders.title")}
+                      onSelect={(next) => {
+                        if (!next) return;
+                        setDate(next);
+                        setShowsCalendar(false);
+                      }}
+                    />
+                  </CalendarDotColorsContext.Provider>
+                </div>
+              ) : null}
             </div>
-            {isPast ? (
-              <p className="ll-m-0 ll-text-sm ll-muted-text" role="status">
-                {t("reminders.pastDateTime")}
-              </p>
-            ) : null}
-            {reminder ? (
-              <div>
-                <button
-                  type="button"
-                  onClick={() => setShowDeleteConfirm(true)}
-                  className={clsx(BUTTON_GHOST_CLASS, "ll-sheet-start-action")}
-                >
-                  <AppIcon
-                    name="delete"
-                    size={18}
-                    aria-hidden="true"
-                    focusable="false"
-                  />
-                  {t("reminders.delete")}
-                </button>
+            <div className="ll-sheet-section">
+              <div className="ll-flex ll-flex-col ll-gap-1">
+                <span className="ll-field-label" aria-hidden="true">
+                  {t("reminders.addToTaskList")}
+                </span>
+                <ReminderSelect
+                  label={t("reminders.addToTaskList")}
+                  value={taskListId}
+                  dotColor={
+                    taskListId
+                      ? (taskLists.find(
+                          (taskList) => taskList.id === taskListId,
+                        )?.background ?? null)
+                      : undefined
+                  }
+                  options={[
+                    { value: "", label: t("reminders.addToTaskListNone") },
+                    ...taskLists.map((taskList) => ({
+                      value: taskList.id,
+                      label: taskList.name,
+                    })),
+                  ]}
+                  onChange={setTaskListId}
+                />
               </div>
-            ) : null}
+              {isPast ? (
+                <p className="ll-m-0 ll-text-sm ll-muted-text" role="status">
+                  {t("reminders.pastDateTime")}
+                </p>
+              ) : null}
+              {reminder ? (
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setShowDeleteConfirm(true)}
+                    className={clsx(
+                      BUTTON_GHOST_CLASS,
+                      "ll-sheet-start-action",
+                    )}
+                  >
+                    <AppIcon
+                      name="delete"
+                      size={18}
+                      aria-hidden="true"
+                      focusable="false"
+                    />
+                    {t("reminders.delete")}
+                  </button>
+                </div>
+              ) : null}
+            </div>
           </div>
         </div>
         <button
@@ -10720,7 +10632,7 @@ function ReminderSheetContent({
         message={t("reminders.deleteConfirm.message")}
         confirmText={t("reminders.delete")}
         cancelText={t("common.cancel")}
-        isDestructive={true}
+        isDestructive
       />
     </ActionSheetContent>
   );
@@ -10739,6 +10651,7 @@ function useReminderNotifications(uid: string | null) {
     setError(null);
     try {
       await setNotificationSetting(uid, "notifyReminders", true, settings);
+      logAppEvent("settings_reminder_notifications_change", { enabled: true });
     } catch (err) {
       setError(resolveNotificationError(err, t));
     } finally {
@@ -10759,6 +10672,7 @@ function RemindersView({ onBack }: { onBack?: () => void }) {
   const { t, i18n } = useTranslation();
   const { user } = useSessionState();
   const { taskLists } = useTaskListIndexState();
+  const isOnline = useIsOnline();
   const uid = user?.uid ?? null;
   const { status, reminders } = useReminders(uid);
   const language = normalizeLanguage(i18n.language);
@@ -10774,24 +10688,98 @@ function RemindersView({ onBack }: { onBack?: () => void }) {
     enableNotifications,
   } = useReminderNotifications(uid);
 
-  const describeReminder = (reminder: Reminder): string => {
+  const getReminderParts = (reminder: Reminder) => {
     const date = parseTaskDateValue(reminder.date) ?? new Date();
     const schedule =
       reminder.repeat.freq === "none"
         ? getTaskDateFormatter(language).format(date)
         : describeRepeat(reminder.repeat, date, language, t);
-    const taskListName = taskLists.find(
-      (taskList) => taskList.id === reminder.taskListId,
-    )?.name;
-    const state = isPastReminder(reminder)
-      ? t("reminders.ended")
-      : reminder.enabled
-        ? null
-        : t("reminders.paused");
-    return [reminder.time, schedule, taskListName, state]
+    const taskList = taskLists.find((item) => item.id === reminder.taskListId);
+    const isPast = isPastReminder(reminder);
+    const pausedLabel =
+      !isPast && !reminder.enabled ? t("reminders.paused") : null;
+    const endedLabel = isPast ? t("reminders.ended") : null;
+    const accessibleLabel = [
+      reminder.time,
+      reminder.text,
+      schedule,
+      taskList?.name,
+      endedLabel ?? pausedLabel,
+    ]
       .filter(Boolean)
-      .join(" · ");
+      .join(", ");
+    return { schedule, taskList, isPast, pausedLabel, accessibleLabel };
   };
+
+  const endedReminders = reminders.filter(isPastReminder);
+  const activeReminders = reminders.filter(
+    (reminder) => !endedReminders.includes(reminder),
+  );
+
+  const renderReminderList = (items: Reminder[]) => (
+    <ul className="ll-reminder-list">
+      {items.map((reminder) => {
+        const { schedule, taskList, isPast, pausedLabel, accessibleLabel } =
+          getReminderParts(reminder);
+        const isOn = reminder.enabled && !isPast;
+        return (
+          <li key={reminder.id} className="ll-reminder-row">
+            <button
+              type="button"
+              onClick={() => setSheet({ reminder })}
+              aria-label={accessibleLabel}
+              className="ll-reminder-row-main"
+            >
+              <span className="ll-reminder-row-time">{reminder.time}</span>
+              <span className="ll-reminder-row-body">
+                <span className="ll-task-text-wrap ll-text-sm ll-font-medium">
+                  {reminder.text}
+                </span>
+                <span className="ll-reminder-row-meta" aria-hidden="true">
+                  <span className="ll-reminder-row-schedule">{schedule}</span>
+                  {taskList ? (
+                    <span className="ll-reminder-row-list">
+                      <TaskListDot color={taskList.background} />
+                      <span className="ll-truncate">{taskList.name}</span>
+                    </span>
+                  ) : null}
+                  {pausedLabel ? <span>{pausedLabel}</span> : null}
+                </span>
+              </span>
+            </button>
+            <label
+              className={clsx(
+                "ll-flex ll-shrink-0 ll-cursor-pointer ll-items-center ll-rounded-full ll-focus-within-outline-2 ll-focus-within-outline-offset-2 ll-focus-within-outline-gray-300 ll-dark-focus-within-outline-gray-700",
+                isPast && "ll-opacity-50",
+              )}
+            >
+              <input
+                type="checkbox"
+                role="switch"
+                aria-label={`${reminder.text}, ${t("reminders.enabled")}`}
+                aria-checked={isOn}
+                checked={isOn}
+                disabled={isPast}
+                onChange={(event) => {
+                  trackCommit(
+                    updateDoc(doc(getDbInstance(), "reminders", reminder.id), {
+                      enabled: event.target.checked,
+                      updatedAt: Date.now(),
+                    }),
+                  );
+                  logAppEvent("reminder_toggle", {
+                    enabled: event.target.checked,
+                  });
+                }}
+                className="ll-peer ll-sr-only"
+              />
+              <SwitchTrack checked={isOn} />
+            </label>
+          </li>
+        );
+      })}
+    </ul>
+  );
 
   return (
     <div className="ll-min-h-full ll-w-full ll-bg-gray-50 ll-text-gray-900 ll-dark-bg-gray-950 ll-dark-text-gray-50">
@@ -10815,24 +10803,27 @@ function RemindersView({ onBack }: { onBack?: () => void }) {
         )}
         {error ? <Alert variant="error">{error}</Alert> : null}
         {settings && !notificationsEnabled && reminders.length > 0 ? (
-          <div className="ll-flex ll-flex-wrap ll-items-center ll-justify-between ll-gap-2 ll-rounded-xl ll-bg-white-b ll-px-4 ll-py-3 ll-dark-bg-gray-900b">
-            <p className="ll-m-0 ll-text-sm">
-              {t("reminders.notificationsOff")}
-            </p>
-            <button
-              type="button"
-              disabled={isEnablingNotifications}
-              onClick={() => void enableNotifications()}
-              className={BUTTON_TONAL_CLASS}
-            >
-              {t("reminders.enableNotifications")}
-            </button>
+          <div className="ll-flex ll-flex-col ll-gap-2 ll-rounded-xl ll-bg-white-b ll-px-4 ll-py-3 ll-dark-bg-gray-900b">
+            <div className="ll-flex ll-flex-wrap ll-items-center ll-justify-between ll-gap-2">
+              <p className="ll-m-0 ll-text-sm">
+                {t("reminders.notificationsOff")}
+              </p>
+              <button
+                type="button"
+                disabled={isEnablingNotifications || !isOnline}
+                onClick={() => void enableNotifications()}
+                className={BUTTON_TONAL_CLASS}
+              >
+                {t("reminders.enableNotifications")}
+              </button>
+            </div>
+            {isOnline ? null : <ConnectionRequiredNote className="" />}
           </div>
         ) : null}
         <button
           type="button"
           onClick={() => setSheet({ reminder: null })}
-          className={clsx(BUTTON_PRIMARY_CLASS, "ll-w-full")}
+          className={clsx(BUTTON_TONAL_CLASS, "ll-w-full")}
         >
           <AppIcon name="add" size={20} aria-hidden="true" focusable="false" />
           {t("reminders.add")}
@@ -10842,86 +10833,25 @@ function RemindersView({ onBack }: { onBack?: () => void }) {
         ) : status !== "ready" ? (
           <Spinner />
         ) : reminders.length === 0 ? (
-          <div className="ll-task-state ll-muted-text" role="status">
-            <span className="ll-task-state-icon" aria-hidden="true">
-              <AppIcon name="notifications" size={24} focusable="false" />
-            </span>
-            <p className="ll-task-state-title">{t("reminders.empty")}</p>
-            <p className="ll-task-state-hint">{t("reminders.emptyHint")}</p>
-          </div>
+          <TaskStateNotice
+            icon="notifications"
+            titleKey="reminders.empty"
+            hintKey="reminders.emptyHint"
+          />
         ) : (
-          <SettingsSection>
-            <ul className="ll-m-0 ll-flex ll-list-none ll-flex-col ll-divide-y ll-divide-gray-300 ll-p-0 ll-dark-divide-gray-700">
-              {reminders.map((reminder) => {
-                const isPast = isPastReminder(reminder);
-                const isOn = reminder.enabled && !isPast;
-                return (
-                  <li
-                    key={reminder.id}
-                    className="ll-flex ll-items-center ll-gap-3"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setSheet({ reminder })}
-                      className="ll-settings-row ll-min-w-0 ll-flex-1"
-                    >
-                      <span className="ll-flex ll-min-w-0 ll-flex-col ll-items-start ll-gap-0x5 ll-py-3 ll-text-start">
-                        <span className="ll-task-text-wrap ll-font-medium">
-                          {reminder.text}
-                        </span>
-                        <span className="ll-text-xs ll-muted-text">
-                          {describeReminder(reminder)}
-                        </span>
-                      </span>
-                    </button>
-                    <label
-                      className={clsx(
-                        "ll-flex ll-shrink-0 ll-cursor-pointer ll-items-center",
-                        isPast && "ll-opacity-50",
-                      )}
-                    >
-                      <input
-                        type="checkbox"
-                        role="switch"
-                        aria-label={`${reminder.text}, ${t("reminders.enabled")}`}
-                        aria-checked={isOn}
-                        checked={isOn}
-                        disabled={isPast}
-                        onChange={(event) => {
-                          trackCommit(
-                            updateDoc(
-                              doc(getDbInstance(), "reminders", reminder.id),
-                              {
-                                enabled: event.target.checked,
-                                updatedAt: Date.now(),
-                              },
-                            ),
-                          );
-                          logAppEvent("reminder_toggle", {
-                            enabled: event.target.checked,
-                          });
-                        }}
-                        className="ll-peer ll-sr-only"
-                      />
-                      <span
-                        aria-hidden="true"
-                        className={`ll-settings-toggle ll-relative ll-inline-flex ll-h-7 ll-w-12 ll-items-center ll-rounded-full ll-border ${
-                          isOn
-                            ? "ll-border-gray-900 ll-bg-gray-900 ll-dark-border-gray-50 ll-dark-bg-gray-50"
-                            : "ll-border-gray-300 ll-bg-gray-300 ll-dark-border-gray-700 ll-dark-bg-gray-900"
-                        }`}
-                      >
-                        <span
-                          data-checked={isOn ? "true" : "false"}
-                          className="ll-settings-toggle-thumb ll-inline-block ll-h-5 ll-w-5 ll-rounded-full ll-bg-white-b ll-shadow-sm ll-dark-bg-gray-950"
-                        />
-                      </span>
-                    </label>
-                  </li>
-                );
-              })}
-            </ul>
-          </SettingsSection>
+          <div className="ll-flex ll-flex-col ll-gap-4">
+            {activeReminders.length > 0
+              ? renderReminderList(activeReminders)
+              : null}
+            {endedReminders.length > 0 ? (
+              <section className="ll-reminder-section">
+                <h2 className="ll-reminder-section-heading">
+                  {t("reminders.ended")}
+                </h2>
+                {renderReminderList(endedReminders)}
+              </section>
+            ) : null}
+          </div>
         )}
       </div>
       <Dialog
@@ -10935,7 +10865,6 @@ function RemindersView({ onBack }: { onBack?: () => void }) {
             key={shownSheet.reminder?.id ?? "new"}
             reminder={shownSheet.reminder}
             language={language}
-            taskLists={taskLists}
             onSubmit={(values) => {
               writeReminder(uid, shownSheet.reminder, values);
               logAppEvent(
@@ -10963,33 +10892,31 @@ function RemindersView({ onBack }: { onBack?: () => void }) {
   );
 }
 
-type CalendarEntryButtonProps = {
-  onOpen: () => void;
+function SidebarNavRow({
+  icon,
+  label,
+  isActive,
+  onClick,
+  trailing,
+}: {
+  icon: AppIconName;
+  label: string;
   isActive: boolean;
-};
-
-function CalendarEntryButton({ onOpen, isActive }: CalendarEntryButtonProps) {
-  const { t } = useTranslation();
-
+  onClick: () => void;
+  trailing?: ReactNode;
+}) {
   return (
     <button
       type="button"
-      onClick={onOpen}
+      onClick={onClick}
       aria-current={isActive ? "page" : undefined}
       className="ll-nav-row"
     >
       <span className="ll-sidebar-icon-slot">
-        <AppIcon
-          name="calendar-today"
-          size={20}
-          aria-hidden="true"
-          focusable="false"
-        />
+        <AppIcon name={icon} size={20} aria-hidden="true" focusable="false" />
       </span>
-      <span className="ll-min-w-0 ll-flex-1 ll-truncate">
-        {t("app.calendar")}
-      </span>
-      <TodayDate />
+      <span className="ll-min-w-0 ll-flex-1 ll-truncate">{label}</span>
+      {trailing}
     </button>
   );
 }
@@ -11044,14 +10971,22 @@ function TaskListSidebarPanel({
   const isOnline = useIsOnline();
   const [joinListError, setJoinListError] = useState<string | null>(null);
 
+  const taskListsRef = useRef(taskLists);
+  taskListsRef.current = taskLists;
   const taskListDndAccessibility = useMemo(
     () =>
       buildDndAccessibility(
         t,
-        (id) => taskLists.find((taskList) => taskList.id === id)?.name ?? "",
-        () => taskLists.map((taskList) => taskList.id),
+        (id) =>
+          taskListsRef.current.find((taskList) => taskList.id === id)?.name ??
+          "",
+        () => taskListsRef.current.map((taskList) => taskList.id),
       ),
-    [t, taskLists],
+    [t],
+  );
+  const taskListDndPlugins = useCallback(
+    <T,>(defaults: T[]) => [...defaults, taskListDndAccessibility],
+    [taskListDndAccessibility],
   );
 
   const handleDragEnd = async (event: DragEndEvent) => {
@@ -11128,7 +11063,6 @@ function TaskListSidebarPanel({
             title={t("settings.title")}
             aria-label={t("settings.title")}
             aria-current={settingsActive ? "page" : undefined}
-            data-vaul-no-drag
             className={clsx(ICON_BUTTON_CLASS, "ll-sidebar-settings")}
           >
             <AppIcon
@@ -11141,29 +11075,20 @@ function TaskListSidebarPanel({
         </div>
       </DrawerHeader>
 
-      <nav aria-label={t("app.calendar")}>
-        <CalendarEntryButton
-          onOpen={onOpenCalendar}
+      <nav aria-label={t("app.drawerTitle")} className="ll-sidebar-nav">
+        <SidebarNavRow
+          icon="calendar-today"
+          label={t("app.calendar")}
           isActive={calendarActive}
+          onClick={onOpenCalendar}
+          trailing={<TodayDate />}
         />
-        <button
-          type="button"
+        <SidebarNavRow
+          icon="notifications"
+          label={t("reminders.title")}
+          isActive={remindersActive}
           onClick={onOpenReminders}
-          aria-current={remindersActive ? "page" : undefined}
-          className="ll-nav-row"
-        >
-          <span className="ll-sidebar-icon-slot">
-            <AppIcon
-              name="notifications"
-              size={20}
-              aria-hidden="true"
-              focusable="false"
-            />
-          </span>
-          <span className="ll-min-w-0 ll-flex-1 ll-truncate">
-            {t("reminders.title")}
-          </span>
-        </button>
+        />
       </nav>
 
       <div className="ll-flex ll-min-h-0 ll-flex-1 ll-flex-col ll-overflow-y-auto">
@@ -11172,7 +11097,7 @@ function TaskListSidebarPanel({
           <DragDropProvider
             sensors={SORTABLE_SENSORS}
             modifiers={SORTABLE_MODIFIERS}
-            plugins={(defaults) => [...defaults, taskListDndAccessibility]}
+            plugins={taskListDndPlugins}
             onDragStart={() => triggerHaptic("medium")}
             onDragEnd={handleDragEnd}
           >
@@ -11231,40 +11156,43 @@ function TaskListSidebarPanel({
                 {t("app.createNew")}
               </button>
             </DialogTrigger>
-            <DialogContent title={t("app.createTaskList")}>
+            <ActionSheetContent title={t("app.createTaskList")}>
               <form
+                className="ll-flex ll-min-h-0 ll-flex-1 ll-flex-col ll-gap-3"
                 onSubmit={(e) => {
                   e.preventDefault();
                   void handleCreateList();
                 }}
               >
-                <div className="ll-mt-5 ll-flex ll-flex-col ll-gap-5">
-                  {createListError ? (
-                    <Alert variant="error">{createListError}</Alert>
-                  ) : null}
-                  <TaskListFields
-                    name={createListInput}
-                    onNameChange={setCreateListInput}
-                    background={createListBackground}
-                    onBackgroundChange={setCreateListBackground}
-                  />
+                <TaskSheetHeader
+                  title={t("app.createTaskList")}
+                  closeDisabled={creatingList}
+                />
+                <div className="ll-min-h-0 ll-flex-1 ll-overflow-y-auto">
+                  <div className="ll-flex ll-flex-col ll-gap-4">
+                    {createListError ? (
+                      <Alert variant="error">{createListError}</Alert>
+                    ) : null}
+                    <TaskListFields
+                      name={createListInput}
+                      onNameChange={setCreateListInput}
+                      background={createListBackground}
+                      onBackgroundChange={setCreateListBackground}
+                    />
+                  </div>
                 </div>
-                <DialogFooter>
-                  <DialogClose asChild>
-                    <button type="button" className={BUTTON_SECONDARY_CLASS}>
-                      {t("app.cancel")}
-                    </button>
-                  </DialogClose>
-                  <button
-                    type="submit"
-                    disabled={!createListInput.trim() || creatingList}
-                    className={BUTTON_PRIMARY_CLASS}
-                  >
-                    {t("app.create")}
-                  </button>
-                </DialogFooter>
+                <button
+                  type="submit"
+                  disabled={!createListInput.trim() || creatingList}
+                  className={clsx(
+                    BUTTON_PRIMARY_CLASS,
+                    "ll-w-full ll-shrink-0",
+                  )}
+                >
+                  {t("app.create")}
+                </button>
               </form>
-            </DialogContent>
+            </ActionSheetContent>
           </Dialog>
 
           <Dialog
@@ -11289,57 +11217,59 @@ function TaskListSidebarPanel({
                 {t("app.joinList")}
               </button>
             </DialogTrigger>
-            <DialogContent
+            <ActionSheetContent
               title={t("app.joinListTitle")}
               description={t("app.joinListDescription")}
             >
               <form
+                className="ll-flex ll-min-h-0 ll-flex-1 ll-flex-col ll-gap-3"
                 onSubmit={(e) => {
                   e.preventDefault();
                   void handleJoinList();
                 }}
               >
-                <div className="ll-mt-5 ll-flex ll-flex-col ll-gap-5">
-                  {joinListError ? (
-                    <Alert variant="error">{joinListError}</Alert>
-                  ) : null}
-                  <label className="ll-flex ll-flex-col ll-gap-2">
-                    <span className="ll-field-label">
-                      {t("taskList.shareCode")}
-                    </span>
-                    <input
-                      type="text"
-                      value={joinListInput}
-                      onChange={(e) => {
-                        setJoinListInput(e.target.value);
-                        setJoinListError(null);
-                      }}
-                      placeholder={t("app.shareCodePlaceholder")}
-                      className="ll-field"
-                    />
-                  </label>
-                  {isOnline ? null : <ConnectionRequiredNote className="" />}
+                <TaskSheetHeader
+                  title={t("app.joinListTitle")}
+                  closeDisabled={joiningList}
+                />
+                <div className="ll-min-h-0 ll-flex-1 ll-overflow-y-auto">
+                  <div className="ll-flex ll-flex-col ll-gap-4">
+                    <p className="ll-m-0 ll-text-sm ll-muted-text">
+                      {t("app.joinListDescription")}
+                    </p>
+                    {joinListError ? (
+                      <Alert variant="error">{joinListError}</Alert>
+                    ) : null}
+                    <label className="ll-flex ll-flex-col ll-gap-2">
+                      <span className="ll-field-label">
+                        {t("taskList.shareCode")}
+                      </span>
+                      <input
+                        type="text"
+                        value={joinListInput}
+                        onChange={(e) => {
+                          setJoinListInput(e.target.value);
+                          setJoinListError(null);
+                        }}
+                        placeholder={t("app.shareCodePlaceholder")}
+                        className="ll-field"
+                      />
+                    </label>
+                    {isOnline ? null : <ConnectionRequiredNote className="" />}
+                  </div>
                 </div>
-                <DialogFooter>
-                  <DialogClose asChild>
-                    <button
-                      type="button"
-                      disabled={joiningList}
-                      className={BUTTON_SECONDARY_CLASS}
-                    >
-                      {t("app.cancel")}
-                    </button>
-                  </DialogClose>
-                  <button
-                    type="submit"
-                    disabled={!joinListInput.trim() || joiningList || !isOnline}
-                    className={BUTTON_PRIMARY_CLASS}
-                  >
-                    {joiningList ? t("app.joining") : t("app.join")}
-                  </button>
-                </DialogFooter>
+                <button
+                  type="submit"
+                  disabled={!joinListInput.trim() || joiningList || !isOnline}
+                  className={clsx(
+                    BUTTON_PRIMARY_CLASS,
+                    "ll-w-full ll-shrink-0",
+                  )}
+                >
+                  {joiningList ? t("app.joining") : t("app.join")}
+                </button>
               </form>
-            </DialogContent>
+            </ActionSheetContent>
           </Dialog>
         </div>
       </div>
@@ -11353,7 +11283,6 @@ function AppShellPage() {
   const isSessionActive =
     authStatus === "authenticated" ||
     (authStatus === "loading" && activeUid !== null);
-  const user = useUser();
   const { settings, settingsStatus } = useSettingsState();
   const {
     hasStartupError,
@@ -11544,17 +11473,14 @@ function AppShellPage() {
   );
   const firstTaskListId = taskLists[0]?.id ?? null;
   useDocumentTitle(
-    currentView === "detail"
-      ? selectedTaskList?.name
-      : currentView === "settings"
-        ? t("settings.title")
-        : currentView === "licenses"
-          ? t("settings.licenses.title")
-          : currentView === "calendar"
-            ? t("app.calendar")
-            : currentView === "reminders"
-              ? t("reminders.title")
-              : t("app.drawerTitle"),
+    {
+      detail: selectedTaskList?.name,
+      settings: t("settings.title"),
+      licenses: t("settings.licenses.title"),
+      calendar: t("app.calendar"),
+      reminders: t("reminders.title"),
+      taskLists: t("app.drawerTitle"),
+    }[currentView],
   );
   const selectedTaskListIndex = Math.max(
     0,
@@ -11635,9 +11561,12 @@ function AppShellPage() {
       ),
     [isWideLayout, setViewState],
   );
-  const openReminders = useCallback(
-    (mode: "push" | "replace" = "replace") =>
-      setViewState({ view: "reminders" }, isWideLayout ? "replace" : mode),
+  // wide layout は画面を横に並べるため履歴を積まず、compact だけ戻る操作の段を作る
+  const openView = useCallback(
+    (
+      view: Exclude<RouteView, "taskLists">,
+      mode: "push" | "replace" = "replace",
+    ) => setViewState({ view }, isWideLayout ? "replace" : mode),
     [isWideLayout, setViewState],
   );
   const [notificationTaskListRoute, setNotificationTaskListRoute] = useState<{
@@ -11668,13 +11597,13 @@ function AppShellPage() {
       }
       if (isRecord(data) && data.type === "lightlist-open-reminders") {
         notificationTaskListRouteHandledRef.current = true;
-        openReminders("push");
+        openView("reminders", "push");
       }
     };
     navigator.serviceWorker.addEventListener("message", handleMessage);
     return () =>
       navigator.serviceWorker.removeEventListener("message", handleMessage);
-  }, [openReminders]);
+  }, [openView]);
   useEffect(() => {
     if (!notificationTaskListRoute || !hasResolvedTaskLists) return;
     const { taskListId, mode } = notificationTaskListRoute;
@@ -11698,15 +11627,6 @@ function AppShellPage() {
     openTaskList,
     taskLists,
   ]);
-  const openSettings = (mode: "push" | "replace" = "replace") =>
-    setViewState({ view: "settings" }, isWideLayout ? "replace" : mode);
-  const openLicenses = (mode: "push" | "replace" = "replace") =>
-    setViewState({ view: "licenses" }, isWideLayout ? "replace" : mode);
-  const openCalendar = useCallback(
-    (mode: "push" | "replace" = "replace") =>
-      setViewState({ view: "calendar" }, isWideLayout ? "replace" : mode),
-    [isWideLayout, setViewState],
-  );
   const getCurrentDetailRoute = (): KnownAppHashRoute | null => {
     if (currentView !== "detail" || selectedTaskListId === null) {
       return null;
@@ -11753,31 +11673,27 @@ function AppShellPage() {
   const handleBackToTaskLists = () => {
     if (
       getAppHistoryDepth(window.history.state) > 0 &&
-      (currentView === "detail" ||
-        currentView === "settings" ||
-        currentView === "licenses" ||
-        currentView === "calendar" ||
-        currentView === "reminders")
+      currentView !== "taskLists"
     ) {
       window.history.back();
       return;
     }
-
     showTaskListsRoot();
   };
 
   useEffect(() => {
     if (!pendingInitialTaskListRoute) return;
+    if (notificationTaskListRoute) return;
     if (notificationTaskListRouteHandledRef.current) return;
     if (settingsStatus === "idle" || settingsStatus === "loading") return;
 
     const startupView = settings?.startupView ?? "taskList";
     if (startupView === "calendar") {
       previousViewRef.current = "calendar";
-      openCalendar("push");
+      openView("calendar", "push");
       return;
     }
-    if (startupView === "taskLists") {
+    if (startupView === "taskLists" && !isWideLayout) {
       previousViewRef.current = "taskLists";
       setPendingInitialTaskListRoute(false);
       showTaskListsRoot();
@@ -11803,12 +11719,13 @@ function AppShellPage() {
     hasResolvedTaskLists,
     hasTaskLists,
     isWideLayout,
+    notificationTaskListRoute,
     pendingInitialTaskListRoute,
     selectedTaskListId,
     settings,
     settingsStatus,
     taskLists,
-    openCalendar,
+    openView,
     openTaskList,
     showTaskListsRoot,
   ]);
@@ -11823,6 +11740,49 @@ function AppShellPage() {
     });
   }, [activeUid, selectedTaskList]);
 
+  const closeTaskActionRef = useRef(closeTaskAction);
+  closeTaskActionRef.current = closeTaskAction;
+  const openTaskActionRef = useRef(openTaskAction);
+  openTaskActionRef.current = openTaskAction;
+  const handleOpenTaskAction = useCallback(
+    (taskListId: string, taskId: string) =>
+      openTaskActionRef.current(taskListId, taskId),
+    [],
+  );
+  const handleCloseTaskAction = useCallback(
+    (onClosed?: () => void) => closeTaskActionRef.current(onClosed),
+    [],
+  );
+  const handleNewTaskInputFocusChange = useCallback(
+    (taskListId: string, isFocused: boolean) => {
+      setFocusedNewTaskListId((currentTaskListId) =>
+        isFocused
+          ? taskListId
+          : currentTaskListId === taskListId
+            ? null
+            : currentTaskListId,
+      );
+    },
+    [],
+  );
+  const taskListDeletedRef = useRef(() => {});
+  taskListDeletedRef.current = () => {
+    const remainingLists = stateTaskLists.filter(
+      (currentTaskList) => currentTaskList.id !== selectedTaskListId,
+    );
+    const nextTaskListId = remainingLists[0]?.id ?? null;
+    if (nextTaskListId) {
+      openTaskList(nextTaskListId);
+      return;
+    }
+
+    setSelectedTaskListId(null);
+    showTaskListsRoot();
+  };
+  const handleTaskListDeleted = useCallback(
+    () => taskListDeletedRef.current(),
+    [],
+  );
   useEffect(() => {
     if (activeTaskAction === null) {
       return;
@@ -11830,16 +11790,12 @@ function AppShellPage() {
     const taskList = taskLists.find(
       (candidate) => candidate.id === activeTaskAction.taskListId,
     );
-    if (!taskList) {
-      setActiveTaskAction(null);
-      return;
-    }
-    if (!taskList.tasks.some((task) => task.id === activeTaskAction.taskId)) {
-      setActiveTaskAction(null);
-      return;
-    }
-    if (currentView !== "detail" || selectedTaskListId !== taskList.id) {
-      setActiveTaskAction(null);
+    if (
+      !taskList?.tasks.some((task) => task.id === activeTaskAction.taskId) ||
+      currentView !== "detail" ||
+      selectedTaskListId !== taskList.id
+    ) {
+      closeTaskActionRef.current();
     }
   }, [activeTaskAction, currentView, selectedTaskListId, taskLists]);
 
@@ -11891,8 +11847,8 @@ function AppShellPage() {
         (currentView === "settings" || currentView === "licenses")
       }
       taskLists={taskLists}
-      onOpenCalendar={() => openCalendar("push")}
-      onOpenReminders={() => openReminders("push")}
+      onOpenCalendar={() => openView("calendar", "push")}
+      onOpenReminders={() => openView("reminders", "push")}
       onReorderTaskList={async (draggedTaskListId, targetTaskListId) => {
         setError(null);
         try {
@@ -11907,7 +11863,7 @@ function AppShellPage() {
       }
       onSelectTaskList={(taskListId) => openTaskList(taskListId, "push")}
       onCloseDrawer={() => {}}
-      onOpenSettings={() => openSettings("push")}
+      onOpenSettings={() => openView("settings", "push")}
       onCreateList={async (name, background) => {
         setError(null);
         const newTaskListId = await createTaskList(name, background);
@@ -11929,6 +11885,7 @@ function AppShellPage() {
         }
 
         await addSharedTaskListToOrder(taskListId, code);
+        setAwaitingTaskListId(taskListId);
         openTaskList(taskListId, "push");
         logAppEvent("share_code_join");
       }}
@@ -11956,15 +11913,15 @@ function AppShellPage() {
   const isSkeletonOnColoredBackground = Boolean(
     startupTaskListSnapshot?.background.startsWith("#"),
   );
-  const isDetailOnColoredBackground =
-    isSessionPending || (!hasStartupError && isTaskListsHydrating)
-      ? isSkeletonOnColoredBackground
-      : !hasStartupError &&
-        Boolean(taskLists[selectedTaskListIndex]?.background);
+  const showsDetailSkeleton =
+    isSessionPending || (!hasStartupError && isTaskListsHydrating);
+  const isDetailOnColoredBackground = showsDetailSkeleton
+    ? isSkeletonOnColoredBackground
+    : !hasStartupError && Boolean(taskLists[selectedTaskListIndex]?.background);
   const systemBarBackground =
     isWideLayout || currentView !== "detail" || !isDetailOnColoredBackground
       ? null
-      : isSessionPending || (!hasStartupError && isTaskListsHydrating)
+      : showsDetailSkeleton
         ? (startupTaskListSnapshot?.background ?? null)
         : (taskLists[selectedTaskListIndex]?.background ?? null);
   useEffect(() => {
@@ -12142,15 +12099,7 @@ function AppShellPage() {
                   taskInsertPosition={settings?.taskInsertPosition ?? "top"}
                   isActive={selectedTaskListId === taskList.id}
                   shouldFocusNewTaskInput={focusedNewTaskListId === taskList.id}
-                  onNewTaskInputFocusChange={(taskListId, isFocused) => {
-                    setFocusedNewTaskListId((currentTaskListId) =>
-                      isFocused
-                        ? taskListId
-                        : currentTaskListId === taskListId
-                          ? null
-                          : currentTaskListId,
-                    );
-                  }}
+                  onNewTaskInputFocusChange={handleNewTaskInputFocusChange}
                   onActivate={openTaskList}
                   onSortingChange={setIsTaskSorting}
                   onDragInteractionChange={setIsTaskDragInteracting}
@@ -12160,22 +12109,9 @@ function AppShellPage() {
                       ? activeTaskAction.taskId
                       : null
                   }
-                  onOpenTaskAction={openTaskAction}
-                  onCloseTaskAction={closeTaskAction}
-                  onDeleted={() => {
-                    const remainingLists = stateTaskLists.filter(
-                      (currentTaskList) =>
-                        currentTaskList.id !== selectedTaskListId,
-                    );
-                    const nextTaskListId = remainingLists[0]?.id ?? null;
-                    if (nextTaskListId) {
-                      openTaskList(nextTaskListId);
-                      return;
-                    }
-
-                    setSelectedTaskListId(null);
-                    showTaskListsRoot();
-                  }}
+                  onOpenTaskAction={handleOpenTaskAction}
+                  onCloseTaskAction={handleCloseTaskAction}
+                  onDeleted={handleTaskListDeleted}
                 />
               </div>
             </div>
@@ -12233,11 +12169,7 @@ function AppShellPage() {
       <div
         className={clsx(
           "ll-flex ll-h-full",
-          isWideLayout
-            ? isRtl
-              ? "ll-flex-row-reverse ll-items-start"
-              : "ll-flex-row ll-items-start"
-            : "ll-flex-col",
+          isWideLayout ? "ll-flex-row ll-items-start" : "ll-flex-col",
         )}
       >
         {isWideLayout ? (
@@ -12256,7 +12188,7 @@ function AppShellPage() {
         ) : null}
 
         <main
-          id="main-content"
+          id={MAIN_CONTENT_ID}
           tabIndex={-1}
           className={clsx(
             "ll-flex ll-h-full ll-min-h-0 ll-w-full ll-min-w-0 ll-flex-1 ll-flex-col",
@@ -12267,16 +12199,13 @@ function AppShellPage() {
             <div className="ll-min-h-full">
               {currentView === "settings" ? (
                 <div className="ll-h-full ll-overflow-y-auto">
-                  <SettingsView
-                    showBackButton={false}
-                    onOpenLicenses={() => openLicenses("replace")}
-                  />
+                  <SettingsView onOpenLicenses={() => openView("licenses")} />
                 </div>
               ) : currentView === "licenses" ? (
                 <div className="ll-h-full ll-overflow-y-auto">
                   <LicensesView
-                    onBack={() => openSettings("replace")}
-                    showBackButton={true}
+                    onBack={() => openView("settings")}
+                    showBackButton
                   />
                 </div>
               ) : currentView === "calendar" ? (
@@ -12315,8 +12244,8 @@ function AppShellPage() {
                 <div className="ll-h-full ll-overflow-y-auto">
                   <SettingsView
                     onBack={handleBackToTaskLists}
-                    showBackButton={true}
-                    onOpenLicenses={() => openLicenses("push")}
+                    showBackButton
+                    onOpenLicenses={() => openView("licenses", "push")}
                   />
                 </div>,
                 "ll-bg-gray-50 ll-dark-bg-gray-950",
@@ -12324,11 +12253,7 @@ function AppShellPage() {
               {renderCompactPanel(
                 "licenses",
                 <div className="ll-h-full ll-overflow-y-auto">
-                  <LicensesView
-                    onBack={handleBackToTaskLists}
-                    showBackButton={true}
-                    compact={true}
-                  />
+                  <LicensesView onBack={handleBackToTaskLists} compact />
                 </div>,
                 "ll-bg-gray-50 ll-dark-bg-gray-950",
               )}
@@ -12361,14 +12286,13 @@ function AppShellPage() {
   );
 }
 
-// pages/login.tsx
 type AuthTab = "signin" | "signup" | "reset";
 
 const AUTH_PRIMARY_BUTTON_CLASS =
-  "ll-inline-flex ll-w-full ll-items-center ll-justify-center ll-rounded-lg ll-bg-gray-900 ll-px-4 ll-py-2x5 ll-text-sm ll-font-semibold ll-text-gray-50 ll-shadow-sm ll-transition-colors ll-hover-opacity-90 ll-focus-visible-outline-1 ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-disabled-cursor-not-allowed ll-disabled-opacity-70 ll-dark-bg-gray-50 ll-dark-text-gray-900 ll-dark-focus-visible-outline-gray-300";
+  "ll-inline-flex ll-w-full ll-items-center ll-justify-center ll-rounded-lg ll-bg-gray-900 ll-px-4 ll-py-2x5 ll-text-sm ll-font-semibold ll-text-gray-50 ll-shadow-sm ll-transition-colors ll-hover-opacity-90 ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-disabled-cursor-not-allowed ll-disabled-opacity-70 ll-dark-bg-gray-50 ll-dark-text-gray-900 ll-dark-focus-visible-outline-gray-300";
 
 const AUTH_SECONDARY_BUTTON_CLASS =
-  "ll-inline-flex ll-w-full ll-items-center ll-justify-center ll-rounded-lg ll-border ll-border-gray-300 ll-bg-white-b ll-px-4 ll-py-2x5 ll-text-sm ll-font-semibold ll-text-gray-900 ll-shadow-sm ll-transition-colors ll-hover-bg-gray-50 ll-focus-visible-outline-1 ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-disabled-cursor-not-allowed ll-disabled-opacity-70 ll-dark-border-gray-700 ll-dark-bg-gray-900b ll-dark-text-gray-50 ll-dark-hover-bg-gray-950 ll-dark-focus-visible-outline-gray-300";
+  "ll-inline-flex ll-w-full ll-items-center ll-justify-center ll-rounded-lg ll-border ll-border-gray-300 ll-bg-white-b ll-px-4 ll-py-2x5 ll-text-sm ll-font-semibold ll-text-gray-900 ll-shadow-sm ll-transition-colors ll-hover-bg-gray-50 ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-disabled-cursor-not-allowed ll-disabled-opacity-70 ll-dark-border-gray-700 ll-dark-bg-gray-900b ll-dark-text-gray-50 ll-dark-hover-bg-gray-950 ll-dark-focus-visible-outline-gray-300";
 
 type FormInputProps = {
   id: string;
@@ -12436,7 +12360,7 @@ function AuthPageLayout({
   return (
     <div className="ll-min-h-screen ll-w-full ll-bg-gray-50 ll-text-gray-900 ll-dark-bg-gray-950 ll-dark-text-gray-50">
       <main
-        id="main-content"
+        id={MAIN_CONTENT_ID}
         tabIndex={-1}
         className="ll-mx-auto ll-flex ll-min-h-screen ll-w-full ll-max-w-xl ll-flex-col ll-justify-center ll-px-4 ll-py-10 ll-sm-px-6"
       >
@@ -12584,7 +12508,7 @@ function LoginPage() {
   };
 
   const handleAuthTabKeyDown = (
-    event: React.KeyboardEvent<HTMLButtonElement>,
+    event: KeyboardEvent<HTMLButtonElement>,
     tab: "signin" | "signup",
   ) => {
     let nextTab: "signin" | "signup" | null = null;
@@ -12600,15 +12524,12 @@ function LoginPage() {
   };
 
   const tabButtonClass = (isActive: boolean) =>
-    [
-      "ll-inline-flex ll-w-full ll-items-center ll-justify-center ll-rounded-lg ll-px-3 ll-py-2 ll-text-sm ll-font-semibold ll-transition-colors ll-focus-visible-outline-1 ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-dark-focus-visible-outline-gray-300",
+    clsx(
+      "ll-inline-flex ll-w-full ll-items-center ll-justify-center ll-rounded-lg ll-px-3 ll-py-2 ll-text-sm ll-font-semibold ll-transition-colors ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-dark-focus-visible-outline-gray-300",
       isActive
         ? "ll-bg-white-b ll-text-gray-900 ll-shadow-sm ll-dark-bg-gray-900b ll-dark-text-gray-50"
         : "ll-text-gray-600 ll-hover-bg-white-70 ll-dark-text-gray-300 ll-dark-hover-bg-gray-900-60",
-    ].join(" ");
-
-  const primaryButtonClass = AUTH_PRIMARY_BUTTON_CLASS;
-  const secondaryButtonClass = AUTH_SECONDARY_BUTTON_CLASS;
+    );
   const selectedLanguage = normalizeLanguage(
     i18n.resolvedLanguage ?? i18n.language,
   );
@@ -12619,7 +12540,7 @@ function LoginPage() {
         <select
           value={selectedLanguage}
           onChange={(event) => void changeAppLanguage(event.target.value)}
-          className="ll-rounded-md ll-border ll-border-gray-300 ll-bg-white-b ll-px-3 ll-py-2 ll-text-sm ll-text-gray-900 ll-outline-none ll-transition ll-focus-border-gray-600 ll-dark-border-gray-700 ll-dark-bg-gray-950 ll-dark-text-gray-50 ll-dark-focus-border-gray-300"
+          className="ll-rounded-md ll-border ll-border-gray-300 ll-bg-white-b ll-px-3 ll-py-2 ll-text-sm ll-text-gray-900 ll-outline-none ll-transition ll-focus-border-gray-600 ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-dark-border-gray-700 ll-dark-bg-gray-950 ll-dark-text-gray-50 ll-dark-focus-border-gray-300 ll-dark-focus-visible-outline-gray-300"
           aria-label={t("settings.language.title")}
         >
           {SUPPORTED_LANGUAGES.map((language) => (
@@ -12702,7 +12623,7 @@ function LoginPage() {
             <button
               type="submit"
               disabled={loading || !isOnline}
-              className={primaryButtonClass}
+              className={AUTH_PRIMARY_BUTTON_CLASS}
             >
               {loading ? t("auth.button.signingIn") : t("auth.button.signin")}
             </button>
@@ -12710,7 +12631,7 @@ function LoginPage() {
           <button
             type="button"
             onClick={() => handleTabChange("reset")}
-            className={secondaryButtonClass}
+            className={AUTH_SECONDARY_BUTTON_CLASS}
           >
             {t("auth.button.forgotPassword")}
           </button>
@@ -12763,7 +12684,7 @@ function LoginPage() {
             <button
               type="submit"
               disabled={loading || !isOnline}
-              className={primaryButtonClass}
+              className={AUTH_PRIMARY_BUTTON_CLASS}
             >
               {loading ? t("auth.button.signingUp") : t("auth.button.signup")}
             </button>
@@ -12799,7 +12720,7 @@ function LoginPage() {
                 <button
                   type="submit"
                   disabled={resetLoading || !isOnline}
-                  className={primaryButtonClass}
+                  className={AUTH_PRIMARY_BUTTON_CLASS}
                 >
                   {resetLoading
                     ? t("auth.button.sending")
@@ -12811,7 +12732,7 @@ function LoginPage() {
           <button
             type="button"
             onClick={() => handleTabChange("signin")}
-            className={secondaryButtonClass}
+            className={AUTH_SECONDARY_BUTTON_CLASS}
           >
             {t("auth.button.backToSignIn")}
           </button>
@@ -12821,17 +12742,21 @@ function LoginPage() {
   );
 }
 
-// pages/sharecodes.tsx
 function HistoryBackButton() {
   const { t } = useTranslation();
   return (
     <button
       type="button"
       onClick={() => window.history.back()}
-      className="ll-pressable ll-rounded-full ll-p-2 ll-text-gray-600 ll-hover-bg-gray-50 ll-dark-text-gray-300 ll-dark-hover-bg-gray-900"
+      className="ll-pressable ll-rounded-full ll-p-2 ll-text-gray-600 ll-hover-bg-gray-50 ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-dark-text-gray-300 ll-dark-hover-bg-gray-900 ll-dark-focus-visible-outline-gray-300"
       aria-label={t("common.back")}
     >
-      <AppIcon name="arrow-back" className="ll-h-6 ll-w-6" />
+      <AppIcon
+        name="arrow-back"
+        className="ll-h-6 ll-w-6"
+        aria-hidden="true"
+        focusable="false"
+      />
     </button>
   );
 }
@@ -12906,17 +12831,17 @@ function ShareCodePreviewPage() {
   const handleAddToOrder = async () => {
     if (!sharedTaskListId || !user || !sharecode) return;
 
+    setAddToOrderLoading(true);
+    setAddToOrderError(null);
     try {
-      setAddToOrderLoading(true);
-      setAddToOrderError(null);
       await addSharedTaskListToOrder(sharedTaskListId, sharecode);
       logAppEvent("share_code_join");
       setJoinedTaskListId(sharedTaskListId);
-      setAddToOrderLoading(false);
     } catch (err) {
       setAddToOrderError(
         resolveErrorMessage(err, t, "pages.sharecode.addToOrderError"),
       );
+    } finally {
       setAddToOrderLoading(false);
     }
   };
@@ -12981,7 +12906,7 @@ function ShareCodePreviewPage() {
             taskList={taskList}
             autoSort={settings?.autoSort ?? true}
             taskInsertPosition={settings?.taskInsertPosition ?? "top"}
-            isActive={true}
+            isActive
             shouldFocusNewTaskInput={false}
             onNewTaskInputFocusChange={() => {}}
             canDeleteTaskList={isMember}
@@ -13006,10 +12931,11 @@ const PAGE_COMPONENTS = {
   sharecodes: ShareCodePreviewPage,
 } as const;
 
-const pageKey = document.body.dataset.page;
-const Page =
-  (pageKey && PAGE_COMPONENTS[pageKey as keyof typeof PAGE_COMPONENTS]) ||
-  PAGE_COMPONENTS["404"];
+const isPageKey = (key: string): key is keyof typeof PAGE_COMPONENTS =>
+  Object.hasOwn(PAGE_COMPONENTS, key);
+
+const pageKey = document.body.dataset.page ?? "";
+const Page = isPageKey(pageKey) ? PAGE_COMPONENTS[pageKey] : NotFoundPage;
 
 const rootElement = document.getElementById("root");
 
@@ -13033,6 +12959,8 @@ const warmUpStartupData = (): void => {
 };
 
 const loadAppData = pageKey === "app" || pageKey === "sharecodes";
+// 翻訳 chunk の取得を Firebase の初期化と重ねるため、先に読み込みを始める
+const languageReady = changeAppLanguage(i18next.language);
 
 if (loadAppData) {
   getAuthInstance();
@@ -13043,7 +12971,7 @@ if (loadAppData) {
 const root = webBootstrapState.root ?? createRoot(rootElement);
 webBootstrapState.root = root;
 
-void changeAppLanguage(i18next.language).finally(() => {
+void languageReady.finally(() => {
   root.render(
     <StrictMode>
       <AppWrapper loadAppData={loadAppData}>

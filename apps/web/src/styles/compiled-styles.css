@@ -529,9 +529,6 @@
   .ll-mt-4 {
     margin-top: calc(var(--spacing) * 4);
   }
-  .ll-mt-5 {
-    margin-top: calc(var(--spacing) * 5);
-  }
   .ll-mt-6 {
     margin-top: calc(var(--spacing) * 6);
   }
@@ -627,9 +624,6 @@
   }
   .ll-w-2 {
     width: calc(var(--spacing) * 2);
-  }
-  .ll-w-3q4 {
-    width: 75%;
   }
   .ll-w-5 {
     width: calc(var(--spacing) * 5);
@@ -739,9 +733,6 @@
   .ll-flex-row {
     flex-direction: row;
   }
-  .ll-flex-row-reverse {
-    flex-direction: row-reverse;
-  }
   .ll-flex-wrap {
     flex-wrap: wrap;
   }
@@ -769,9 +760,6 @@
   .ll-gap-1 {
     gap: calc(var(--spacing) * 1);
   }
-  .ll-gap-1x5 {
-    gap: calc(var(--spacing) * 1.5);
-  }
   .ll-gap-2 {
     gap: calc(var(--spacing) * 2);
   }
@@ -780,9 +768,6 @@
   }
   .ll-gap-4 {
     gap: calc(var(--spacing) * 4);
-  }
-  .ll-gap-5 {
-    gap: calc(var(--spacing) * 5);
   }
   :where(.ll-space-y-4 > :not(:last-child)) {
     --ll-space-y-reverse: 0;
@@ -927,9 +912,6 @@
   .ll-bg-white-b {
     background-color: #fff;
   }
-  .ll-bg-white-92 {
-    background-color: rgb(255 255 255 / 0.92);
-  }
   .ll-bg-transparent {
     background-color: #0000;
   }
@@ -971,9 +953,6 @@
   }
   .ll-py-3 {
     padding-block: calc(var(--spacing) * 3);
-  }
-  .ll-py-4 {
-    padding-block: calc(var(--spacing) * 4);
   }
   .ll-py-10 {
     padding-block: calc(var(--spacing) * 10);
@@ -1037,10 +1016,6 @@
   .ll-leading-5 {
     --ll-leading: calc(var(--spacing) * 5);
     line-height: calc(var(--spacing) * 5);
-  }
-  .ll-leading-6 {
-    --ll-leading: calc(var(--spacing) * 6);
-    line-height: calc(var(--spacing) * 6);
   }
   .ll-leading-7 {
     --ll-leading: calc(var(--spacing) * 7);
@@ -1213,9 +1188,6 @@
     --ll-outline-style: none;
     outline-style: none;
   }
-  .ll-peer-checked-bg-gray-300:is(:where(.ll-peer):checked ~ *) {
-    background-color: #d1d5db;
-  }
   .ll-peer-focus-visible-ring-2:is(:where(.ll-peer):focus-visible ~ *) {
     --ll-ring-shadow: var(--ll-ring-inset,) 0 0 0
       calc(2px + var(--ll-ring-offset-width)) var(--ll-ring-color, currentcolor);
@@ -1225,10 +1197,6 @@
   }
   .ll-peer-focus-visible-ring-gray-600:is(:where(.ll-peer):focus-visible ~ *) {
     --ll-ring-color: #4b5563;
-  }
-  .ll-focus-within-outline-1:focus-within {
-    outline-style: var(--ll-outline-style);
-    outline-width: 1px;
   }
   .ll-focus-within-outline-2:focus-within {
     outline-style: var(--ll-outline-style);
@@ -1291,10 +1259,6 @@
     --ll-ring-offset-shadow: var(--ll-ring-inset,) 0 0 0
       var(--ll-ring-offset-width) var(--ll-ring-offset-color);
   }
-  .ll-focus-outline-1:focus {
-    outline-style: var(--ll-outline-style);
-    outline-width: 1px;
-  }
   .ll-focus-outline-2:focus {
     outline-style: var(--ll-outline-style);
     outline-width: 2px;
@@ -1308,10 +1272,6 @@
   .ll-focus-outline-none:focus {
     --ll-outline-style: none;
     outline-style: none;
-  }
-  .ll-focus-visible-outline-1:focus-visible {
-    outline-style: var(--ll-outline-style);
-    outline-width: 1px;
   }
   .ll-focus-visible-outline-2:focus-visible {
     outline-style: var(--ll-outline-style);
@@ -1376,9 +1336,6 @@
     .ll-sm-translate-y-neg-half {
       --ll-translate-y: calc(calc(1 / 2 * 100%) * -1);
       translate: var(--ll-translate-x) var(--ll-translate-y);
-    }
-    .ll-sm-items-center {
-      align-items: center;
     }
     .ll-sm-rounded-28px {
       border-radius: 28px;
@@ -1473,9 +1430,6 @@
   .ll-dark-bg-gray-900b:is(.dark *):not([data-colored-background] *) {
     background-color: #111827;
   }
-  .ll-dark-bg-gray-900-92:is(.dark *):not([data-colored-background] *) {
-    background-color: rgb(17 24 39 / 0.92);
-  }
   .ll-dark-text-emerald-100:is(.dark *):not([data-colored-background] *) {
     color: var(--color-emerald-100);
   }
@@ -1499,11 +1453,6 @@
   }
   .ll-dark-text-gray-50:is(.dark *):not([data-colored-background] *) {
     color: #f9fafb;
-  }
-  .ll-dark-peer-checked-bg-gray-700:is(.dark *):not(
-      [data-colored-background] *
-    ):is(:where(.ll-peer):checked ~ *) {
-    background-color: #374151;
   }
   .ll-dark-focus-within-outline-gray-700:is(.dark *):not(
       [data-colored-background] *

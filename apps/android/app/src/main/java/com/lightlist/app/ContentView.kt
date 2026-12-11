@@ -169,6 +169,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
 import androidx.navigation.NavType
@@ -177,6 +181,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.google.firebase.Firebase
+import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.auth
@@ -226,7 +231,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.foundation.text.BasicTextField
@@ -368,10 +372,12 @@ private fun normalizedShareCodeInput(rawValue: String): String? {
     )
 }
 
-private fun memberKey(userId: String): String =
+private fun sha256Hex(value: String): String =
     MessageDigest.getInstance("SHA-256")
-        .digest("lightlist-member:$userId".toByteArray(Charsets.UTF_8))
+        .digest(value.toByteArray(Charsets.UTF_8))
         .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+
+private fun memberKey(userId: String): String = sha256Hex("lightlist-member:$userId")
 
 private fun memberTaskListsQuery(db: FirebaseFirestore, userId: String): Query =
     db.collection("taskLists").whereArrayContains("memberKeys", memberKey(userId))
@@ -441,11 +447,6 @@ private fun makeApiToken(): String {
     return "ll_" + Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
 }
 
-private fun apiTokenId(token: String): String =
-    MessageDigest.getInstance("SHA-256")
-        .digest(token.toByteArray(Charsets.UTF_8))
-        .joinToString("") { "%02x".format(it.toInt() and 0xff) }
-
 private fun truncatedApiTokenName(name: String): String = apiTokenNamePrefix(name.trim())
 
 private fun apiTokenNamePrefix(name: String): String {
@@ -478,23 +479,6 @@ private fun nowMillis(): Long = System.currentTimeMillis()
 
 private fun exceptionCategory(error: Throwable): String =
     (error as? FirebaseFirestoreException)?.code?.name ?: error::class.java.simpleName
-
-private fun firestoreErrorDescription(operation: String, error: Exception): String =
-    "Android $operation failed: ${exceptionCategory(error)}"
-
-private fun logDebugSync(message: String) {
-    if (BuildConfig.DEBUG) {
-        Log.d("lightlist-sync", message)
-    }
-}
-
-private fun shortDebugId(value: String): String {
-    if (!BuildConfig.DEBUG) return ""
-    return when {
-        value.length <= 8 -> value
-        else -> "${value.take(4)}...${value.takeLast(4)}"
-    }
-}
 
 private val DarkColorScheme = darkColorScheme(
     primary = Color(0xFFF9FAFB),
@@ -720,7 +704,9 @@ class Translations {
             allLocales?.let { return it }
             return synchronized(this) {
                 allLocales ?: try {
-                    JSONObject(context.assets.open("locales.json").bufferedReader().readText())
+                    context.assets.open("locales.json").bufferedReader().use {
+                        JSONObject(it.readText())
+                    }
                 } catch (_: Exception) {
                     JSONObject()
                 }.also { allLocales = it }
@@ -744,7 +730,7 @@ class Translations {
         private val relativePatternsCache = java.util.concurrent.ConcurrentHashMap<String, List<TaskDatePattern>>()
 
         fun getRelativePatterns(language: String): List<TaskDatePattern> {
-            val lang = if (supported.contains(language)) language else "ja"
+            val lang = if (isSupported(language)) language else "ja"
             relativePatternsCache[lang]?.let { return it }
             val locale = allLocales?.optJSONObject(lang) ?: return emptyList()
             return getRelativePatternsFromDict(locale).also { relativePatternsCache[lang] = it }
@@ -788,22 +774,25 @@ class Translations {
         }
 
         private fun findWeekday(key: String, weekdays: JSONObject): Int? {
-            val lowerKey = key.lowercase()
+            val lowerKey = key.lowercase(Locale.ROOT)
             val keys = weekdays.keys()
             while (keys.hasNext()) {
                 val candidate = keys.next()
-                if (candidate.lowercase() == lowerKey) return weekdays.getInt(candidate)
+                if (candidate.lowercase(Locale.ROOT) == lowerKey) return weekdays.getInt(candidate)
             }
             return null
         }
     }
 
+    private var cachedPinPrefixes: List<String>? = null
+
     fun load(context: Context, language: String) {
-        val lang = if (supported.contains(language)) language else "ja"
+        val lang = if (isSupported(language)) language else "ja"
         val locale = loadLocales(context).optJSONObject(lang) ?: JSONObject()
         currentLanguage = lang
         dict = locale
         strings = HashMap<String, String>().also { flatten(locale, "", it) }
+        cachedPinPrefixes = null
     }
 
     fun languageTag(): String = currentLanguage
@@ -815,12 +804,16 @@ class Translations {
     }
 
     fun getPinPrefixes(): List<String> {
-        val prefixes = dict.optJSONArray("pinPrefixes") ?: return listOf("pin", "pinned")
+        cachedPinPrefixes?.let { return it }
+        val prefixes = dict.optJSONArray("pinPrefixes")
         val list = mutableListOf<String>()
-        for (i in 0 until prefixes.length()) {
-            list.add(prefixes.getString(i))
+        if (prefixes != null) {
+            for (i in 0 until prefixes.length()) {
+                list.add(prefixes.getString(i))
+            }
         }
         return (listOf("pin", "pinned") + list).distinct().sortedByDescending { it.length }
+            .also { cachedPinPrefixes = it }
     }
 
     fun getRelativePatterns(): List<TaskDatePattern> {
@@ -840,39 +833,7 @@ private fun log(eventName: String, block: Bundle.() -> Unit) {
     log(eventName, Bundle().apply(block))
 }
 
-private fun logSignUp() = log(FirebaseAnalytics.Event.SIGN_UP) { putString(FirebaseAnalytics.Param.METHOD, "email") }
-private fun logLogin() = log(FirebaseAnalytics.Event.LOGIN) { putString(FirebaseAnalytics.Param.METHOD, "email") }
-private fun logSignOut() = log("app_sign_out")
-private fun logDeleteAccount() = log("app_delete_account")
-private fun logPasswordResetEmailSent() = log("app_password_reset_email_sent")
-private fun logEmailChangeRequested() = log("app_email_change_requested")
-private fun logTaskListCreate() = log("app_task_list_create")
-private fun logTaskListDelete() = log("app_task_list_delete")
-private fun logTaskListReorder() = log("app_task_list_reorder")
-private fun logTaskAdd(hasDate: Boolean) = log("app_task_add") { putBoolean("has_date", hasDate) }
-private fun logTaskUpdate(fields: String) = log("app_task_update") { putString("fields", fields) }
-private fun logTaskReorder() = log("app_task_reorder")
-private fun logTaskSort() = log("app_task_sort")
-private fun logTaskDeleteCompleted(count: Int) = log("app_task_delete_completed") { putInt("count", count) }
-private fun logShareCodeGenerate() = log("app_share_code_generate")
-private fun logShareCodeRemove() = log("app_share_code_remove")
-private fun logShareCodeJoin() = log("app_share_code_join")
-private fun logShare() = log(FirebaseAnalytics.Event.SHARE) {
-    putString(FirebaseAnalytics.Param.METHOD, "share_code")
-    putString(FirebaseAnalytics.Param.CONTENT_TYPE, "task_list")
-}
-private fun logSettingsThemeChange(theme: String) = log("app_settings_theme_change") { putString("theme", theme) }
-private fun logSettingsLanguageChange(language: String) = log("app_settings_language_change") { putString("language", language) }
-private fun logSettingsTaskInsertPositionChange(position: String) = log("app_settings_task_insert_position_change") { putString("position", position) }
-private fun logSettingsAutoSortChange(enabled: Boolean) = log("app_settings_auto_sort_change") { putBoolean("enabled", enabled) }
-private fun logSettingsHapticsChange(enabled: Boolean) = log("app_settings_haptics_change") { putBoolean("enabled", enabled) }
-private fun logSettingsSharedNotificationsChange(enabled: Boolean) = log("app_settings_shared_notifications_change") { putBoolean("enabled", enabled) }
-private fun logSettingsReminderNotificationsChange(enabled: Boolean) = log("app_settings_reminder_notifications_change") { putBoolean("enabled", enabled) }
-private fun logReminderCreate(repeat: String) = log("app_reminder_create") { putString("repeat", repeat) }
-private fun logReminderUpdate(repeat: String) = log("app_reminder_update") { putString("repeat", repeat) }
-private fun logReminderToggle(enabled: Boolean) = log("app_reminder_toggle") { putBoolean("enabled", enabled) }
-private fun logReminderDelete() = log("app_reminder_delete")
-private fun logSettingsStartupViewChange(view: String) = log("app_settings_startup_view_change") { putString("view", view) }
+private fun logAppEvent(eventName: String, block: Bundle.() -> Unit = {}) = log("app_$eventName", block)
 
 private fun recordNonFatalException(operation: String, error: Throwable? = null) {
     val errorCategory = error?.let(::exceptionCategory)
@@ -964,10 +925,17 @@ private fun isInitialAutoNavigation(entry: NavBackStackEntry): Boolean {
             entry.arguments?.getString(AppRoute.Calendar.argumentName) == "true")
 }
 
-private fun normalizeStartupView(value: String?): String = when (value) {
-    "calendar", "taskLists" -> value
-    else -> "taskList"
-}
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.slideIn(
+    direction: AnimatedContentTransitionScope.SlideDirection,
+    animate: Boolean
+): EnterTransition = if (animate) slideIntoContainer(direction, tween(300)) else EnterTransition.None
+
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.slideOut(
+    direction: AnimatedContentTransitionScope.SlideDirection,
+    animate: Boolean
+): ExitTransition = if (animate) slideOutOfContainer(direction, tween(300)) else ExitTransition.None
+
+private fun normalizeStartupView(value: String?): String = value?.takeIf { it in settingsStartupViews } ?: "taskList"
 
 class MainActivity : ComponentActivity() {
     private var pendingDeepLink by mutableStateOf<PendingDeepLink?>(null)
@@ -1153,7 +1121,7 @@ private fun settingsRecordFromMap(data: Map<*, *>): FirestoreSettingsRecord = Fi
 )
 
 private fun isValidSettingsDocument(data: Map<*, *>): Boolean {
-    for (key in listOf("theme", "language", "taskInsertPosition", "startupView")) {
+    for (key in listOf("theme", "language", "taskInsertPosition")) {
         val value = data[key]
         if (value != null && value !is String) return false
     }
@@ -1291,9 +1259,6 @@ private object SyncFailureState {
     }
 }
 
-private data class ActionSheetState(
-    val taskId: String
-)
 
 private data class TaskListSummary(
     val id: String,
@@ -1350,10 +1315,9 @@ private object AppIconMetrics {
     val headerActionIconSize = 22.dp
     val compactActionIconSize = 20.dp
     val inlineActionIconSize = 18.dp
-    val metaIconSize = 14.dp
 }
 private object TaskListDetailMetrics {
-    val topBarHeight = 48.dp
+    val topBarHeight = 56.dp
     val indicatorContentInset = 42.dp
     val indicatorTouchSize = 24.dp
     val indicatorDotSize = 8.dp
@@ -1455,7 +1419,7 @@ private fun mutedTextColor(): Color =
 private fun mutedIconColor(): Color =
     MaterialTheme.colorScheme.onSurface.copy(
         alpha = when {
-            isAppDarkTheme() -> 0.45f
+            isAppDarkTheme() -> 0.55f
             LocalOnColoredBackground.current -> 0.66f
             else -> 0.5f
         }
@@ -1474,10 +1438,6 @@ private fun subtleOutlineColor(): Color = AppGray.g500
 @ReadOnlyComposable
 private fun fieldBorderColor(): Color =
     if (isAppDarkTheme()) AppGray.g400 else AppGray.g500
-
-@Composable
-@ReadOnlyComposable
-private fun completedFillColor(): Color = if (isAppDarkTheme()) AppGray.g700 else AppGray.g300
 
 private val AppButtonTextStyle = TextStyle(
     fontFamily = GenInterfaceJPBodyFontFamily,
@@ -1541,6 +1501,12 @@ private val AppRowTextStyle = TextStyle(
     fontSize = 14.sp,
     fontWeight = FontWeight.Medium,
     lineHeight = 20.sp
+)
+
+private val AppCaptionRegularTextStyle = TextStyle(
+    fontFamily = GenInterfaceJPBodyFontFamily,
+    fontSize = 12.sp,
+    lineHeight = 16.sp
 )
 
 private val AppCaptionTextStyle = TextStyle(
@@ -1896,11 +1862,11 @@ private fun AppConfirmDialog(
     onDismiss: () -> Unit
 ) {
     AppDialog(
-        onDismissRequest = { if (enabled) onDismiss() },
+        onDismissRequest = onDismiss,
         title = title,
         description = message,
         footer = {
-            AppButton(cancelLabel, onDismiss, style = AppButtonStyle.Secondary, enabled = enabled)
+            AppButton(cancelLabel, onDismiss, style = AppButtonStyle.Secondary)
             AppButton(
                 confirmLabel,
                 onConfirm,
@@ -1909,6 +1875,126 @@ private fun AppConfirmDialog(
             )
         }
     )
+}
+
+@Composable
+private fun <T> AppOptionDialog(
+    title: String,
+    options: List<Pair<T, String>>,
+    selected: T,
+    dotColor: ((T) -> String?)? = null,
+    hasDot: ((T) -> Boolean)? = null,
+    onSelect: (T) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val t = LocalTranslations.current
+    AppDialog(
+        onDismissRequest = onDismiss,
+        title = title,
+        footer = {
+            AppButton(t.t("common.cancel"), onDismiss, style = AppButtonStyle.Secondary)
+        }
+    ) {
+        Column(modifier = Modifier.padding(top = 8.dp)) {
+            options.forEachIndexed { index, (option, label) ->
+                if (index > 0) SettingsDivider()
+                val isSelected = selected == option
+                val showOptionDot = dotColor != null && (hasDot?.invoke(option) ?: true)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .clickable(role = Role.Button) {
+                            onSelect(option)
+                            onDismiss()
+                        }
+                        .padding(vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (showOptionDot) {
+                        AppListDot(dotColor.invoke(option))
+                    }
+                    Text(
+                        label,
+                        style = AppFieldTextStyle.copy(
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (isSelected) {
+                        Icon(
+                            Icons.Default.Check,
+                            contentDescription = t.t("common.selected"),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(AppIconMetrics.compactActionIconSize)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T> AppSelectField(
+    label: String,
+    value: T,
+    options: List<Pair<T, String>>,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    fallbackLabel: String = "",
+    dotColor: ((T) -> String?)? = null,
+    hasDot: ((T) -> Boolean)? = null
+) {
+    var showDialog by remember { mutableStateOf(false) }
+    val valueLabel = options.firstOrNull { it.first == value }?.second ?: fallbackLabel
+    val showSelectedDot = dotColor != null && (hasDot?.invoke(value) ?: true)
+    Row(
+        modifier = modifier
+            .heightIn(min = 56.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.background)
+            .border(1.dp, fieldBorderColor(), RoundedCornerShape(12.dp))
+            .clickable(role = Role.DropdownList) { showDialog = true }
+            .clearAndSetSemantics {
+                contentDescription = "$label, $valueLabel"
+                role = Role.DropdownList
+            }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (showSelectedDot) {
+            AppListDot(dotColor.invoke(value))
+        }
+        Text(
+            valueLabel,
+            style = AppFieldTextStyle,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Icon(
+            Icons.Default.KeyboardArrowDown,
+            contentDescription = null,
+            tint = mutedTextColor(),
+            modifier = Modifier.size(AppIconMetrics.compactActionIconSize)
+        )
+    }
+    if (showDialog) {
+        AppOptionDialog(
+            title = label,
+            options = options,
+            selected = value,
+            dotColor = dotColor,
+            hasDot = hasDot,
+            onSelect = onSelect,
+            onDismiss = { showDialog = false }
+        )
+    }
 }
 
 @Composable
@@ -1945,7 +2031,7 @@ private fun AppColorPicker(
                             .clip(CircleShape)
                             .clickable(enabled = enabled, role = Role.Button) { onSelect(color) }
                             .semantics {
-                                contentDescription = "${t.t("taskList.selectColor")}: ${colorLabel(t, color)}"
+                                contentDescription = "${t.t("taskList.selectColor")}, ${colorLabel(t, color)}"
                                 this.selected = isSelected
                             },
                         contentAlignment = Alignment.Center
@@ -2026,6 +2112,7 @@ private fun AppSheet(
                     Column(
                         modifier = Modifier
                             .heightIn(max = maxSheetHeight)
+                            .imePadding()
                             .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         content = content
@@ -2185,7 +2272,7 @@ private fun AppMonthCalendar(
         List(7) { index -> names[(weekStart - 1 + index) % 7 + 1] }
     }
     val dateKeys = remember(month, weekStart) { calendarMonthDateKeys(month, weekStart) }
-    val todayKey = formatTaskInputDate(Date())
+    val todayKey = rememberTodayDateKey()
     val monthPrefix = month.key
 
     Column(modifier = modifier.fillMaxWidth()) {
@@ -2307,11 +2394,17 @@ private fun AppCalendarDay(
     )
     val todayOutline = if (isAppDarkTheme()) AppGray.g500 else AppGray.g400
     val emptyDotOutline = subtleOutlineColor()
-    val dayLabel = buildList {
-        add(formatDateForLocale(dateKey, t.languageTag(), "yMMMMd"))
-        if (isToday) add(t.t("a11y.today"))
-        if (dots.isNotEmpty()) add(t.t("a11y.hasTasks"))
-    }.joinToString(", ")
+    val languageTag = t.languageTag()
+    val formattedDay = remember(dateKey, languageTag) {
+        formatDateForLocale(dateKey, languageTag, "yMMMMd")
+    }
+    val dayLabel = remember(formattedDay, isToday, dots.isNotEmpty(), languageTag) {
+        buildList {
+            add(formattedDay)
+            if (isToday) add(t.t("a11y.today"))
+            if (dots.isNotEmpty()) add(t.t("a11y.hasTasks"))
+        }.joinToString(", ")
+    }
     Box(
         modifier = modifier.height(48.dp),
         contentAlignment = Alignment.Center
@@ -2433,11 +2526,8 @@ private fun normalizeLanguageCode(language: String): String {
 
 private fun resolveDeviceLanguage(context: Context): String {
     val locale = context.resources.configuration.locales[0] ?: return "ja"
-    val languageTag = locale.toLanguageTag()
     val language = locale.language
     return when {
-        languageTag == "zh-CN" -> "zh-CN"
-        languageTag == "pt-BR" -> "pt-BR"
         language == "zh" -> "zh-CN"
         language == "pt" -> "pt-BR"
         language == "in" -> "id"
@@ -2500,7 +2590,7 @@ private val BLOCKED_EMAIL_DOMAINS = listOf(
 )
 
 private fun isBlockedEmailDomain(email: String): Boolean {
-    val domain = email.trim().lowercase().substringAfterLast("@")
+    val domain = email.trim().lowercase(Locale.ROOT).substringAfterLast("@")
     return BLOCKED_EMAIL_DOMAINS.any { domain == it || domain.endsWith(".$it") }
 }
 
@@ -2592,32 +2682,9 @@ private suspend fun createInitialUserDataIfMissing(
     db.batch().apply {
         set(settingsRef, settingsData)
         if (!hasTaskListOrder) {
-            val taskListRef = db.collection("taskLists").document()
-            val taskListData = hashMapOf<String, Any?>(
-                "id" to taskListRef.id,
-                "name" to initialTaskListName,
-                "tasks" to emptyMap<String, Any>(),
-                "history" to emptyList<Any>(),
-                "shareCode" to null,
-                "background" to null,
-                "memberCount" to 1,
-                "memberKeys" to listOf(memberKey(uid)),
-                "createdAt" to now,
-                "updatedAt" to now
-            )
-            set(taskListRef, taskListData)
-            set(
-                taskListRef.collection("members").document(uid),
-                mapOf("joinedAt" to now, "joinCode" to null)
-            )
-            set(
-                taskListOrderRef,
-                mapOf(
-                    taskListRef.id to mapOf("order" to 1.0),
-                    "createdAt" to now,
-                    "updatedAt" to now
-                )
-            )
+            val taskListId = db.collection("taskLists").document().id
+            setNewTaskList(db, uid, taskListId, initialTaskListName, background = null, now = now)
+            appendToTaskListOrder(taskListOrderRef, orderData = null, taskListId = taskListId, now = now)
         }
     }.commit().await()
 }
@@ -2679,9 +2746,11 @@ private data class SettingsState(
     val isStartupPending: Boolean get() = isLoading && !isStartupCached
 }
 
-private fun isValidTheme(theme: String): Boolean = theme == "system" || theme == "light" || theme == "dark"
+private val settingsThemes = listOf("system", "light", "dark")
 
-private fun isValidTaskInsertPosition(position: String): Boolean = position == "top" || position == "bottom"
+private val settingsTaskInsertPositions = listOf("top", "bottom")
+
+private val settingsStartupViews = listOf("taskList", "calendar", "taskLists")
 
 private object StartupSettingsCache {
     private const val PREFS_NAME = "lightlist.startup"
@@ -2700,30 +2769,17 @@ private object StartupSettingsCache {
 
     private fun read(context: Context, userId: String): SettingsState? {
         val prefs = prefs(context)
-        val theme = prefs.getString(KEY_THEME, null)?.takeIf(::isValidTheme)
-        val language = prefs.getString(KEY_LANGUAGE, null)
-        val taskInsertPosition = prefs.getString(KEY_TASK_INSERT_POSITION, null)?.takeIf(::isValidTaskInsertPosition)
-        if (
-            prefs.getString(KEY_UID, null) != userId ||
-            theme == null ||
-            language == null ||
-            !Translations.isSupported(language) ||
-            taskInsertPosition == null ||
-            !prefs.contains(KEY_AUTO_SORT)
-        ) {
-            return null
-        }
-        return SettingsState(
-            theme = theme,
-            language = language,
-            taskInsertPosition = taskInsertPosition,
+        if (prefs.getString(KEY_UID, null) != userId || !prefs.contains(KEY_AUTO_SORT)) return null
+        return validatedSettingsState(
+            theme = prefs.getString(KEY_THEME, null) ?: return null,
+            language = prefs.getString(KEY_LANGUAGE, null) ?: return null,
+            taskInsertPosition = prefs.getString(KEY_TASK_INSERT_POSITION, null) ?: return null,
             autoSort = prefs.getBoolean(KEY_AUTO_SORT, true),
             notifySharedListUpdates = prefs.getBoolean(KEY_NOTIFY_SHARED_LIST_UPDATES, false),
             notifyReminders = prefs.getBoolean(KEY_NOTIFY_REMINDERS, false),
             hapticsEnabled = prefs.getBoolean(KEY_HAPTICS_ENABLED, false),
-            startupView = normalizeStartupView(prefs.getString(KEY_STARTUP_VIEW, null)),
-            isStartupCached = true
-        )
+            startupView = prefs.getString(KEY_STARTUP_VIEW, null)
+        )?.copy(isStartupCached = true)
     }
 
     fun initialState(context: Context, userId: String?): SettingsState {
@@ -2732,20 +2788,15 @@ private object StartupSettingsCache {
     }
 
     fun write(context: Context, userId: String, settings: SettingsState) {
-        val cached = read(context, userId)
-        if (
-            cached != null &&
-            cached.theme == settings.theme &&
-            cached.language == settings.language &&
-            cached.taskInsertPosition == settings.taskInsertPosition &&
-            cached.autoSort == settings.autoSort &&
-            cached.notifySharedListUpdates == settings.notifySharedListUpdates &&
-            cached.notifyReminders == settings.notifyReminders &&
-            cached.hapticsEnabled == settings.hapticsEnabled &&
-            cached.startupView == settings.startupView
-        ) {
-            return
-        }
+        // 保存しない項目を読み出し時の値に揃えて、保存済みの内容と比べる
+        val persisted = settings.copy(
+            notificationToken = null,
+            userEmail = "",
+            isLoading = true,
+            hasError = false,
+            isStartupCached = true
+        )
+        if (read(context, userId) == persisted) return
         prefs(context).edit {
             putString(KEY_UID, userId)
             putString(KEY_THEME, settings.theme)
@@ -2766,34 +2817,45 @@ private object StartupSettingsCache {
     }
 }
 
-private fun resolveSettingsState(
-    record: FirestoreSettingsRecord,
-    userEmail: String
+// 保存値や Firestore の値に不正なものがあれば null を返す
+private fun validatedSettingsState(
+    theme: String,
+    language: String,
+    taskInsertPosition: String,
+    autoSort: Boolean,
+    notifySharedListUpdates: Boolean,
+    notifyReminders: Boolean,
+    hapticsEnabled: Boolean,
+    startupView: String?
 ): SettingsState? {
-    val theme = record.theme ?: "system"
-    val language = record.language ?: "ja"
-    val taskInsertPosition = record.taskInsertPosition ?: "top"
-    if (
-        !isValidTheme(theme) ||
-        !Translations.isSupported(language) ||
-        !isValidTaskInsertPosition(taskInsertPosition)
-    ) {
+    if (theme !in settingsThemes || !Translations.isSupported(language) || taskInsertPosition !in settingsTaskInsertPositions) {
         return null
     }
     return SettingsState(
         theme = theme,
         language = language,
         taskInsertPosition = taskInsertPosition,
-        autoSort = record.autoSort ?: true,
-        notifySharedListUpdates = record.notifySharedListUpdates ?: false,
-        notifyReminders = record.notifyReminders ?: false,
-        hapticsEnabled = record.hapticsEnabled ?: false,
-        startupView = normalizeStartupView(record.startupView),
-        userEmail = userEmail,
-        isLoading = false,
-        hasError = false
+        autoSort = autoSort,
+        notifySharedListUpdates = notifySharedListUpdates,
+        notifyReminders = notifyReminders,
+        hapticsEnabled = hapticsEnabled,
+        startupView = normalizeStartupView(startupView)
     )
 }
+
+private fun resolveSettingsState(
+    record: FirestoreSettingsRecord,
+    userEmail: String
+): SettingsState? = validatedSettingsState(
+    theme = record.theme ?: "system",
+    language = record.language ?: "ja",
+    taskInsertPosition = record.taskInsertPosition ?: "top",
+    autoSort = record.autoSort ?: true,
+    notifySharedListUpdates = record.notifySharedListUpdates ?: false,
+    notifyReminders = record.notifyReminders ?: false,
+    hapticsEnabled = record.hapticsEnabled ?: false,
+    startupView = record.startupView
+)?.copy(userEmail = userEmail, isLoading = false)
 
 @Composable
 private fun resolvedSettingsState(userId: String?, settingsState: SettingsState): SettingsState {
@@ -2805,20 +2867,36 @@ private fun resolvedSettingsState(userId: String?, settingsState: SettingsState)
     }
 }
 
+// Firestore の listener を張り、失敗したら間隔を伸ばしながら張り直す。dispose で購読と再試行を止める
 private class SyncListenerRetryController(
-    private val scope: CoroutineScope,
-    private val onRetry: () -> Unit,
-    private val onError: (String, Exception) -> Unit
+    private val source: String,
+    private val register: (SyncListenerRetryController) -> ListenerRegistration
 ) {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    var isDisposed = false
+        private set
+    private var registration: ListenerRegistration? = null
     private var retryJob: Job? = null
     private var retryDelayMs = 1000L
     private var reportedError = false
-    private var disposed = false
 
-    fun fail(source: String, error: Exception) {
-        if (disposed) return
+    fun start(): SyncListenerRetryController {
+        install()
+        return this
+    }
+
+    private fun install() {
+        if (isDisposed) return
+        registration?.remove()
+        registration = register(this)
+    }
+
+    fun fail(error: Exception, retry: Boolean = true) {
+        registration?.remove()
+        registration = null
+        if (isDisposed || !retry) return
         if (!reportedError) {
-            onError(source, error)
+            recordSyncListenerError(source, error)
             reportedError = true
         }
         if (retryJob?.isActive == true) return
@@ -2827,7 +2905,7 @@ private class SyncListenerRetryController(
         retryJob = scope.launch {
             delay(delayMs)
             retryJob = null
-            if (!disposed) onRetry()
+            install()
         }
     }
 
@@ -2839,9 +2917,10 @@ private class SyncListenerRetryController(
     }
 
     fun dispose() {
-        disposed = true
-        retryJob?.cancel()
-        retryJob = null
+        isDisposed = true
+        scope.cancel()
+        registration?.remove()
+        registration = null
     }
 }
 
@@ -2856,11 +2935,7 @@ private fun <T> subscribeToOrderedTaskLists(
     var taskListsById = emptyMap<String, T>()
     var orderLoaded = false
     var taskListsLoaded = false
-    var orderListener: ListenerRegistration? = null
-    var taskListsListener: ListenerRegistration? = null
-    var disposed = false
     val failedScopes = mutableSetOf<String>()
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     fun publish() {
         val visibleTaskLists = orderedTaskListIds.mapNotNull { taskListsById[it] }
@@ -2872,75 +2947,70 @@ private fun <T> subscribeToOrderedTaskLists(
         }
     }
 
-    lateinit var taskListsRetry: SyncListenerRetryController
-    fun installTaskListsListener() {
-        if (disposed) return
-        taskListsListener?.remove()
-        taskListsListener = memberTaskListsQuery(db, userId)
-            .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
-                if (disposed) return@addSnapshotListener
-                if (error != null) {
-                    taskListsListener?.remove()
-                    taskListsListener = null
-                    failedScopes.add("taskLists")
-                    taskListsRetry.fail("task_lists", error)
-                    publish()
-                    return@addSnapshotListener
+    val taskListsListener = SyncListenerRetryController("task_lists") { controller ->
+        // documentChanges は同じ listener の前回 snapshot との差分なので、cache は購読ごとに作り直す
+        val parsedTaskLists = mutableMapOf<String, Pair<T?, List<String>>>()
+        var hasSnapshot = false
+        memberTaskListsQuery(db, userId).addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+            if (controller.isDisposed) return@addSnapshotListener
+            if (error != null) {
+                failedScopes.add("taskLists")
+                controller.fail(error)
+                publish()
+                return@addSnapshotListener
+            }
+            val changes = snapshot?.documentChanges.orEmpty()
+            changes.forEach { parsedTaskLists.remove(it.document.id) }
+            val next = mutableMapOf<String, T>()
+            snapshot?.documents?.forEach { document ->
+                val (taskList, malformedIds) = parsedTaskLists.getOrPut(document.id) {
+                    val data = document.data.orEmpty()
+                    if (isValidTaskListDocument(document.id, data)) {
+                        parseDocument(document.id, taskListRecordFromMap(data)) to malformedTaskIds(data)
+                    } else {
+                        null to emptyList()
+                    }
                 }
-                val next = mutableMapOf<String, T>()
-                snapshot?.documents?.forEach { document ->
-                    if (!isValidTaskListDocument(document.id, document.data)) return@forEach
-                    scheduleMalformedTaskCleanup(
-                        document.id, document.data ?: emptyMap(),
-                        document.metadata.isFromCache, document.metadata.hasPendingWrites()
-                    )
-                    next[document.id] = parseDocument(document.id, decodeTaskListRecord(document))
+                if (document.metadata.isServerConfirmed) {
+                    scheduleMalformedTaskCleanup(document.id, malformedIds)
                 }
-                taskListsById = next
-                taskListsLoaded = true
-                val serverConfirmed = snapshot != null &&
-                    snapshot.metadata.isServerConfirmed
-                if (serverConfirmed) failedScopes.remove("taskLists")
-                taskListsRetry.markHealthy(serverConfirmed)
+                if (taskList != null) next[document.id] = taskList
+            }
+            taskListsById = next
+            taskListsLoaded = true
+            val serverConfirmed = snapshot?.metadata?.isServerConfirmed == true
+            val wasFailed = "taskLists" in failedScopes
+            if (serverConfirmed) failedScopes.remove("taskLists")
+            controller.markHealthy(serverConfirmed)
+            // metadata だけの snapshot では publish しない
+            if (!hasSnapshot || changes.isNotEmpty() || wasFailed != ("taskLists" in failedScopes)) {
+                hasSnapshot = true
                 publish()
             }
-    }
+        }
+    }.start()
 
-    lateinit var orderRetry: SyncListenerRetryController
-    fun installOrderListener() {
-        if (disposed) return
-        orderListener?.remove()
-        orderListener = db.collection("taskListOrder").document(userId)
-            .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
-                if (disposed) return@addSnapshotListener
-                if (error != null) {
-                    orderListener?.remove()
-                    orderListener = null
-                    failedScopes.add("order")
-                    orderRetry.fail("task_list_order", error)
-                    onError?.invoke()
-                    return@addSnapshotListener
-                }
-                orderedTaskListIds = parseOrderedTaskListIds(snapshot?.data ?: emptyMap())
-                orderLoaded = true
-                val serverConfirmed = snapshot != null &&
-                    snapshot.metadata.isServerConfirmed
-                if (serverConfirmed) failedScopes.remove("order")
-                orderRetry.markHealthy(serverConfirmed)
-                publish()
+    val orderListener = SyncListenerRetryController("task_list_order") { controller ->
+        db.collection("taskListOrder").document(userId).addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+            if (controller.isDisposed) return@addSnapshotListener
+            if (error != null) {
+                failedScopes.add("order")
+                controller.fail(error)
+                onError?.invoke()
+                return@addSnapshotListener
             }
-    }
-    taskListsRetry = SyncListenerRetryController(scope, ::installTaskListsListener, ::recordSyncListenerError)
-    orderRetry = SyncListenerRetryController(scope, ::installOrderListener, ::recordSyncListenerError)
-    installTaskListsListener()
-    installOrderListener()
+            orderedTaskListIds = parseOrderedTaskListIds(snapshot?.data ?: emptyMap())
+            orderLoaded = true
+            val serverConfirmed = snapshot?.metadata?.isServerConfirmed == true
+            if (serverConfirmed) failedScopes.remove("order")
+            controller.markHealthy(serverConfirmed)
+            publish()
+        }
+    }.start()
+
     return {
-        disposed = true
-        taskListsRetry.dispose()
-        orderRetry.dispose()
-        orderListener?.remove()
-        taskListsListener?.remove()
-        scope.cancel()
+        taskListsListener.dispose()
+        orderListener.dispose()
     }
 }
 
@@ -3021,6 +3091,11 @@ fun RootScreen(
         else -> isSystemInDarkTheme()
     }
     var startupNavigationUserId by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(authStateResolved, isLoggedIn) {
+        if (authStateResolved && !isLoggedIn) {
+            startupNavigationUserId = null
+        }
+    }
     val coloredSystemBars = remember { mutableStateOf(false) }
     val lightSystemBars = !darkTheme || coloredSystemBars.value
 
@@ -3079,7 +3154,25 @@ fun RootScreen(
         } else {
             val isTabletLayout = isLoggedIn && maxWidth >= TABLET_MIN_WIDTH_DP.dp
 
-            if (isTabletLayout) {
+            if (!authStateResolved) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
+                )
+            } else if (!isLoggedIn) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
+                ) {
+                    AuthView(
+                        initialScreen = authScreen,
+                        language = startupLanguage,
+                        onScreenChange = { authScreen = it }
+                    )
+                }
+            } else if (isTabletLayout) {
                 TabletRootScreen(
                     userId = currentUserId,
                     settingsState = settingsState,
@@ -3094,35 +3187,15 @@ fun RootScreen(
                         navController,
                         startDestination = AppRoute.TaskLists.route,
                         enterTransition = {
-                            if (reduceMotion || isInitialAutoNavigation(targetState)) {
-                                EnterTransition.None
-                            } else {
-                                slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.Start, tween(300))
-                            }
+                            slideIn(AnimatedContentTransitionScope.SlideDirection.Start, animate = !reduceMotion && !isInitialAutoNavigation(targetState))
                         },
                         exitTransition = {
-                            if (reduceMotion || isInitialAutoNavigation(targetState)) {
-                                ExitTransition.None
-                            } else {
-                                slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.Start, tween(300))
-                            }
+                            slideOut(AnimatedContentTransitionScope.SlideDirection.Start, animate = !reduceMotion && !isInitialAutoNavigation(targetState))
                         },
-                        popEnterTransition = {
-                            if (reduceMotion) EnterTransition.None
-                            else slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.End, tween(300))
-                        },
-                        popExitTransition = {
-                            if (reduceMotion) ExitTransition.None
-                            else slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.End, tween(300))
-                        },
-                        predictivePopEnterTransition = { _ ->
-                            if (reduceMotion) EnterTransition.None
-                            else slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.End, tween(300))
-                        },
-                        predictivePopExitTransition = { _ ->
-                            if (reduceMotion) ExitTransition.None
-                            else slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.End, tween(300))
-                        }
+                        popEnterTransition = { slideIn(AnimatedContentTransitionScope.SlideDirection.End, animate = !reduceMotion) },
+                        popExitTransition = { slideOut(AnimatedContentTransitionScope.SlideDirection.End, animate = !reduceMotion) },
+                        predictivePopEnterTransition = { _ -> slideIn(AnimatedContentTransitionScope.SlideDirection.End, animate = !reduceMotion) },
+                        predictivePopExitTransition = { _ -> slideOut(AnimatedContentTransitionScope.SlideDirection.End, animate = !reduceMotion) }
                     ) {
                         composable(AppRoute.TaskLists.route) {
                             TaskListsScreen(
@@ -3222,28 +3295,6 @@ fun RootScreen(
                     }
                 }
             }
-
-            if (authStateResolved && !isLoggedIn) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background)
-                ) {
-                    AuthView(
-                        initialScreen = authScreen,
-                        language = startupLanguage,
-                        onScreenChange = { authScreen = it }
-                    )
-                }
-            }
-
-            if (!authStateResolved) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background)
-                )
-            }
         }
         OfflineNotice(Modifier.align(Alignment.BottomCenter))
     }
@@ -3261,18 +3312,27 @@ private fun rememberIsOnline(): Boolean {
         if (manager == null) {
             onDispose {}
         } else {
-            isOnline = manager.activeNetwork != null
+            val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+            fun checkOnline(): Boolean {
+                val active = manager.activeNetwork ?: return false
+                val caps = manager.getNetworkCapabilities(active) ?: return false
+                return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            }
+            isOnline = checkOnline()
             val callback = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
-                    isOnline = true
+                    mainHandler.post { isOnline = checkOnline() }
                 }
 
                 override fun onLost(network: Network) {
-                    isOnline = false
+                    mainHandler.post { isOnline = checkOnline() }
                 }
             }
             manager.registerDefaultNetworkCallback(callback)
-            onDispose { manager.unregisterNetworkCallback(callback) }
+            onDispose {
+                manager.unregisterNetworkCallback(callback)
+                mainHandler.removeCallbacksAndMessages(null)
+            }
         }
     }
     return isOnline
@@ -3386,16 +3446,25 @@ private fun SharedTaskListPreviewScreen(
                     }
                 }
                 previewUiState.taskList != null -> {
-                    TaskListDetailContent(
-                        taskList = previewUiState.taskList,
-                        taskInsertPosition = settingsState.taskInsertPosition,
-                        autoSort = settingsState.autoSort,
-                        hapticsEnabled = settingsState.hapticsEnabled,
-                        topInset = 56.dp,
-                        allowTaskEditing = previewUiState.isAdded,
-                        allowTaskListDeletion = previewUiState.isAdded,
-                        allowShareCodeManagement = previewUiState.isAdded
-                    )
+                    val previewTopInset = WindowInsets.safeDrawing.only(WindowInsetsSides.Top)
+                        .asPaddingValues().calculateTopPadding() + 56.dp
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                            .imePadding()
+                    ) {
+                        TaskListDetailContent(
+                            taskList = previewUiState.taskList,
+                            taskInsertPosition = settingsState.taskInsertPosition,
+                            autoSort = settingsState.autoSort,
+                            hapticsEnabled = settingsState.hapticsEnabled,
+                            topInset = previewTopInset,
+                            allowTaskEditing = previewUiState.isAdded,
+                            allowTaskListDeletion = previewUiState.isAdded,
+                            allowShareCodeManagement = previewUiState.isAdded
+                        )
+                    }
                 }
                 else -> {
                     Box(
@@ -3441,8 +3510,10 @@ private fun SharedTaskListPreviewScreen(
                                     addToOrderError = null
                                     try {
                                         addSharedTaskListToOrder(previewUiState.taskListId, shareCode)
-                                        logShareCodeJoin()
+                                        logAppEvent("share_code_join")
                                         onAdded(previewUiState.taskListId)
+                                    } catch (e: CancellationException) {
+                                        throw e
                                     } catch (_: Exception) {
                                         addToOrderError = t.t("pages.sharecode.addToOrderError")
                                     } finally {
@@ -3526,21 +3597,13 @@ private fun rememberSettingsState(userId: String?): SettingsState {
             uiState = SettingsState(isLoading = false)
             onDispose {}
         } else {
-            val db = Firebase.firestore
-            val email = Firebase.auth.currentUser?.email ?: ""
-            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-            var listener: ListenerRegistration? = null
             var settingsExisted = false
-            lateinit var retry: SyncListenerRetryController
-            fun install() {
-                listener?.remove()
-                listener = db.collection("settings").document(userId)
+            val listener = SyncListenerRetryController("settings") { retry ->
+                Firebase.firestore.collection("settings").document(userId)
                     .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
                         if (error != null) {
-                            listener?.remove()
-                            listener = null
-                            uiState = SettingsState(userEmail = email, isLoading = false, hasError = true)
-                            retry.fail("settings", error)
+                            uiState = uiState.copy(isLoading = false, hasError = true)
+                            retry.fail(error)
                             return@addSnapshotListener
                         }
                         if (snapshot == null) return@addSnapshotListener
@@ -3550,8 +3613,9 @@ private fun rememberSettingsState(userId: String?): SettingsState {
                             return@addSnapshotListener
                         }
                         val rawSettings = snapshot.data.orEmpty()
+                        val currentEmail = Firebase.auth.currentUser?.email ?: ""
                         val nextSettings = if (isValidSettingsDocument(rawSettings)) {
-                            resolveSettingsState(settingsRecordFromMap(rawSettings), email)
+                            resolveSettingsState(settingsRecordFromMap(rawSettings), currentEmail)
                         } else {
                             null
                         }
@@ -3568,7 +3632,7 @@ private fun rememberSettingsState(userId: String?): SettingsState {
                                 StartupSettingsCache.write(context, userId, nextSettings)
                             }
                         } else {
-                            uiState = SettingsState(userEmail = email, isLoading = false, hasError = true)
+                            uiState = SettingsState(userEmail = currentEmail, isLoading = false, hasError = true)
                         }
                         retry.markHealthy(snapshot.metadata.isServerConfirmed)
                         if (snapshot.metadata.isServerConfirmed) {
@@ -3576,20 +3640,14 @@ private fun rememberSettingsState(userId: String?): SettingsState {
                                 val language = authScreenLanguage ?: resolveDeviceLanguage(context)
                                 val initialTaskListName = Translations.from(context, language)
                                     .t("app.initialTaskListName")
-                                scope.launch {
+                                retry.scope.launch {
                                     ensureInitialUserData(userId, language, initialTaskListName)
                                 }
                             }
                         }
                     }
-            }
-            retry = SyncListenerRetryController(scope, ::install, ::recordSyncListenerError)
-            install()
-            onDispose {
-                retry.dispose()
-                listener?.remove()
-                scope.cancel()
-            }
+            }.start()
+            onDispose { listener.dispose() }
         }
     }
     return uiState
@@ -3597,9 +3655,7 @@ private fun rememberSettingsState(userId: String?): SettingsState {
 
 private fun parseTaskListOrderEntries(data: Map<String, Any>): List<Pair<String, Double>> =
     data.entries.mapNotNull { entry ->
-        if (entry.key == "createdAt" || entry.key == "updatedAt" ||
-            entry.key.isEmpty() || '/' in entry.key
-        ) {
+        if (entry.key == "createdAt" || entry.key == "updatedAt" || !isSafeId(entry.key)) {
             return@mapNotNull null
         }
         val value = entry.value as? Map<*, *> ?: return@mapNotNull null
@@ -3616,17 +3672,12 @@ private fun parseOrderedTaskListIds(data: Map<String, Any>): List<String> =
         .sortedWith(compareBy<Pair<String, Double>> { it.second }.thenBy { it.first })
         .map { it.first }
 
-private fun parseTaskListSummary(taskListId: String, data: FirestoreTaskListRecord): TaskListSummary {
-    val name = data.name ?: ""
-    val background = data.background
-
-    return TaskListSummary(
-        id = taskListId,
-        name = name,
-        remainingTaskCount = data.taskSummaries().count { !it.completed },
-        background = background
-    )
-}
+private fun parseTaskListSummary(taskListId: String, data: FirestoreTaskListRecord) = TaskListSummary(
+    id = taskListId,
+    name = data.name.orEmpty(),
+    remainingTaskCount = data.taskSummaries().count { !it.completed },
+    background = data.background
+)
 
 private fun isCompleteTaskData(taskId: String, value: Any?): Boolean {
     val task = value as? Map<*, *> ?: return false
@@ -3650,14 +3701,7 @@ private fun malformedTaskIds(data: Map<String, Any>): List<String> {
 
 private val malformedTaskCleanupKeys = mutableSetOf<String>()
 
-private fun scheduleMalformedTaskCleanup(
-    taskListId: String,
-    data: Map<String, Any>,
-    isFromCache: Boolean,
-    hasPendingWrites: Boolean
-) {
-    if (isFromCache || hasPendingWrites) return
-    val taskIds = malformedTaskIds(data)
+private fun scheduleMalformedTaskCleanup(taskListId: String, taskIds: List<String>) {
     if (taskIds.isEmpty()) return
     val cleanupKey = "$taskListId:${taskIds.joinToString("|")}"
     synchronized(malformedTaskCleanupKeys) {
@@ -3682,22 +3726,14 @@ private fun scheduleMalformedTaskCleanup(
     }
 }
 
-private fun parseTaskListDetail(taskListId: String, data: FirestoreTaskListRecord): TaskListDetail {
-    val name = data.name ?: ""
-    val background = data.background
-    val shareCode = data.shareCode
-    val history = data.history
-    val tasks = data.taskSummaries()
-
-    return TaskListDetail(
-        id = taskListId,
-        name = name,
-        tasks = tasks,
-        history = history,
-        background = background,
-        shareCode = shareCode
-    )
-}
+private fun parseTaskListDetail(taskListId: String, data: FirestoreTaskListRecord) = TaskListDetail(
+    id = taskListId,
+    name = data.name.orEmpty(),
+    tasks = data.taskSummaries(),
+    history = data.history,
+    background = data.background,
+    shareCode = data.shareCode
+)
 
 @Composable
 private fun rememberSharedTaskListPreviewState(
@@ -3706,6 +3742,7 @@ private fun rememberSharedTaskListPreviewState(
 ): SharedTaskListPreviewUiState {
     val db = Firebase.firestore
     val isOnline = rememberIsOnline()
+    val currentIsOnline by rememberUpdatedState(isOnline)
     var uiState by remember(shareCode) {
         mutableStateOf(SharedTaskListPreviewUiState(isLoading = true))
     }
@@ -3722,14 +3759,17 @@ private fun rememberSharedTaskListPreviewState(
             if (taskListId == null) {
                 SharedTaskListPreviewUiState(errorKey = "pages.sharecode.notFound")
             } else {
-                logShare()
+                log(FirebaseAnalytics.Event.SHARE) {
+                    putString(FirebaseAnalytics.Param.METHOD, "share_code")
+                    putString(FirebaseAnalytics.Param.CONTENT_TYPE, "task_list")
+                }
                 SharedTaskListPreviewUiState(taskListId = taskListId, isLoading = true)
             }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             SharedTaskListPreviewUiState(
-                errorKey = if (isOnline) "pages.sharecode.error" else "common.requiresConnection"
+                errorKey = if (currentIsOnline) "pages.sharecode.error" else "common.requiresConnection"
             )
         }
     }
@@ -3741,32 +3781,26 @@ private fun rememberSharedTaskListPreviewState(
         if (taskListId == null || normalized == null) {
             onDispose {}
         } else {
-            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-            var listener: ListenerRegistration? = null
-            lateinit var retry: SyncListenerRetryController
-            fun install() {
-                listener?.remove()
-                val reference = if (isAdded) {
-                    db.collection("taskLists").document(taskListId)
-                } else {
-                    db.collection("shareCodes").document(normalized)
-                }
-                listener = reference.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+            val reference = if (isAdded) {
+                db.collection("taskLists").document(taskListId)
+            } else {
+                db.collection("shareCodes").document(normalized)
+            }
+            val listener = SyncListenerRetryController("share_preview") { retry ->
+                reference.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
                     if (error != null) {
-                        listener?.remove()
-                        listener = null
                         uiState = uiState.copy(
                             taskList = null,
                             isLoading = false,
                             errorKey = if (error.isPermissionDenied()) {
                                 "pages.sharecode.notFound"
-                            } else if (isOnline) {
+                            } else if (currentIsOnline) {
                                 "pages.sharecode.error"
                             } else {
                                 "common.requiresConnection"
                             }
                         )
-                        if (!error.isPermissionDenied()) retry.fail("share_preview", error)
+                        retry.fail(error, retry = !error.isPermissionDenied())
                         return@addSnapshotListener
                     }
                     if (snapshot == null || !snapshot.exists()) {
@@ -3774,6 +3808,9 @@ private fun rememberSharedTaskListPreviewState(
                         return@addSnapshotListener
                     }
                     val record = if (isAdded) {
+                        if (snapshot.metadata.isServerConfirmed) {
+                            scheduleMalformedTaskCleanup(taskListId, malformedTaskIds(snapshot.data.orEmpty()))
+                        }
                         decodeTaskListRecord(snapshot)
                     } else {
                         (snapshot.get("preview") as? Map<*, *>)?.let(::taskListRecordFromMap)
@@ -3785,14 +3822,8 @@ private fun rememberSharedTaskListPreviewState(
                     }
                     retry.markHealthy(snapshot.metadata.isServerConfirmed)
                 }
-            }
-            retry = SyncListenerRetryController(scope, ::install, ::recordSyncListenerError)
-            install()
-            onDispose {
-                retry.dispose()
-                listener?.remove()
-                scope.cancel()
-            }
+            }.start()
+            onDispose { listener.dispose() }
         }
     }
 
@@ -3801,31 +3832,19 @@ private fun rememberSharedTaskListPreviewState(
             uiState = uiState.copy(isAdded = false)
             onDispose {}
         } else {
-            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-            var listener: ListenerRegistration? = null
-            lateinit var retry: SyncListenerRetryController
-            fun install() {
-                listener?.remove()
-                listener = db.collection("taskLists").document(taskListId)
+            val listener = SyncListenerRetryController("membership") { retry ->
+                db.collection("taskLists").document(taskListId)
                     .collection("members").document(userId)
                     .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
                         if (error != null) {
-                            listener?.remove()
-                            listener = null
-                            retry.fail("membership", error)
+                            retry.fail(error)
                             return@addSnapshotListener
                         }
                         uiState = uiState.copy(isAdded = snapshot?.exists() == true)
                         retry.markHealthy(snapshot?.metadata?.isServerConfirmed == true)
                     }
-            }
-            retry = SyncListenerRetryController(scope, ::install, ::recordSyncListenerError)
-            install()
-            onDispose {
-                retry.dispose()
-                listener?.remove()
-                scope.cancel()
-            }
+            }.start()
+            onDispose { listener.dispose() }
         }
     }
 
@@ -3859,10 +3878,7 @@ private suspend fun generateShareCode(taskListId: String): String {
         if (!taskListSnap.exists()) throw Exception(TASK_LIST_NOT_FOUND_ERROR)
 
         val batch = db.batch()
-        val currentShareCode = taskListSnap.getString("shareCode")
-        normalizedShareCode(currentShareCode)?.let { normalizedCode ->
-            batch.delete(db.collection("shareCodes").document(normalizedCode))
-        }
+        batch.deleteShareCodeDocument(db, taskListSnap.getString("shareCode"))
         batch.set(shareCodeRef, mapOf("taskListId" to taskListId, "createdAt" to nowMillis()))
         batch.update(taskListRef, mapOf("shareCode" to code, "updatedAt" to nowMillis()))
         batch.commit().await()
@@ -3878,11 +3894,13 @@ private suspend fun removeShareCode(taskListId: String) {
     if (!snap.exists()) throw Exception(TASK_LIST_NOT_FOUND_ERROR)
     val currentShareCode = snap.getString("shareCode")?.takeIf { it.isNotBlank() } ?: return
     val batch = db.batch()
-    normalizedShareCode(currentShareCode)?.let { normalizedCode ->
-        batch.delete(db.collection("shareCodes").document(normalizedCode))
-    }
+    batch.deleteShareCodeDocument(db, currentShareCode)
     batch.update(taskListRef, mapOf("shareCode" to null, "updatedAt" to nowMillis()))
     batch.commit().await()
+}
+
+private fun WriteBatch.deleteShareCodeDocument(db: FirebaseFirestore, shareCode: String?) {
+    normalizedShareCode(shareCode)?.let { delete(db.collection("shareCodes").document(it)) }
 }
 
 private fun Exception.isPermissionDenied(): Boolean =
@@ -3890,6 +3908,48 @@ private fun Exception.isPermissionDenied(): Boolean =
 
 private fun nextTaskListOrder(data: Map<String, Any>?): Double =
     (parseOrderedTaskListOrders(data.orEmpty()).maxOrNull() ?: 0.0) + 1.0
+
+private fun WriteBatch.setNewTaskList(
+    db: FirebaseFirestore,
+    uid: String,
+    taskListId: String,
+    name: String,
+    background: String?,
+    now: Long
+) {
+    val taskListRef = db.collection("taskLists").document(taskListId)
+    set(
+        taskListRef,
+        hashMapOf<String, Any?>(
+            "id" to taskListId,
+            "name" to name,
+            "tasks" to emptyMap<String, Any>(),
+            "history" to emptyList<Any>(),
+            "shareCode" to null,
+            "background" to background,
+            "memberCount" to 1,
+            "memberKeys" to listOf(memberKey(uid)),
+            "createdAt" to now,
+            "updatedAt" to now
+        )
+    )
+    set(taskListRef.collection("members").document(uid), mapOf("joinedAt" to now, "joinCode" to null))
+}
+
+// taskListOrder 文書がまだなければ作成時刻も書き、末尾に taskList を追加する
+private fun WriteBatch.appendToTaskListOrder(
+    ref: DocumentReference,
+    orderData: Map<String, Any>?,
+    taskListId: String,
+    now: Long
+) {
+    val updates = mutableMapOf<String, Any>(
+        taskListId to mapOf("order" to nextTaskListOrder(orderData)),
+        "updatedAt" to now
+    )
+    if (orderData == null) updates["createdAt"] = now
+    set(ref, updates, SetOptions.merge())
+}
 
 private suspend fun fetchTaskListIdByShareCode(shareCode: String): String? {
     val normalized = normalizedShareCode(shareCode) ?: return null
@@ -3910,29 +3970,24 @@ private suspend fun addSharedTaskListToOrder(taskListId: String, joinCode: Strin
     val taskListRef = db.collection("taskLists").document(taskListId)
     val membershipRef = taskListRef.collection("members").document(uid)
     val orderSnap = taskListOrderRef.get(Source.SERVER).await()
-    val orderData = orderSnap.data ?: emptyMap()
     val membershipSnap = membershipRef.get(Source.SERVER).await()
 
-    if (orderData.containsKey(taskListId) && membershipSnap.exists()) {
+    if (orderSnap.data?.containsKey(taskListId) == true && membershipSnap.exists()) {
         return
     }
 
-    val orderUpdates = mutableMapOf<String, Any>(
-        taskListId to mapOf("order" to nextTaskListOrder(orderData)),
-        "updatedAt" to nowMillis()
-    )
-    if (!orderSnap.exists()) orderUpdates["createdAt"] = nowMillis()
+    val now = nowMillis()
     db.batch().apply {
-        set(taskListOrderRef, orderUpdates, SetOptions.merge())
+        appendToTaskListOrder(taskListOrderRef, orderSnap.data, taskListId, now)
         if (!membershipSnap.exists()) {
             set(
                 membershipRef,
-                mapOf("joinedAt" to nowMillis(), "joinCode" to joinCode)
+                mapOf("joinedAt" to now, "joinCode" to joinCode)
             )
             update(taskListRef, mapOf(
                 "memberCount" to FieldValue.increment(1),
                 "memberKeys" to FieldValue.arrayUnion(memberKey(uid)),
-                "updatedAt" to nowMillis()
+                "updatedAt" to now
             ))
         }
     }.commit().await()
@@ -3957,9 +4012,7 @@ private fun makeTaskListMembershipRemovalBatch(
         delete(taskListRef.collection("members").document(uid))
         val memberCount = (taskListSnapshot.getLong("memberCount") ?: 1L).toInt()
         if (memberCount <= 1) {
-            taskListSnapshot.getString("shareCode")
-                ?.let(::normalizedShareCode)
-                ?.let { delete(db.collection("shareCodes").document(it)) }
+            deleteShareCodeDocument(db, taskListSnapshot.getString("shareCode"))
             delete(taskListRef)
         } else {
             update(
@@ -4287,8 +4340,10 @@ private val localeDateFormats = HashMap<String, SimpleDateFormat>()
 private data class ParsedTaskInput(
     val text: String,
     val date: String?,
+    val dateFromInput: String?,
     val pinned: Boolean,
-    val pinnedChanged: Boolean
+    val pinnedChanged: Boolean,
+    val pinnedFromInput: Boolean
 )
 
 data class TaskDatePattern(
@@ -4492,12 +4547,11 @@ private fun resolveTaskSheetInput(
     if (currentTask != null && trimmed == currentTask.text.trim()) {
         return TaskSheetInput(currentTask.text, date, pinned)
     }
-    val prefix = resolveTaskInput(trimmed, t)
-    val prefixDate = prefix.date.orEmpty()
+    val parsed = resolveTaskInput(trimmed, t, currentTask)
     return TaskSheetInput(
-        text = currentTask?.let { resolveTaskInput(trimmed, t, it).text } ?: prefix.text,
-        date = prefixDate.ifEmpty { date },
-        pinned = pinned || prefix.pinned
+        text = parsed.text,
+        date = parsed.dateFromInput ?: date,
+        pinned = pinned || parsed.pinnedFromInput
     )
 }
 
@@ -4533,35 +4587,21 @@ private fun resolveTaskInput(text: String, t: Translations, currentTask: TaskSum
         ParsedTaskInput(
             text = if (remaining.isEmpty() && (parsedDate != null || pinnedFromInput)) currentTask.text else remaining,
             date = parsedDate ?: currentTask.date,
+            dateFromInput = parsedDate,
             pinned = pinned,
-            pinnedChanged = pinned != currentTask.pinned
+            pinnedChanged = pinned != currentTask.pinned,
+            pinnedFromInput = pinnedFromInput
         )
     } else {
         ParsedTaskInput(
             text = remaining,
             date = parsedDate ?: "",
+            dateFromInput = parsedDate,
             pinned = pinnedFromInput,
-            pinnedChanged = pinnedFromInput
+            pinnedChanged = pinnedFromInput,
+            pinnedFromInput = pinnedFromInput
         )
     }
-}
-
-private fun settingsThemeLabel(t: Translations, theme: String): String = when (theme) {
-    "light" -> t.t("settings.theme.light")
-    "dark" -> t.t("settings.theme.dark")
-    else -> t.t("settings.theme.system")
-}
-
-private fun settingsTaskInsertPositionLabel(t: Translations, position: String): String = when (position) {
-    "top" -> t.t("settings.taskInsertPosition.top")
-    "bottom" -> t.t("settings.taskInsertPosition.bottom")
-    else -> t.t("settings.taskInsertPosition.top")
-}
-
-private fun settingsStartupViewLabel(t: Translations, startupView: String): String = when (normalizeStartupView(startupView)) {
-    "calendar" -> t.t("settings.startupView.calendar")
-    "taskLists" -> t.t("settings.startupView.taskLists")
-    else -> t.t("settings.startupView.taskList")
 }
 
 @Composable
@@ -4592,7 +4632,7 @@ private fun DetailScreenScaffold(
     onBack: (() -> Unit)?,
     titleContent: (@Composable () -> Unit)? = null,
     showTopBar: Boolean = true,
-    topBarHeight: androidx.compose.ui.unit.Dp = 64.dp,
+    topBarHeight: Dp = 64.dp,
     backgroundColor: Color? = null,
     contentBehindTopBar: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
@@ -4722,11 +4762,7 @@ private fun ScreenScaffold(
             }
             Text(
                 t.t("copyright"),
-                style = TextStyle(
-                    fontFamily = GenInterfaceJPBodyFontFamily,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp
-                ),
+                style = AppCaptionRegularTextStyle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 24.dp)
@@ -4777,6 +4813,7 @@ private fun AuthView(
     onScreenChange: (AuthScreen) -> Unit
 ) {
     var selectedScreen by rememberSaveable { mutableStateOf(initialScreen) }
+    var appliedInitialLanguage by rememberSaveable { mutableStateOf(language) }
     var selectedLanguage by rememberSaveable { mutableStateOf(language) }
     var email by rememberSaveable { mutableStateOf("") }
     var showLanguageMenu by remember { mutableStateOf(false) }
@@ -4789,7 +4826,10 @@ private fun AuthView(
     val context = LocalContext.current
 
     LaunchedEffect(language) {
-        selectedLanguage = language
+        if (language != appliedInitialLanguage) {
+            appliedInitialLanguage = language
+            selectedLanguage = language
+        }
     }
 
     fun showScreen(screen: AuthScreen) {
@@ -4809,56 +4849,42 @@ private fun AuthView(
                 .padding(bottom = 24.dp),
             contentAlignment = Alignment.CenterEnd
         ) {
-            Box {
-                Row(
-                    modifier = Modifier
-                        .heightIn(min = 40.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(6.dp))
-                        .clickable(role = Role.DropdownList) { showLanguageMenu = true }
-                        .semantics { contentDescription = t.t("settings.language.title") }
-                        .padding(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        supportedLanguages.firstOrNull { it.first == selectedLanguage }?.second ?: selectedLanguage,
-                        style = AppBodySmallTextStyle,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Icon(
-                        Icons.Default.KeyboardArrowDown,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(AppIconMetrics.inlineActionIconSize)
-                    )
-                }
-                DropdownMenu(
-                    expanded = showLanguageMenu,
-                    onDismissRequest = { showLanguageMenu = false },
-                    shape = RoundedCornerShape(12.dp),
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.heightIn(max = 320.dp)
-                ) {
-                    supportedLanguages.forEach { (code, name) ->
-                        DropdownMenuItem(
-                            text = { Text(name, style = AppBodySmallTextStyle) },
-                            trailingIcon = if (code == selectedLanguage) {
-                                { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(AppIconMetrics.inlineActionIconSize)) }
-                            } else {
-                                null
-                            },
-                            onClick = {
-                                selectedLanguage = code
-                                t.load(context, code)
-                                logSettingsLanguageChange(code)
-                                showLanguageMenu = false
-                            }
-                        )
-                    }
-                }
+            Row(
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                    .clickable(role = Role.DropdownList) { showLanguageMenu = true }
+                    .semantics { contentDescription = t.t("settings.language.title") }
+                    .padding(horizontal = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    supportedLanguages.firstOrNull { it.first == selectedLanguage }?.second ?: selectedLanguage,
+                    style = AppBodySmallTextStyle,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Icon(
+                    Icons.Default.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(AppIconMetrics.inlineActionIconSize)
+                )
+            }
+            if (showLanguageMenu) {
+                AppOptionDialog(
+                    title = t.t("settings.language.title"),
+                    options = supportedLanguages,
+                    selected = selectedLanguage,
+                    onSelect = { code ->
+                        selectedLanguage = code
+                        t.load(context, code)
+                        logAppEvent("settings_language_change") { putString("language", code) }
+                    },
+                    onDismiss = { showLanguageMenu = false }
+                )
             }
         }
         if (selectedScreen != AuthScreen.Reset) {
@@ -4932,7 +4958,9 @@ private fun AuthTextField(
     contentType: ContentType,
     password: Boolean = false,
     enabled: Boolean = true,
-    error: String? = null
+    error: String? = null,
+    imeAction: ImeAction = ImeAction.Next,
+    onImeAction: (() -> Unit)? = null
 ) {
     val t = LocalTranslations.current
     Column(
@@ -4952,18 +4980,18 @@ private fun AuthTextField(
             password = password,
             contentDescription = label,
             keyboardOptions = KeyboardOptions(
-                keyboardType = if (password) KeyboardType.Password else KeyboardType.Email
+                keyboardType = if (password) KeyboardType.Password else KeyboardType.Email,
+                imeAction = imeAction
+            ),
+            keyboardActions = KeyboardActions(
+                onDone = onImeAction?.let { action -> { action() } }
             ),
             modifier = Modifier.semantics { this.contentType = contentType }
         )
         if (error != null) {
             Text(
                 error,
-                style = TextStyle(
-                    fontFamily = GenInterfaceJPBodyFontFamily,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp
-                ),
+                style = AppCaptionRegularTextStyle,
                 color = MaterialTheme.colorScheme.error
             )
         }
@@ -5035,7 +5063,7 @@ private fun SignInView(
                     errorMessage = runAuthRequest(t, "sign_in_timeout") {
                         Firebase.auth.signInWithEmailAndPassword(email.trim(), password).await()
                     }
-                    if (errorMessage == null) logLogin()
+                    if (errorMessage == null) log(FirebaseAnalytics.Event.LOGIN) { putString(FirebaseAnalytics.Param.METHOD, "email") }
                     isLoading = false
                 }
             },
@@ -5127,7 +5155,7 @@ private fun SignUpView(
                     errorMessage = runAuthRequest(t) {
                         signUpWithInitialData(trimmedEmail, password, language, t.t("app.initialTaskListName"))
                     }
-                    if (errorMessage == null) logSignUp()
+                    if (errorMessage == null) log(FirebaseAnalytics.Event.SIGN_UP) { putString(FirebaseAnalytics.Param.METHOD, "email") }
                     isLoading = false
                 }
             },
@@ -5193,7 +5221,7 @@ private fun PasswordResetRequestView(
                             sendPasswordResetEmail(trimmedEmail, language)
                         }
                         if (errorMessage == null) {
-                            logPasswordResetEmailSent()
+                            logAppEvent("password_reset_email_sent")
                             successMessage = t.t("auth.passwordReset.success")
                         }
                         isLoading = false
@@ -5256,6 +5284,8 @@ private fun CalendarScreen(
     var showAddTaskSheet by remember { mutableStateOf(false) }
     var addTaskError by remember { mutableStateOf<String?>(null) }
     var editingTask by remember { mutableStateOf<CalendarTask?>(null) }
+    var reminderDraft by remember { mutableStateOf<ReminderDraft?>(null) }
+    val reminderNotifications = rememberReminderNotificationState(userId)
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val scope = rememberCoroutineScope()
 
@@ -5279,6 +5309,27 @@ private fun CalendarScreen(
         calendarMutationRevisions = calendarMutationRevisions.filterKeys { it !in ids }
     }
 
+    // 楽観表示を積んでから書き込みを queue へ入れ、完了か失敗で同じ操作の楽観表示を外す
+    fun commitCalendarMutation(
+        pendingValues: Map<String, List<TaskSummary>>,
+        histories: Map<String, List<String>>,
+        operation: String,
+        write: () -> com.google.android.gms.tasks.Task<Void>
+    ) {
+        val mutationRevision = setPendingCalendarTasks(pendingValues, histories)
+        addTaskError = null
+        TaskListMutationQueues.enqueueFor(
+            pendingValues.keys.toList(),
+            onIdle = { clearPendingCalendarTasks(pendingValues.keys, mutationRevision) },
+            onError = { error ->
+                clearPendingCalendarTasks(pendingValues.keys, mutationRevision)
+                addTaskError = t.t("common.error")
+                recordNonFatalException(operation, error)
+            },
+            block = write
+        )
+    }
+
     fun displayedTasks(taskList: TaskListDetail): List<TaskSummary> =
         (pendingCalendarTaskLists[taskList.id] ?: taskList.tasks)
             .sortedWith(taskOrderComparator)
@@ -5290,19 +5341,73 @@ private fun CalendarScreen(
     val tasksInMonth = remember(visibleCalendarTasks, monthKey) {
         visibleCalendarTasks.filter { it.dateKey.isBlank() || it.dateKey.startsWith(monthKey) }
     }
-    val dotColorsByDate = remember(tasksInMonth) {
-        val map = mutableMapOf<String, MutableList<String?>>()
-        for (task in tasksInMonth.filter { it.dateKey.isNotBlank() }) {
-            val colors = map.getOrPut(task.dateKey) { mutableListOf() }
-            if (!colors.contains(task.taskListBackground) && colors.size < 3) {
-                colors.add(task.taskListBackground)
+    val languageTag = t.languageTag()
+    val pinnedLabel = t.t("pages.tasklist.pinned")
+    val noDateLabel = t.t("pages.tasklist.noDate")
+    val calendarListItems = remember(tasksInMonth, languageTag, pinnedLabel, noDateLabel) {
+        val pinned = tasksInMonth.filter { it.pinned }
+        val dated = tasksInMonth.filter { !it.pinned && it.dateKey.isNotBlank() }.groupBy { it.dateKey }
+        val undated = tasksInMonth.filter { !it.pinned && it.dateKey.isBlank() }
+        buildList<CalendarListItem> {
+            if (pinned.isNotEmpty()) {
+                add(CalendarListItem.Header("header:pinned", pinnedLabel, isFirst = true))
+                pinned.forEach { add(CalendarListItem.TaskRow(it, showDate = true)) }
+            }
+            dated.entries.forEachIndexed { index, (key, tasks) ->
+                val label = formatDateForLocale(key, languageTag, "MMM d EEE")
+                add(CalendarListItem.Header("header:date:$key", label, isFirst = pinned.isEmpty() && index == 0))
+                tasks.forEach { add(CalendarListItem.TaskRow(it, showDate = false)) }
+            }
+            if (undated.isNotEmpty()) {
+                add(
+                    CalendarListItem.Header(
+                        "header:noDate",
+                        noDateLabel,
+                        isFirst = pinned.isEmpty() && dated.isEmpty()
+                    )
+                )
+                undated.forEach { add(CalendarListItem.TaskRow(it, showDate = false)) }
             }
         }
-        map as Map<String, List<String?>>
+    }
+    // 日付ごとのリスト色（重複なしで最大 3 色）
+    val dotColorsByDate = remember(tasksInMonth) {
+        tasksInMonth.filter { it.dateKey.isNotBlank() }
+            .groupBy({ it.dateKey }, { it.taskListBackground })
+            .mapValues { (_, colors) -> colors.distinct().take(3) }
     }
 
     val selectedDateLabel = remember(selectedDateKey, t.languageTag()) {
         selectedDateKey?.let { formatDateForLocale(it, t.languageTag(), "MMM d EEE") }.orEmpty()
+    }
+
+    var pendingScrollDateKey by remember { mutableStateOf<String?>(null) }
+
+    suspend fun scrollToDateKey(dateKey: String) {
+        val preferredIndex = calendarListItems.indexOfFirst {
+            it is CalendarListItem.TaskRow && !it.task.pinned && it.task.dateKey == dateKey
+        }
+        val targetIndex = if (preferredIndex >= 0) {
+            preferredIndex
+        } else {
+            calendarListItems.indexOfFirst { it is CalendarListItem.TaskRow && it.task.dateKey == dateKey }
+        }
+        if (targetIndex < 0) return
+        val layoutInfo = listState.layoutInfo
+        val itemInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIndex }
+        val isFullyVisible = itemInfo != null &&
+            itemInfo.offset >= layoutInfo.viewportStartOffset &&
+            itemInfo.offset + itemInfo.size <= layoutInfo.viewportEndOffset
+        if (!isFullyVisible) {
+            listState.animateScrollToItem(targetIndex, -layoutInfo.viewportSize.height / 3)
+        }
+    }
+
+    LaunchedEffect(displayedMonth, pendingScrollDateKey, calendarListItems) {
+        val dateKey = pendingScrollDateKey ?: return@LaunchedEffect
+        if (CalendarMonth.fromDateKey(dateKey) != displayedMonth) return@LaunchedEffect
+        pendingScrollDateKey = null
+        scrollToDateKey(dateKey)
     }
 
     fun selectDate(dateKey: String?) {
@@ -5311,18 +5416,10 @@ private fun CalendarScreen(
         }
         selectedDateKey = dateKey
         if (dateKey != null) {
-            val targetIndex = tasksInMonth.indexOfFirst { it.dateKey == dateKey }
-            if (targetIndex >= 0) {
-                val layoutInfo = listState.layoutInfo
-                val itemInfo = layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIndex }
-                val isFullyVisible = itemInfo != null &&
-                    itemInfo.offset >= layoutInfo.viewportStartOffset &&
-                    itemInfo.offset + itemInfo.size <= layoutInfo.viewportEndOffset
-                if (!isFullyVisible) {
-                    scope.launch {
-                        listState.animateScrollToItem(targetIndex, -layoutInfo.viewportSize.height / 3)
-                    }
-                }
+            if (CalendarMonth.fromDateKey(dateKey) != displayedMonth) {
+                pendingScrollDateKey = dateKey
+            } else {
+                scope.launch { scrollToDateKey(dateKey) }
             }
         }
     }
@@ -5360,20 +5457,13 @@ private fun CalendarScreen(
         )
         val nextHistory = buildHistory(input.text, displayedHistory(taskList))
         val updates = buildTaskUpdateData(orderedTasks, nextTasks) + mapOf("history" to nextHistory)
-        val pendingValues = mapOf(taskList.id to nextTasks)
-        val mutationRevision = setPendingCalendarTasks(pendingValues, mapOf(taskList.id to nextHistory))
-        addTaskError = null
         showAddTaskSheet = false
         haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-        logTaskAdd(hasDate = input.date.isNotEmpty())
-
-        TaskListMutationQueues.queueFor(taskList.id).enqueue(
-            onIdle = { clearPendingCalendarTasks(pendingValues.keys, mutationRevision) },
-            onError = { error ->
-                clearPendingCalendarTasks(pendingValues.keys, mutationRevision)
-                addTaskError = t.t("common.error")
-                recordNonFatalException("calendar_task_add", error)
-            }
+        logAppEvent("task_add") { putBoolean("has_date", input.date.isNotEmpty()) }
+        commitCalendarMutation(
+            mapOf(taskList.id to nextTasks),
+            mapOf(taskList.id to nextHistory),
+            "calendar_task_add"
         ) {
             Firebase.firestore.collection("taskLists").document(taskList.id).update(updates)
         }
@@ -5395,20 +5485,11 @@ private fun CalendarScreen(
         val nextHistory = historyBuilder?.invoke(taskList, currentTask)
         val updates = buildTaskUpdateData(orderedTasks, nextTasks) +
             (nextHistory?.let { mapOf("history" to it) } ?: emptyMap())
-        val pendingValues = mapOf(taskList.id to nextTasks)
-        val mutationRevision = setPendingCalendarTasks(
-            pendingValues,
-            nextHistory?.let { mapOf(taskList.id to it) } ?: emptyMap()
-        )
-        logTaskUpdate(fields = logFields)
-        addTaskError = null
-        TaskListMutationQueues.queueFor(taskList.id).enqueue(
-            onIdle = { clearPendingCalendarTasks(pendingValues.keys, mutationRevision) },
-            onError = { error ->
-                clearPendingCalendarTasks(pendingValues.keys, mutationRevision)
-                addTaskError = t.t("common.error")
-                recordNonFatalException("calendar_task_update", error)
-            }
+        logAppEvent("task_update") { putString("fields", logFields) }
+        commitCalendarMutation(
+            mapOf(taskList.id to nextTasks),
+            nextHistory?.let { mapOf(taskList.id to it) } ?: emptyMap(),
+            "calendar_task_update"
         ) {
             Firebase.firestore.collection("taskLists").document(taskList.id).update(updates)
         }
@@ -5431,11 +5512,22 @@ private fun CalendarScreen(
         val currentTask = displayedTasks(sourceTaskList).firstOrNull { it.id == task.taskId } ?: return
         val input = resolveTaskSheetInput(trimmed, dateKey, pinned, t, currentTask)
         val nextText = input.text
-        if (taskListId == task.taskListId || !hasTaskContent(nextText, input.date, input.pinned)) {
+        val textChanged = nextText != currentTask.text
+        val dateChanged = input.date != currentTask.date
+        val pinnedChanged = input.pinned != currentTask.pinned
+        val isMove = taskListId != task.taskListId && hasTaskContent(nextText, input.date, input.pinned)
+        if (!textChanged && !dateChanged && !pinnedChanged && !isMove) return
+        val changedFields = buildList {
+            if (textChanged) add("text")
+            if (dateChanged) add("date")
+            if (pinnedChanged) add("pinned")
+            if (isMove) add("taskList")
+        }.joinToString(",")
+        if (!isMove) {
             updateCalendarTask(
                 task,
-                "text,date,pinned",
-                historyBuilder = if (nextText != currentTask.text) {
+                changedFields,
+                historyBuilder = if (textChanged) {
                     { taskList, old -> buildHistory(nextText, displayedHistory(taskList), old.text) }
                 } else {
                     null
@@ -5460,24 +5552,14 @@ private fun CalendarScreen(
             "tasks.${task.taskId}" to FieldValue.delete(),
             "updatedAt" to nowMillis()
         )
-        logTaskUpdate(fields = "text,date,pinned,taskList")
-        val pendingValues = mapOf(
-            sourceTaskList.id to displayedTasks(sourceTaskList).filterNot { it.id == task.taskId },
-            targetTaskList.id to nextTargetTasks
-        )
-        val mutationRevision = setPendingCalendarTasks(
-            pendingValues,
-            mapOf(targetTaskList.id to nextTargetHistory)
-        )
-        addTaskError = null
-        TaskListMutationQueues.enqueueFor(
-            listOf(task.taskListId, taskListId),
-            onIdle = { clearPendingCalendarTasks(pendingValues.keys, mutationRevision) },
-            onError = { error ->
-                clearPendingCalendarTasks(pendingValues.keys, mutationRevision)
-                addTaskError = t.t("common.error")
-                recordNonFatalException("calendar_task_move", error)
-            }
+        logAppEvent("task_update") { putString("fields", changedFields) }
+        commitCalendarMutation(
+            mapOf(
+                sourceTaskList.id to displayedTasks(sourceTaskList).filterNot { it.id == task.taskId },
+                targetTaskList.id to nextTargetTasks
+            ),
+            mapOf(targetTaskList.id to nextTargetHistory),
+            "calendar_task_move"
         ) {
             val db = Firebase.firestore
             val batch = db.batch()
@@ -5520,6 +5602,7 @@ private fun CalendarScreen(
                     addTaskError = null
                     showAddTaskSheet = true
                 },
+                style = AppButtonStyle.Tonal,
                 enabled = calendarTaskLists.isNotEmpty(),
                 icon = Icons.Default.Add,
                 iconSize = AppIconMetrics.compactActionIconSize,
@@ -5539,7 +5622,7 @@ private fun CalendarScreen(
     }
 
     fun LazyListScope.calendarTaskItems() {
-        if (tasksInMonth.isEmpty()) {
+        if (calendarListItems.isEmpty()) {
             item(key = "calendarEmpty") {
                 if (calendarUiState.isLoading && calendarTaskLists.isEmpty()) {
                     TaskLoadingPlaceholder()
@@ -5555,48 +5638,52 @@ private fun CalendarScreen(
             }
             return
         }
-        itemsIndexed(tasksInMonth, key = { _, task -> task.id }) { index, task ->
-            val startsUndatedGroup = task.dateKey.isBlank() &&
-                (index == 0 || tasksInMonth[index - 1].dateKey.isNotBlank())
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(
-                        if (reduceMotion) {
-                            Modifier
-                        } else {
-                            Modifier.animateItem(
-                                fadeInSpec = tween(durationMillis = 240),
-                                placementSpec = spring(
-                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                    stiffness = Spring.StiffnessMedium
-                                ),
-                                fadeOutSpec = tween(durationMillis = 120)
-                            )
-                        }
-                    )
-            ) {
-                if (startsUndatedGroup) {
-                    Text(
-                        t.t("pages.tasklist.noDate"),
-                        style = AppCaptionTextStyle,
-                        color = mutedTextColor(),
-                        modifier = Modifier
-                            .padding(start = 48.dp, top = 16.dp, bottom = 4.dp)
-                            .semantics { heading() }
+        items(
+            items = calendarListItems,
+            key = { item ->
+                when (item) {
+                    is CalendarListItem.Header -> item.key
+                    is CalendarListItem.TaskRow -> item.task.id
+                }
+            }
+        ) { item ->
+            val animModifier = if (reduceMotion) {
+                Modifier
+            } else {
+                Modifier.animateItem(
+                    fadeInSpec = tween(durationMillis = 240),
+                    placementSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    ),
+                    fadeOutSpec = tween(durationMillis = 120)
+                )
+            }
+            when (item) {
+                is CalendarListItem.Header -> Text(
+                    item.title,
+                    style = AppCaptionTextStyle,
+                    color = mutedTextColor(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(animModifier)
+                        .padding(start = 48.dp, top = if (item.isFirst) 4.dp else 16.dp, bottom = 4.dp)
+                        .semantics { heading() }
+                )
+                is CalendarListItem.TaskRow -> Box(modifier = Modifier.fillMaxWidth().then(animModifier)) {
+                    CalendarTaskRow(
+                        task = item.task,
+                        showDate = item.showDate,
+                        isHighlighted = selectedDateKey == item.task.dateKey && item.task.dateKey.isNotBlank(),
+                        reduceMotion = reduceMotion,
+                        onSelectDate = {
+                            if (item.task.dateKey.isNotBlank()) selectDate(item.task.dateKey)
+                        },
+                        onOpenTaskList = { openTaskList(item.task.taskListId) },
+                        onToggleComplete = { completeCalendarTask(item.task) },
+                        onOpenActions = { editingTask = item.task }
                     )
                 }
-                CalendarTaskRow(
-                    task = task,
-                    isHighlighted = selectedDateKey == task.dateKey && task.dateKey.isNotBlank(),
-                    reduceMotion = reduceMotion,
-                    onSelectDate = {
-                        if (task.dateKey.isNotBlank()) selectDate(task.dateKey)
-                    },
-                    onOpenTaskList = { openTaskList(task.taskListId) },
-                    onToggleComplete = { completeCalendarTask(task) },
-                    onOpenActions = { editingTask = task }
-                )
             }
         }
     }
@@ -5637,7 +5724,7 @@ private fun CalendarScreen(
                     Box(
                         modifier = Modifier
                             .heightIn(min = 48.dp)
-                            .padding(bottom = 8.dp),
+                            .padding(bottom = 16.dp),
                         contentAlignment = Alignment.CenterStart
                     ) {
                         Text(
@@ -5720,10 +5807,24 @@ private fun CalendarScreen(
                     haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
                     saveCalendarTask(task, taskListId, text, pinned, dateKey)
                     editingTask = null
+                },
+                onAddReminder = if (userId != null) {
+                    { draft ->
+                        editingTask = null
+                        reminderDraft = draft
+                    }
+                } else {
+                    null
                 }
             )
         }
     }
+
+    reminderDraft?.let { draft ->
+        ReminderDraftSheet(draft, calendarTaskLists, userId, settingsState, reminderNotifications) { reminderDraft = null }
+    }
+
+    ReminderNotificationErrorDialog(reminderNotifications)
 }
 
 @Composable
@@ -5737,7 +5838,8 @@ private fun CalendarTaskSheet(
     initialPinned: Boolean,
     initialDateKey: String?,
     onDismiss: () -> Unit,
-    onSubmit: (taskListId: String, text: String, pinned: Boolean, dateKey: String) -> Unit
+    onSubmit: (taskListId: String, text: String, pinned: Boolean, dateKey: String) -> Unit,
+    onAddReminder: ((ReminderDraft) -> Unit)? = null
 ) {
     val t = LocalTranslations.current
     var taskListId by remember {
@@ -5750,10 +5852,8 @@ private fun CalendarTaskSheet(
     var pinned by remember { mutableStateOf(initialPinned) }
     var dateKey by remember { mutableStateOf(initialDateKey?.takeIf { it.isNotBlank() }) }
     var month by remember { mutableStateOf(CalendarMonth.fromDateKey(dateKey) ?: CalendarMonth.current()) }
-    var taskListMenuExpanded by remember { mutableStateOf(false) }
     val textFocusRequester = remember { FocusRequester() }
     val canSubmit = (isEditing || text.trim().isNotEmpty() || pinned || dateKey != null) && taskListId.isNotEmpty()
-    val selectedTaskListName = taskLists.firstOrNull { it.id == taskListId }?.name ?: t.t("app.drawerTitle")
 
     fun submit() {
         if (!canSubmit) return
@@ -5766,93 +5866,68 @@ private fun CalendarTaskSheet(
 
     AppSheet(onDismissRequest = onDismiss, paneTitle = title) {
         AppSheetHeader(title = title, onClose = onDismiss)
-        Box {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 44.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.background)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
-                    .clickable(role = Role.DropdownList) { taskListMenuExpanded = true }
-                    .semantics { contentDescription = "${t.t("app.drawerTitle")}: $selectedTaskListName" }
-                    .padding(start = 14.dp, end = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    selectedTaskListName,
-                    style = AppFieldTextStyle,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Icon(
-                    Icons.Default.KeyboardArrowDown,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-                    modifier = Modifier.size(AppIconMetrics.compactActionIconSize)
-                )
-            }
-            DropdownMenu(
-                expanded = taskListMenuExpanded,
-                onDismissRequest = { taskListMenuExpanded = false },
-                shape = RoundedCornerShape(12.dp),
-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
-                taskLists.forEach { taskList ->
-                    DropdownMenuItem(
-                        text = { Text(taskList.name, style = AppBodySmallTextStyle) },
-                        leadingIcon = { AppListDot(taskList.background) },
-                        trailingIcon = if (taskList.id == taskListId) {
-                            { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(AppIconMetrics.inlineActionIconSize)) }
-                        } else {
-                            null
-                        },
-                        onClick = {
-                            taskListId = taskList.id
-                            taskListMenuExpanded = false
-                        }
-                    )
-                }
-            }
-        }
-        AppTextField(
-            value = text,
-            onValueChange = { text = it },
-            placeholder = t.t("pages.tasklist.addTaskPlaceholder"),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { submit() }),
-            modifier = Modifier.focusRequester(textFocusRequester)
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            AppButton(
-                t.t("pages.tasklist.clearDate"),
-                onClick = { dateKey = null },
-                style = AppButtonStyle.Ghost,
-                enabled = dateKey != null,
-                modifier = Modifier
-                    .bleed(start = 12.dp)
-                    .heightIn(min = 48.dp)
-            )
-            Spacer(Modifier.weight(1f))
-            AppPinToggleButton(pinned = pinned, onToggle = { pinned = !pinned })
-        }
         Column(
             modifier = Modifier
                 .weight(1f, fill = false)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            AppSelectField(
+                label = t.t("app.drawerTitle"),
+                value = taskListId,
+                options = taskLists.map { it.id to it.name },
+                onSelect = { taskListId = it },
+                modifier = Modifier.fillMaxWidth(),
+                fallbackLabel = t.t("app.drawerTitle"),
+                dotColor = { id -> taskLists.firstOrNull { it.id == id }?.background }
+            )
+            AppTextField(
+                value = text,
+                onValueChange = { text = it },
+                placeholder = t.t("pages.tasklist.addTaskPlaceholder"),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submit() }),
+                modifier = Modifier.focusRequester(textFocusRequester)
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AppButton(
+                    t.t("pages.tasklist.clearDate"),
+                    onClick = { dateKey = null },
+                    style = AppButtonStyle.Ghost,
+                    enabled = dateKey != null,
+                    modifier = Modifier
+                        .bleed(start = 12.dp)
+                        .heightIn(min = 48.dp)
+                )
+                Spacer(Modifier.weight(1f))
+                AppPinToggleButton(pinned = pinned, onToggle = { pinned = !pinned })
+            }
             AppSheetCalendarSurface {
                 AppMonthCalendar(
                     month = month,
                     onMonthChange = { month = it },
                     selectedDateKey = dateKey,
                     onSelectDate = { dateKey = it }
+                )
+            }
+            if (isEditing && onAddReminder != null) {
+                AppButton(
+                    t.t("reminders.add"),
+                    onClick = {
+                        onAddReminder(
+                            ReminderDraft(
+                                text = text.trim(),
+                                date = dateKey.orEmpty()
+                            )
+                        )
+                    },
+                    style = AppButtonStyle.Ghost,
+                    icon = Icons.Outlined.Notifications,
+                    modifier = Modifier.bleed(start = 12.dp)
                 )
             }
         }
@@ -5865,9 +5940,15 @@ private fun CalendarTaskSheet(
     }
 }
 
+private sealed interface CalendarListItem {
+    data class Header(val key: String, val title: String, val isFirst: Boolean) : CalendarListItem
+    data class TaskRow(val task: CalendarTask, val showDate: Boolean) : CalendarListItem
+}
+
 @Composable
 private fun CalendarTaskRow(
     task: CalendarTask,
+    showDate: Boolean,
     isHighlighted: Boolean,
     reduceMotion: Boolean,
     onSelectDate: () -> Unit,
@@ -5888,109 +5969,64 @@ private fun CalendarTaskRow(
     }
     val mutedText = mutedTextColor()
     val mutedIcon = mutedIconColor()
+    val taskLabelFallback = task.text.ifBlank { dateLabel ?: t.t("pages.tasklist.noDate") }
+    val completionFillColor by animateColorAsState(
+        targetValue = if (task.completed) mutedIconColor() else Color.Transparent,
+        animationSpec = if (reduceMotion) snap() else tween(durationMillis = 180),
+        label = "calendarCompletionFill"
+    )
+    val completionBorderColor by animateColorAsState(
+        targetValue = if (task.completed) Color.Transparent else mutedIcon,
+        animationSpec = if (reduceMotion) snap() else tween(durationMillis = 180),
+        label = "calendarCompletionBorder"
+    )
     val calendarCompletionInteractionSource = remember { MutableInteractionSource() }
     val calendarCompletionPressScale = rememberPressScale(calendarCompletionInteractionSource, pressedScale = 0.78f)
-    val metaTextStyle = TextStyle(
-        fontFamily = GenInterfaceJPBodyFontFamily,
-        fontSize = 12.sp,
-        lineHeight = 16.sp
-    )
-    Column(
+    val metaTextStyle = AppCaptionRegularTextStyle
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(highlightColor, RoundedCornerShape(12.dp))
-            .padding(bottom = 4.dp)
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.Top
     ) {
-        Row(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 24.dp)
-                .padding(start = 48.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (dateLabel != null) {
-                    Text(
-                        dateLabel,
-                        style = metaTextStyle,
-                        color = mutedText,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable(role = Role.Button, onClick = onSelectDate)
-                            .heightIn(min = 24.dp)
-                            .wrapContentHeight()
-                    )
-                }
-                if (task.pinned) {
-                    Icon(
-                        Icons.Default.PushPin,
-                        contentDescription = null,
-                        tint = mutedText,
-                        modifier = Modifier.size(AppIconMetrics.metaIconSize)
-                    )
-                }
-            }
-            Row(
-                modifier = Modifier
-                    .widthIn(min = 48.dp, max = 160.dp)
-                    .heightIn(min = 24.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .clickable(role = Role.Button, onClick = onOpenTaskList)
-                    .padding(end = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                AppListDot(task.taskListBackground)
-                Text(
-                    task.taskListName,
-                    style = metaTextStyle.copy(fontWeight = FontWeight.Medium),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
+                .size(48.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(
+                    interactionSource = calendarCompletionInteractionSource,
+                    indication = LocalIndication.current,
+                    role = Role.Checkbox,
+                    onClick = onToggleComplete
                 )
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Top
+                .semantics {
+                    contentDescription = taskLabelFallback
+                    toggleableState = ToggleableState(task.completed)
+                },
+            contentAlignment = Alignment.Center
         ) {
             Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable(
-                        interactionSource = calendarCompletionInteractionSource,
-                        indication = LocalIndication.current,
-                        role = Role.Checkbox,
-                        onClick = onToggleComplete
-                    )
-                    .semantics {
-                        contentDescription = task.text
-                        toggleableState = ToggleableState(task.completed)
+                Modifier
+                    .size(TaskListDetailMetrics.completionDotSize)
+                    .graphicsLayer {
+                        scaleX = calendarCompletionPressScale
+                        scaleY = calendarCompletionPressScale
                     }
-                    .padding(top = 8.dp),
-                contentAlignment = Alignment.TopCenter
-            ) {
-                Box(
-                    Modifier
-                        .size(TaskListDetailMetrics.completionDotSize)
-                        .graphicsLayer {
-                            scaleX = calendarCompletionPressScale
-                            scaleY = calendarCompletionPressScale
-                        }
-                        .border(1.dp, if (task.completed) Color.Transparent else mutedIcon, CircleShape)
-                        .background(if (task.completed) completedFillColor() else Color.Transparent, CircleShape)
-                )
-            }
+                    .border(1.5.dp, completionBorderColor, CircleShape)
+                    .background(completionFillColor, CircleShape)
+            )
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 48.dp)
+                .padding(bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
             Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
+                    .fillMaxWidth()
                     .clip(RoundedCornerShape(6.dp))
                     .then(
                         if (dateLabel != null) {
@@ -5999,7 +6035,7 @@ private fun CalendarTaskRow(
                             Modifier
                         }
                     )
-                    .padding(top = 6.dp),
+                    .padding(top = 12.dp),
                 contentAlignment = Alignment.TopStart
             ) {
                 StrikethroughText(
@@ -6016,22 +6052,55 @@ private fun CalendarTaskRow(
                     reduceMotion = reduceMotion
                 )
             }
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(role = Role.Button, onClick = onOpenActions)
-                    .semantics { contentDescription = "${t.t("a11y.editTask")}: ${task.text}" }
-                    .padding(top = 8.dp),
-                contentAlignment = Alignment.TopCenter
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                Icon(
-                    Icons.Outlined.Edit,
-                    contentDescription = null,
-                    tint = mutedIcon,
-                    modifier = Modifier.size(AppIconMetrics.compactActionIconSize)
-                )
+                if (showDate && dateLabel != null) {
+                    Text(
+                        dateLabel,
+                        style = metaTextStyle,
+                        color = mutedText,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(role = Role.Button, onClick = onSelectDate)
+                            .heightIn(min = 24.dp)
+                            .wrapContentHeight()
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .heightIn(min = 24.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(role = Role.Button, onClick = onOpenTaskList),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AppListDot(task.taskListBackground)
+                    Text(
+                        task.taskListName,
+                        style = metaTextStyle.copy(fontWeight = FontWeight.Medium),
+                        color = mutedText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
+        }
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(enabled = !task.completed, role = Role.Button, onClick = onOpenActions)
+                .semantics { contentDescription = "${t.t("a11y.editTask")}, $taskLabelFallback" },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Outlined.Edit,
+                contentDescription = null,
+                tint = mutedIcon,
+                modifier = Modifier.size(AppIconMetrics.compactActionIconSize)
+            )
         }
     }
 }
@@ -6044,6 +6113,44 @@ private fun DragHandleIcon(modifier: Modifier = Modifier) {
         tint = mutedIconColor(),
         modifier = modifier.size(AppIconMetrics.compactActionIconSize)
     )
+}
+
+@Composable
+private fun SidebarNavRow(
+    icon: ImageVector,
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    trailing: @Composable () -> Unit = {}
+) {
+    val color = when {
+        active -> MaterialTheme.colorScheme.onSurface
+        isAppDarkTheme() -> AppGray.g300
+        else -> AppGray.g700
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (active) rowActiveColor() else Color.Transparent)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { if (active) selected = true }
+            .padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(AppIconMetrics.compactActionIconSize))
+        Text(
+            label,
+            style = AppRowTextStyle.copy(fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium),
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        trailing()
+    }
 }
 
 @Composable
@@ -6084,39 +6191,30 @@ private fun TaskListsScreen(
     var joinListInput by remember { mutableStateOf("") }
     var joiningList by remember { mutableStateOf(false) }
     var joinListError by remember { mutableStateOf<String?>(null) }
-    var pendingTaskListOrder by remember { mutableStateOf<List<TaskListSummary>?>(null) }
+    var pendingTaskListOrder by remember { mutableStateOf<List<String>?>(null) }
     val taskListOrderMutationQueue = remember(userId) {
         TaskListMutationQueues.queueFor("taskListOrder:$userId")
     }
     var taskListOrderMutationRevision by remember(userId) { mutableIntStateOf(0) }
     var taskListDragStartIds by remember(userId) { mutableStateOf<List<String>>(emptyList()) }
 
-    val displayTaskLists = dragOrderedTaskLists ?: pendingTaskListOrder ?: uiState.taskLists
+    val pendingTaskListIds = pendingTaskListOrder
+    val displayTaskLists = dragOrderedTaskLists ?: if (pendingTaskListIds == null) {
+        uiState.taskLists
+    } else {
+        val summariesById = uiState.taskLists.associateBy { it.id }
+        val pendingIdSet = pendingTaskListIds.toSet()
+        pendingTaskListIds.mapNotNull { summariesById[it] } +
+            uiState.taskLists.filter { it.id !in pendingIdSet }
+    }
     val density = LocalDensity.current
-    val taskListSpacingPx = 0f
+
+    fun navigate(route: String, handler: (() -> Unit)?) {
+        if (handler != null) handler() else navController?.navigate(route)
+    }
 
     fun openTaskList(taskListId: String) {
-        if (onTaskListSelected != null) {
-            onTaskListSelected(taskListId)
-        } else {
-            navController?.navigate(AppRoute.TaskList.createRoute(taskListId))
-        }
-    }
-
-    fun openCalendar() {
-        if (onOpenCalendar != null) {
-            onOpenCalendar()
-        } else {
-            navController?.navigate(AppRoute.Calendar.createRoute())
-        }
-    }
-
-    fun openReminders() {
-        if (onOpenReminders != null) {
-            onOpenReminders()
-        } else {
-            navController?.navigate(AppRoute.Reminders.route)
-        }
+        navigate(AppRoute.TaskList.createRoute(taskListId), onTaskListSelected?.let { select -> { select(taskListId) } })
     }
 
     fun checkTaskListSwap() {
@@ -6128,11 +6226,11 @@ private fun TaskListsScreen(
         if (currentIdx + 1 < ordered.size) {
             val nextId = ordered[currentIdx + 1].id
             val nextHeight = taskListItemHeights[nextId] ?: currentHeight
-            val threshold = currentHeight / 2 + taskListSpacingPx + nextHeight / 2
+            val threshold = currentHeight / 2 + nextHeight / 2
             if (taskListDragOffset > threshold) {
                 ordered[currentIdx] = ordered[currentIdx + 1].also { ordered[currentIdx + 1] = ordered[currentIdx] }
                 dragOrderedTaskLists = ordered.toList()
-                taskListDragOffset -= (nextHeight + taskListSpacingPx)
+                taskListDragOffset -= nextHeight
                 haptic.performReorderFeedback()
                 return
             }
@@ -6141,11 +6239,11 @@ private fun TaskListsScreen(
         if (currentIdx > 0) {
             val prevId = ordered[currentIdx - 1].id
             val prevHeight = taskListItemHeights[prevId] ?: currentHeight
-            val threshold = prevHeight / 2 + taskListSpacingPx + currentHeight / 2
+            val threshold = prevHeight / 2 + currentHeight / 2
             if (taskListDragOffset < -threshold) {
                 ordered[currentIdx] = ordered[currentIdx - 1].also { ordered[currentIdx - 1] = ordered[currentIdx] }
                 dragOrderedTaskLists = ordered.toList()
-                taskListDragOffset += (prevHeight + taskListSpacingPx)
+                taskListDragOffset += prevHeight
                 haptic.performReorderFeedback()
             }
         }
@@ -6155,11 +6253,10 @@ private fun TaskListsScreen(
         val uid = Firebase.auth.currentUser?.uid ?: return
         val mutationRevision = taskListOrderMutationRevision + 1
         taskListOrderMutationRevision = mutationRevision
-        logTaskListReorder()
+        logAppEvent("task_list_reorder")
         val updates = mutableMapOf<String, Any>("updatedAt" to nowMillis())
         ids.forEachIndexed { i, id -> updates["$id.order"] = (i + 1).toDouble() }
-        val current = displayTaskLists
-        pendingTaskListOrder = ids.mapNotNull { id -> current.firstOrNull { it.id == id } }
+        pendingTaskListOrder = ids
         taskListOrderMutationQueue.enqueue(
             onIdle = {
                 if (taskListOrderMutationRevision == mutationRevision) pendingTaskListOrder = null
@@ -6209,7 +6306,6 @@ private fun TaskListsScreen(
 
     val mutedText = mutedTextColor()
     val rowActive = rowActiveColor()
-    val navColor = if (isAppDarkTheme()) AppGray.g300 else AppGray.g700
 
     Column(
         modifier = Modifier
@@ -6254,13 +6350,7 @@ private fun TaskListsScreen(
             AppIconButton(
                 icon = Icons.Outlined.Settings,
                 contentDescription = t.t("settings.title"),
-                onClick = {
-                    if (onOpenSettings != null) {
-                        onOpenSettings()
-                    } else {
-                        navController?.navigate(AppRoute.Settings.route)
-                    }
-                },
+                onClick = { navigate(AppRoute.Settings.route, onOpenSettings) },
                 iconSize = AppIconMetrics.headerActionIconSize,
                 tint = if (settingsActive) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
@@ -6269,64 +6359,20 @@ private fun TaskListsScreen(
             )
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 44.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(if (calendarActive) rowActive else Color.Transparent)
-                .clickable(role = Role.Button) { openCalendar() }
-                .semantics { if (calendarActive) selected = true }
-                .padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                Icons.Default.CalendarToday,
-                contentDescription = null,
-                tint = if (calendarActive) MaterialTheme.colorScheme.onSurface else navColor,
-                modifier = Modifier.size(AppIconMetrics.compactActionIconSize)
-            )
-            Text(
-                t.t("app.calendar"),
-                style = AppRowTextStyle.copy(
-                    fontWeight = if (calendarActive) FontWeight.SemiBold else FontWeight.Medium
-                ),
-                color = if (calendarActive) MaterialTheme.colorScheme.onSurface else navColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            TodayDateText()
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 44.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(if (remindersActive) rowActive else Color.Transparent)
-                .clickable(role = Role.Button) { openReminders() }
-                .semantics { if (remindersActive) selected = true }
-                .padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                Icons.Outlined.Notifications,
-                contentDescription = null,
-                tint = if (remindersActive) MaterialTheme.colorScheme.onSurface else navColor,
-                modifier = Modifier.size(AppIconMetrics.compactActionIconSize)
-            )
-            Text(
-                t.t("reminders.title"),
-                style = AppRowTextStyle.copy(
-                    fontWeight = if (remindersActive) FontWeight.SemiBold else FontWeight.Medium
-                ),
-                color = if (remindersActive) MaterialTheme.colorScheme.onSurface else navColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            SidebarNavRow(
+                icon = Icons.Default.CalendarToday,
+                label = t.t("app.calendar"),
+                active = calendarActive,
+                onClick = { navigate(AppRoute.Calendar.createRoute(), onOpenCalendar) }
+            ) {
+                TodayDateText()
+            }
+            SidebarNavRow(
+                icon = Icons.Outlined.Notifications,
+                label = t.t("reminders.title"),
+                active = remindersActive,
+                onClick = { navigate(AppRoute.Reminders.route, onOpenReminders) }
             )
         }
 
@@ -6377,14 +6423,13 @@ private fun TaskListsScreen(
                     }
                 }
                 else -> {
-                    items(
+                    itemsIndexed(
                         items = displayTaskLists,
-                        key = { it.id },
-                        contentType = { "taskList" }
-                    ) { taskList ->
+                        key = { _, taskList -> taskList.id },
+                        contentType = { _, _ -> "taskList" }
+                    ) { taskListIndex, taskList ->
                         val isDragged = draggingTaskListId == taskList.id
                         val isSelected = selectedTaskListId == taskList.id
-                        val taskListIndex = displayTaskLists.indexOfFirst { it.id == taskList.id }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -6428,11 +6473,7 @@ private fun TaskListsScreen(
                                     RollingCountText(
                                         label = remainingCountLabel(t, taskList.remainingTaskCount),
                                         count = taskList.remainingTaskCount,
-                                        style = TextStyle(
-                                            fontFamily = GenInterfaceJPBodyFontFamily,
-                                            fontSize = 12.sp,
-                                            lineHeight = 16.sp
-                                        ),
+                                        style = AppCaptionRegularTextStyle,
                                         color = mutedText
                                     )
                                 }
@@ -6441,9 +6482,9 @@ private fun TaskListsScreen(
                                 modifier = Modifier
                                     .width(40.dp)
                                     .height(44.dp)
-                                            .pointerInput(taskList.id) {
-                                                detectDragGestures(
-                                                    onDragStart = { _ ->
+                                    .pointerInput(taskList.id) {
+                                        detectDragGestures(
+                                            onDragStart = { _ ->
                                                 currentHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                                 draggingTaskListId = taskList.id
                                                 taskListDragStartIds = currentTaskLists.map { it.id }
@@ -6563,8 +6604,10 @@ private fun TaskListsScreen(
         }
     }
 
-    LaunchedEffect(uiState.taskLists) {
-        if (onTaskListSelected == null || uiState.taskLists.isEmpty()) {
+    LaunchedEffect(uiState.taskLists, calendarActive, remindersActive, settingsActive) {
+        if (onTaskListSelected == null || uiState.taskLists.isEmpty() ||
+            calendarActive || remindersActive || settingsActive
+        ) {
             return@LaunchedEffect
         }
 
@@ -6582,45 +6625,27 @@ private fun TaskListsScreen(
             val db = Firebase.firestore
             val taskListId = db.collection("taskLists").document().id
             val now = nowMillis()
-            val newTaskList = hashMapOf<String, Any?>(
-                "id" to taskListId,
-                "name" to trimmed,
-                "tasks" to emptyMap<String, Any>(),
-                "history" to emptyList<Any>(),
-                "shareCode" to null,
-                "background" to createBackground,
-                "memberCount" to 1,
-                "memberKeys" to listOf(memberKey(uid)),
-                "createdAt" to now,
-                "updatedAt" to now
-            )
+            val background = createBackground
             scope.launch {
                 try {
                     val taskListOrderRef = db.collection("taskListOrder").document(uid)
-                    val taskListOrderSnapshot = cacheFirstDocument(taskListOrderRef)
-                    val taskListOrderUpdates = mutableMapOf<String, Any>(
-                        taskListId to mapOf("order" to nextTaskListOrder(taskListOrderSnapshot.data)),
-                        "updatedAt" to now
-                    )
-                    if (!taskListOrderSnapshot.exists()) {
-                        taskListOrderUpdates["createdAt"] = now
+                    val taskListOrderSnapshot = try {
+                        cacheFirstDocument(taskListOrderRef)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        SyncFailureState.report()
+                        throw e
                     }
                     val batch = db.batch().apply {
-                        set(db.collection("taskLists").document(taskListId), newTaskList)
-                        set(
-                            db.collection("taskLists").document(taskListId)
-                                .collection("members").document(uid),
-                            mapOf("joinedAt" to now, "joinCode" to null)
-                        )
-                        set(
-                            taskListOrderRef,
-                            taskListOrderUpdates,
-                            SetOptions.merge()
-                        )
+                        setNewTaskList(db, uid, taskListId, trimmed, background, now)
+                        appendToTaskListOrder(taskListOrderRef, taskListOrderSnapshot.data, taskListId, now)
                     }
                     commitReportingFailure(batch)
-                    logTaskListCreate()
+                    logAppEvent("task_list_create")
                     awaitingTaskListId = taskListId to SyncFailureState.failureRevision
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     recordNonFatalException("task_list_create", e)
                 }
@@ -6653,19 +6678,19 @@ private fun TaskListsScreen(
                 val taskListId = fetchTaskListIdByShareCode(code)
                 if (taskListId == null) {
                     joinListError = t.t("pages.sharecode.notFound")
-                    joiningList = false
                     return@launch
                 }
                 if (uiState.taskLists.any { it.id == taskListId }) {
                     showJoinDialog = false
                     openTaskList(taskListId)
-                    joiningList = false
                     return@launch
                 }
                 addSharedTaskListToOrder(taskListId, code)
-                logShareCodeJoin()
+                logAppEvent("share_code_join")
                 showJoinDialog = false
                 openTaskList(taskListId)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 joinListError = localizeJoinListError(t, e)
             } finally {
@@ -6675,25 +6700,17 @@ private fun TaskListsScreen(
     }
 
     if (showCreateDialog) {
-        AppDialog(
+        val canCreate = createName.trim().isNotEmpty()
+        AppSheet(
             onDismissRequest = { showCreateDialog = false },
-            title = t.t("app.createTaskList"),
-            footer = {
-                AppButton(
-                    t.t("common.cancel"),
-                    onClick = { showCreateDialog = false },
-                    style = AppButtonStyle.Secondary
-                )
-                AppButton(
-                    t.t("app.create"),
-                    onClick = { createTaskList() },
-                    enabled = createName.trim().isNotEmpty()
-                )
-            }
+            paneTitle = t.t("app.createTaskList")
         ) {
+            AppSheetHeader(title = t.t("app.createTaskList"), onClose = { showCreateDialog = false })
             Column(
-                modifier = Modifier.padding(top = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp)
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 AppDialogField(t.t("app.taskListName")) {
                     AppTextField(
@@ -6707,32 +6724,37 @@ private fun TaskListsScreen(
                 }
                 AppColorPicker(selected = createBackground) { createBackground = it }
             }
+            AppButton(
+                t.t("app.create"),
+                onClick = { createTaskList() },
+                enabled = canCreate,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 
     if (showJoinDialog) {
-        AppDialog(
+        val canJoin = joinListInput.trim().isNotEmpty() && !joiningList && isOnline
+        AppSheet(
             onDismissRequest = { if (!joiningList) showJoinDialog = false },
-            title = t.t("app.joinListTitle"),
-            description = t.t("app.joinListDescription"),
-            footer = {
-                AppButton(
-                    t.t("common.cancel"),
-                    onClick = { showJoinDialog = false },
-                    style = AppButtonStyle.Secondary,
-                    enabled = !joiningList
-                )
-                AppButton(
-                    if (joiningList) t.t("app.joining") else t.t("app.join"),
-                    onClick = { joinTaskList() },
-                    enabled = joinListInput.trim().isNotEmpty() && !joiningList && isOnline
-                )
-            }
+            paneTitle = t.t("app.joinListTitle")
         ) {
+            AppSheetHeader(
+                title = t.t("app.joinListTitle"),
+                closeEnabled = !joiningList,
+                onClose = { showJoinDialog = false }
+            )
             Column(
-                modifier = Modifier.padding(top = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp)
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
+                Text(
+                    t.t("app.joinListDescription"),
+                    style = AppBodySmallTextStyle,
+                    color = mutedTextColor()
+                )
                 joinListError?.let { error ->
                     Text(error, color = MaterialTheme.colorScheme.error, style = AppBodySmallTextStyle)
                 }
@@ -6751,6 +6773,12 @@ private fun TaskListsScreen(
                 }
                 if (!isOnline) ConnectionRequiredNote()
             }
+            AppButton(
+                if (joiningList) t.t("app.joining") else t.t("app.join"),
+                onClick = { joinTaskList() },
+                enabled = canJoin,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 
@@ -6789,12 +6817,14 @@ private fun TabletRootScreen(
         val taskListId = initialSelectedTaskListId ?: return@LaunchedEffect
         selectedTaskListState.value = taskListId
         selectedPane = TabletPane.TaskList
+        hasAppliedStartupPane = true
         onSelectedTaskListHandled()
     }
 
     LaunchedEffect(remindersRequested) {
         if (!remindersRequested) return@LaunchedEffect
         selectedPane = TabletPane.Reminders
+        hasAppliedStartupPane = true
         onRemindersRequestHandled()
     }
 
@@ -6941,6 +6971,7 @@ private fun TaskListDetailPagerScreen(
         uiState.taskLists.size
     }
     val currentSelectedTaskListId by rememberUpdatedState(selectedTaskListId)
+    var isSyncingPage by remember { mutableStateOf(false) }
     val currentTaskList =
         uiState.taskLists.getOrNull(pagerState.currentPage) ?: uiState.taskLists.firstOrNull()
     val taskListBackgroundColor = resolveTaskListBackgroundColor(currentTaskList?.background)
@@ -6954,7 +6985,12 @@ private fun TaskListDetailPagerScreen(
             return@LaunchedEffect
         }
         if (pagerState.currentPage != selectedTaskListIndex) {
-            pagerState.scrollToPage(selectedTaskListIndex)
+            isSyncingPage = true
+            try {
+                pagerState.scrollToPage(selectedTaskListIndex)
+            } finally {
+                isSyncingPage = false
+            }
         }
     }
 
@@ -6976,6 +7012,7 @@ private fun TaskListDetailPagerScreen(
     LaunchedEffect(pagerState, uiState.taskLists) {
         snapshotFlow { pagerState.settledPage }
             .collectLatest { page ->
+                if (isSyncingPage) return@collectLatest
                 val taskList = uiState.taskLists.getOrNull(page) ?: return@collectLatest
                 if (taskList.id != currentSelectedTaskListId) {
                     updateSelectedTaskListId(taskList.id)
@@ -7014,6 +7051,7 @@ private fun TaskListDetailPagerScreen(
                     Box(modifier = Modifier.fillMaxSize()) {
                         HorizontalPager(
                             state = pagerState,
+                            key = { uiState.taskLists[it].id },
                             modifier = Modifier.fillMaxSize()
                         ) { page ->
                             val taskList = uiState.taskLists[page]
@@ -7124,37 +7162,9 @@ private fun TaskListDetailPagerScreen(
         }
     }
     reminderDraft?.let { draft ->
-        ReminderEditorSheet(
-            reminder = null,
-            draft = draft,
-            taskLists = uiState.taskLists,
-            onDismiss = { reminderDraft = null },
-            onSubmit = { values ->
-                val uid = userId
-                if (uid != null) {
-                    writeReminder(uid, null, values)
-                    logReminderCreate(values.recurrence.freq)
-                    if (!settingsState.isLoading && !settingsState.notifyReminders) reminderNotifications.request()
-                }
-                reminderDraft = null
-            },
-            onDelete = {}
-        )
+        ReminderDraftSheet(draft, uiState.taskLists, userId, settingsState, reminderNotifications) { reminderDraft = null }
     }
-    reminderNotifications.errorMessage?.let { message ->
-        AppDialog(
-            onDismissRequest = { reminderNotifications.errorMessage = null },
-            title = t.t("settings.reminderNotifications.title"),
-            description = message,
-            footer = {
-                AppButton(
-                    t.t("common.close"),
-                    onClick = { reminderNotifications.errorMessage = null },
-                    style = AppButtonStyle.Ghost
-                )
-            }
-        )
-    }
+    ReminderNotificationErrorDialog(reminderNotifications)
 }
 
 @Composable
@@ -7254,8 +7264,6 @@ private fun TaskListRow(
     onMoveDown: (() -> Boolean)?,
     completeInlineEdit: () -> Unit,
     cancelInlineEdit: () -> Unit,
-    moveInlineCaretLeft: () -> Unit,
-    moveInlineCaretRight: () -> Unit,
     onInlineEditBlur: () -> Unit
 ) {
     val t = LocalTranslations.current
@@ -7281,10 +7289,7 @@ private fun TaskListRow(
             )
     } else {
         val rowAlpha by animateFloatAsState(
-            targetValue = when {
-                isExiting -> 0f
-                else -> 1f
-            },
+            targetValue = if (isExiting) 0f else 1f,
             animationSpec = if (reduceMotion) snap() else tween(
                 durationMillis = if (isExiting) 120 else 200
             ),
@@ -7297,7 +7302,7 @@ private fun TaskListRow(
     val hasDate = task.date.isNotBlank()
     val mutedIcon = mutedIconColor()
     val completionFillColor by animateColorAsState(
-        targetValue = if (task.completed) completedFillColor() else Color.Transparent,
+        targetValue = if (task.completed) mutedIconColor() else Color.Transparent,
         animationSpec = if (reduceMotion) snap() else tween(durationMillis = 180),
         label = "completionFillColor"
     )
@@ -7372,7 +7377,9 @@ private fun TaskListRow(
                 .bleed(end = TaskListDetailMetrics.completionOverlap)
                 .size(TaskListDetailMetrics.controlSize)
                 .semantics {
-                    contentDescription = task.text
+                    contentDescription = task.text.ifBlank {
+                        t.t(if (task.completed) "a11y.markIncomplete" else "a11y.markComplete")
+                    }
                     role = Role.Checkbox
                     toggleableState = ToggleableState(task.completed)
                 }
@@ -7391,7 +7398,7 @@ private fun TaskListRow(
                         scaleX = completionPressScale
                         scaleY = completionPressScale
                     }
-                    .border(1.dp, completionBorderColor, CircleShape)
+                    .border(1.5.dp, completionBorderColor, CircleShape)
             ) {
                 Box(
                     modifier = Modifier
@@ -7464,22 +7471,11 @@ private fun TaskListRow(
                                 return@onPreviewKeyEvent false
                             }
                             when (event.key) {
-                                Key.DirectionLeft -> {
-                                    if (event.type == KeyEventType.KeyDown) {
-                                        moveInlineCaretLeft()
-                                    }
-                                    true
-                                }
-                                Key.DirectionRight -> {
-                                    if (event.type == KeyEventType.KeyDown) {
-                                        moveInlineCaretRight()
-                                    }
-                                    true
-                                }
-                                Key.DirectionUp,
-                                Key.DirectionDown -> true
                                 Key.Enter,
                                 Key.NumPadEnter -> {
+                                    if (editingTextFieldValue.composition != null) {
+                                        return@onPreviewKeyEvent false
+                                    }
                                     if (event.type == KeyEventType.KeyUp) {
                                         hasCommitted = true
                                         completeInlineEdit()
@@ -7628,17 +7624,13 @@ private fun normalizeTasks(tasks: List<TaskSummary>, autoSort: Boolean): List<Ta
 
 private fun buildTaskUpdateData(
     previousTasks: List<TaskSummary>,
-    tasks: List<TaskSummary>,
-    deletedTaskIds: List<String> = emptyList()
+    tasks: List<TaskSummary>
 ): Map<String, Any> {
     val updates = mutableMapOf<String, Any>("updatedAt" to nowMillis())
     val previousById = previousTasks.associateBy { it.id }
     val nextTaskIds = tasks.mapTo(mutableSetOf()) { it.id }
     previousTasks.filterNot { it.id in nextTaskIds }.forEach { task ->
         updates["tasks.${task.id}"] = FieldValue.delete()
-    }
-    deletedTaskIds.forEach { taskId ->
-        updates["tasks.$taskId"] = FieldValue.delete()
     }
     tasks.forEach { task ->
         val previous = previousById[task.id]
@@ -7674,7 +7666,7 @@ private fun buildHistory(
         val trimmed = entry.trim()
         if (trimmed.isEmpty()) continue
         if (trimmedOldText != null && trimmed == trimmedOldText) continue
-        val normalized = trimmed.lowercase()
+        val normalized = trimmed.lowercase(Locale.ROOT)
         if (!seen.add(normalized)) continue
         result.add(trimmed)
         if (result.size >= 300) break
@@ -7689,7 +7681,7 @@ private fun TaskListDetailContent(
     taskInsertPosition: String = "top",
     autoSort: Boolean = true,
     hapticsEnabled: Boolean = false,
-    topInset: androidx.compose.ui.unit.Dp = 0.dp,
+    topInset: Dp = 0.dp,
     allowTaskEditing: Boolean = true,
     allowTaskListDeletion: Boolean = true,
     allowShareCodeManagement: Boolean = true,
@@ -7704,39 +7696,39 @@ private fun TaskListDetailContent(
     val reduceMotion = LocalReduceMotion.current
     val scope = rememberCoroutineScope()
     val db = Firebase.firestore
-    var newTaskText by remember { mutableStateOf("") }
+    var newTaskText by remember(taskList.id) { mutableStateOf("") }
     var isNewTaskInputFocused by remember { mutableStateOf(false) }
-    var editingTaskId by remember { mutableStateOf<String?>(null) }
-    var editingTextFieldValue by remember { mutableStateOf(TextFieldValue("")) }
-    var actionSheetState by remember { mutableStateOf<ActionSheetState?>(null) }
-    var showDeleteCompletedConfirm by remember { mutableStateOf(false) }
-    var draggingTaskId by remember { mutableStateOf<String?>(null) }
-    var taskDragOffset by remember { mutableFloatStateOf(0f) }
-    var dragOrderedTasks by remember { mutableStateOf<List<TaskSummary>?>(null) }
+    var editingTaskId by remember(taskList.id) { mutableStateOf<String?>(null) }
+    var editingTextFieldValue by remember(taskList.id) { mutableStateOf(TextFieldValue("")) }
+    var actionTaskId by remember(taskList.id) { mutableStateOf<String?>(null) }
+    var showDeleteCompletedConfirm by remember(taskList.id) { mutableStateOf(false) }
+    var draggingTaskId by remember(taskList.id) { mutableStateOf<String?>(null) }
+    var taskDragOffset by remember(taskList.id) { mutableFloatStateOf(0f) }
+    var dragOrderedTasks by remember(taskList.id) { mutableStateOf<List<TaskSummary>?>(null) }
     var dragStartTaskIds by remember(taskList.id) { mutableStateOf<List<String>>(emptyList()) }
-    var pendingDisplayedTasks by remember { mutableStateOf<List<TaskSummary>?>(null) }
+    var pendingDisplayedTasks by remember(taskList.id) { mutableStateOf<List<TaskSummary>?>(null) }
     var pendingHistory by remember(taskList.id) { mutableStateOf<List<String>?>(null) }
     var taskMutationRevision by remember(taskList.id) { mutableIntStateOf(0) }
     var exitingTaskIds by remember(taskList.id) { mutableStateOf<Set<String>>(emptySet()) }
     var heldTaskIndexes by remember(taskList.id) { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var heldTaskRevision by remember(taskList.id) { mutableIntStateOf(0) }
-    var taskItemHeights by remember { mutableStateOf<Map<String, Float>>(emptyMap()) }
-    var taskAutoScrollSpeed by remember { mutableFloatStateOf(0f) }
+    var taskItemHeights by remember(taskList.id) { mutableStateOf<Map<String, Float>>(emptyMap()) }
+    var taskAutoScrollSpeed by remember(taskList.id) { mutableFloatStateOf(0f) }
     val lazyListState = rememberLazyListState()
-    var showShareDialog by remember { mutableStateOf(false) }
-    var showEditDialog by remember { mutableStateOf(false) }
-    var showRemoveListConfirm by remember { mutableStateOf(false) }
-    var currentShareCode by remember { mutableStateOf(normalizedShareCode(taskList.shareCode)) }
+    var showShareDialog by remember(taskList.id) { mutableStateOf(false) }
+    var showEditDialog by remember(taskList.id) { mutableStateOf(false) }
+    var showRemoveListConfirm by remember(taskList.id) { mutableStateOf(false) }
+    var currentShareCode by remember(taskList.id) { mutableStateOf(normalizedShareCode(taskList.shareCode)) }
     LaunchedEffect(taskList.shareCode) {
         currentShareCode = normalizedShareCode(taskList.shareCode)
     }
-    var editName by remember { mutableStateOf("") }
-    var editBackground by remember { mutableStateOf<String?>(null) }
-    var generatingShareCode by remember { mutableStateOf(false) }
-    var removingShareCode by remember { mutableStateOf(false) }
-    var removingList by remember { mutableStateOf(false) }
-    var removeListError by remember { mutableStateOf<String?>(null) }
-    var shareError by remember { mutableStateOf<String?>(null) }
+    var editName by remember(taskList.id) { mutableStateOf("") }
+    var editBackground by remember(taskList.id) { mutableStateOf<String?>(null) }
+    var generatingShareCode by remember(taskList.id) { mutableStateOf(false) }
+    var removingShareCode by remember(taskList.id) { mutableStateOf(false) }
+    var removingList by remember(taskList.id) { mutableStateOf(false) }
+    var removeListError by remember(taskList.id) { mutableStateOf<String?>(null) }
+    var shareError by remember(taskList.id) { mutableStateOf<String?>(null) }
     val newTaskFocusRequester = remember { FocusRequester() }
     LaunchedEffect(newTaskFocusRequest) {
         if (newTaskFocusRequest) {
@@ -7756,44 +7748,56 @@ private fun TaskListDetailContent(
     val visibleTasks = remember(displayTasks, heldTaskIndexes) {
         holdTaskPositions(displayTasks, heldTaskIndexes)
     }
-    val taskDensity = LocalDensity.current
-    val taskSpacingPx = 0f
+    val displayTaskIndexes = remember(displayTasks) {
+        displayTasks.withIndex().associate { (index, item) -> item.id to index }
+    }
     val inputBackgroundColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.92f)
-    val detailBodyTextStyle = MaterialTheme.typography.bodyMedium.copy(
-        platformStyle = PlatformTextStyle(includeFontPadding = false),
-        lineHeightStyle = LineHeightStyle(
-            alignment = LineHeightStyle.Alignment.Center,
-            trim = LineHeightStyle.Trim.None
+    val baseBodyMedium = MaterialTheme.typography.bodyMedium
+    val detailBodyTextStyle = remember(baseBodyMedium) {
+        baseBodyMedium.copy(
+            platformStyle = PlatformTextStyle(includeFontPadding = false),
+            lineHeightStyle = LineHeightStyle(
+                alignment = LineHeightStyle.Alignment.Center,
+                trim = LineHeightStyle.Trim.None
+            )
         )
-    )
-    val titleTextStyle = TextStyle(
-        fontFamily = GenInterfaceJPDisplayFontFamily,
-        fontSize = 20.sp,
-        fontWeight = FontWeight.Bold,
-        lineHeight = 28.sp,
-        letterSpacing = 0.2.sp
-    )
-    val inputTextStyle = detailBodyTextStyle.copy(
-        fontSize = 16.sp,
-        fontWeight = FontWeight.Normal,
-        lineHeight = TaskListDetailMetrics.inputLineHeight
-    )
-    val taskTextStyle = detailBodyTextStyle.copy(
-        fontSize = 16.sp,
-        fontWeight = FontWeight.Medium,
-        lineHeight = TaskListDetailMetrics.textLineHeight
-    )
-    val taskDateTextStyle = TextStyle(
-        fontFamily = GenInterfaceJPBodyFontFamily,
-        fontSize = 12.sp,
-        fontWeight = FontWeight.Normal,
-        platformStyle = PlatformTextStyle(includeFontPadding = false),
-        lineHeightStyle = LineHeightStyle(
-            alignment = LineHeightStyle.Alignment.Center,
-            trim = LineHeightStyle.Trim.Both
-        ),
-        lineHeight = 12.sp
-    )
+    }
+    val titleTextStyle = remember {
+        TextStyle(
+            fontFamily = GenInterfaceJPDisplayFontFamily,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            lineHeight = 28.sp,
+            letterSpacing = 0.2.sp
+        )
+    }
+    val inputTextStyle = remember(detailBodyTextStyle) {
+        detailBodyTextStyle.copy(
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Normal,
+            lineHeight = TaskListDetailMetrics.inputLineHeight
+        )
+    }
+    val taskTextStyle = remember(detailBodyTextStyle) {
+        detailBodyTextStyle.copy(
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Medium,
+            lineHeight = TaskListDetailMetrics.textLineHeight
+        )
+    }
+    val taskDateTextStyle = remember {
+        TextStyle(
+            fontFamily = GenInterfaceJPBodyFontFamily,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Normal,
+            platformStyle = PlatformTextStyle(includeFontPadding = false),
+            lineHeightStyle = LineHeightStyle(
+                alignment = LineHeightStyle.Alignment.Center,
+                trim = LineHeightStyle.Trim.Both
+            ),
+            lineHeight = 12.sp
+        )
+    }
     val focusManager = LocalFocusManager.current
     val density = LocalDensity.current
     val imeInsets = WindowInsets.ime
@@ -7809,7 +7813,7 @@ private fun TaskListDetailContent(
     }
     val viewConfiguration = LocalViewConfiguration.current
     val languageTag = t.languageTag()
-    val canSort = remember(displayTasks) { displayTasks.size >= 2 }
+    val canSort = remember(autoSort, displayTasks) { !autoSort && displayTasks.size >= 2 }
     val hasCompletedTasks = remember(displayTasks) { displayTasks.any { it.completed } }
     var newTaskInputWidthPx by remember { mutableIntStateOf(0) }
     var newTaskInputBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
@@ -7827,7 +7831,7 @@ private fun TaskListDetailContent(
     LaunchedEffect(taskList.id) {
         editingTaskId = null
         editingTextFieldValue = TextFieldValue("")
-        actionSheetState = null
+        actionTaskId = null
         showDeleteCompletedConfirm = false
         draggingTaskId = null
         taskDragOffset = 0f
@@ -7843,43 +7847,28 @@ private fun TaskListDetailContent(
         removeListError = null
     }
 
-    fun setPendingTasks(tasks: List<TaskSummary>) {
-        pendingDisplayedTasks = tasks
-    }
-
     fun persistTaskListUpdate(updates: Map<String, Any>) {
         val mutationRevision = taskMutationRevision + 1
         taskMutationRevision = mutationRevision
-        val taskListDebugId = shortDebugId(taskList.id)
-        logDebugSync("task update enqueue taskList=$taskListDebugId fields=${updates.keys.sorted().joinToString(",")}")
+        fun releasePending() {
+            if (taskMutationRevision == mutationRevision) {
+                pendingDisplayedTasks = null
+                pendingHistory = null
+            }
+        }
         mutationQueue.enqueue(
-            onIdle = {
-                if (taskMutationRevision == mutationRevision) {
-                    pendingDisplayedTasks = null
-                    pendingHistory = null
-                }
-            },
+            onIdle = { releasePending() },
             onError = { error ->
-                logDebugSync("task update failure taskList=$taskListDebugId ${firestoreErrorDescription("task update", error)}")
                 recordNonFatalException("task_update", error)
-                if (taskMutationRevision == mutationRevision) {
-                    pendingDisplayedTasks = null
-                    pendingHistory = null
-                }
+                releasePending()
             }
         ) {
-            logDebugSync("task update start taskList=$taskListDebugId fields=${updates.size}")
             db.collection("taskLists").document(taskList.id).update(updates)
         }
     }
 
-    fun performTaskMutation(
-        buildNextTasks: (List<TaskSummary>) -> List<TaskSummary>,
-        history: List<String>? = null
-    ) {
-        val previousTasks = displayTasks
-        val nextTasks = normalizeTasks(buildNextTasks(previousTasks), autoSort)
-        setPendingTasks(nextTasks)
+    fun commitTasks(previousTasks: List<TaskSummary>, nextTasks: List<TaskSummary>, history: List<String>? = null) {
+        pendingDisplayedTasks = nextTasks
         if (history != null) pendingHistory = history
         persistTaskListUpdate(
             buildTaskUpdateData(previousTasks, nextTasks) +
@@ -7887,18 +7876,26 @@ private fun TaskListDetailContent(
         )
     }
 
+    fun performTaskMutation(
+        buildNextTasks: (List<TaskSummary>) -> List<TaskSummary>,
+        history: List<String>? = null
+    ) {
+        val previousTasks = displayTasks
+        commitTasks(previousTasks, normalizeTasks(buildNextTasks(previousTasks), autoSort), history)
+    }
+
     val historyOptions = remember(newTaskText, displayHistory) {
         val input = newTaskText.trim()
         if (input.length < 2) {
             emptyList()
         } else {
-            val inputLower = input.lowercase()
+            val inputLower = input.lowercase(Locale.ROOT)
             val seen = mutableSetOf<String>()
             buildList {
                 for (candidate in displayHistory) {
                     val option = candidate.trim()
                     if (option.isEmpty()) continue
-                    val optionLower = option.lowercase()
+                    val optionLower = option.lowercase(Locale.ROOT)
                     if (optionLower == inputLower || !optionLower.contains(inputLower) || !seen.add(optionLower)) {
                         continue
                     }
@@ -7918,11 +7915,11 @@ private fun TaskListDetailContent(
         if (currentIdx + 1 < ordered.size) {
             val nextId = ordered[currentIdx + 1].id
             val nextHeight = taskItemHeights[nextId] ?: currentHeight
-            val threshold = currentHeight / 2 + taskSpacingPx + nextHeight / 2
+            val threshold = currentHeight / 2 + nextHeight / 2
             if (canReorderTasks(ordered[currentIdx], ordered[currentIdx + 1], autoSort) && taskDragOffset > threshold) {
                 ordered[currentIdx] = ordered[currentIdx + 1].also { ordered[currentIdx + 1] = ordered[currentIdx] }
                 dragOrderedTasks = ordered.toList()
-                taskDragOffset -= (nextHeight + taskSpacingPx)
+                taskDragOffset -= nextHeight
                 haptic.performReorderFeedback()
                 return
             }
@@ -7931,11 +7928,11 @@ private fun TaskListDetailContent(
         if (currentIdx > 0) {
             val prevId = ordered[currentIdx - 1].id
             val prevHeight = taskItemHeights[prevId] ?: currentHeight
-            val threshold = prevHeight / 2 + taskSpacingPx + currentHeight / 2
+            val threshold = prevHeight / 2 + currentHeight / 2
             if (canReorderTasks(ordered[currentIdx], ordered[currentIdx - 1], autoSort) && taskDragOffset < -threshold) {
                 ordered[currentIdx] = ordered[currentIdx - 1].also { ordered[currentIdx - 1] = ordered[currentIdx] }
                 dragOrderedTasks = ordered.toList()
-                taskDragOffset += (prevHeight + taskSpacingPx)
+                taskDragOffset += prevHeight
                 haptic.performReorderFeedback()
             }
         }
@@ -7947,10 +7944,8 @@ private fun TaskListDetailContent(
         val currentTasksById = currentTasks.associateBy { it.id }
         val orderedTasks = ids.mapNotNull(currentTasksById::get)
         if (orderedTasks.size != currentTasks.size) return
-        logTaskReorder()
-        val normalizedTasks = renumberTasks(orderedTasks)
-        setPendingTasks(normalizedTasks)
-        persistTaskListUpdate(buildTaskUpdateData(currentTasks, normalizedTasks))
+        logAppEvent("task_reorder")
+        commitTasks(currentTasks, renumberTasks(orderedTasks))
     }
 
     fun moveTaskBy(taskId: String, delta: Int): Boolean {
@@ -7983,7 +7978,7 @@ private fun TaskListDetailContent(
     }
 
     fun toggleCompletion(task: TaskSummary) {
-        logTaskUpdate(fields = "completed")
+        logAppEvent("task_update") { putString("fields", "completed") }
         val currentTask = displayTasks.firstOrNull { it.id == task.id } ?: task
         val completesAllTasks = !currentTask.completed && displayTasks.all { it.id == task.id || it.completed }
         haptic.performHapticFeedback(
@@ -8018,7 +8013,7 @@ private fun TaskListDetailContent(
                 if (dateChanged) "date" else null,
                 if (pinnedChanged) "pinned" else null,
             ).joinToString(",")
-            logTaskUpdate(fields = changedFields)
+            logAppEvent("task_update") { putString("fields", changedFields) }
             performTaskMutation(
                 buildNextTasks = { currentTasks ->
                     currentTasks.map { current ->
@@ -8057,29 +8052,8 @@ private fun TaskListDetailContent(
         focusManager.clearFocus(force = true)
     }
 
-    fun moveInlineCaretLeft() {
-        val selection = editingTextFieldValue.selection
-        val next = if (selection.collapsed) {
-            (selection.start - 1).coerceAtLeast(0)
-        } else {
-            selection.min
-        }
-        editingTextFieldValue = editingTextFieldValue.copy(selection = TextRange(next))
-    }
-
-    fun moveInlineCaretRight() {
-        val textLength = editingTextFieldValue.text.length
-        val selection = editingTextFieldValue.selection
-        val next = if (selection.collapsed) {
-            (selection.end + 1).coerceAtMost(textLength)
-        } else {
-            selection.max
-        }
-        editingTextFieldValue = editingTextFieldValue.copy(selection = TextRange(next))
-    }
-
     fun commitDate(task: TaskSummary, dateStr: String) {
-        logTaskUpdate(fields = "date")
+        logAppEvent("task_update") { putString("fields", "date") }
         performTaskMutation(
             buildNextTasks = { currentTasks ->
                 currentTasks.map { current ->
@@ -8090,7 +8064,7 @@ private fun TaskListDetailContent(
     }
 
     fun togglePinned(task: TaskSummary) {
-        logTaskUpdate(fields = "pinned")
+        logAppEvent("task_update") { putString("fields", "pinned") }
         val currentTask = displayTasks.firstOrNull { it.id == task.id } ?: task
         haptic.performHapticFeedback(
             if (currentTask.pinned) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn
@@ -8107,17 +8081,15 @@ private fun TaskListDetailContent(
     }
 
     fun sortTasks() {
-        logTaskSort()
-        val sorted = getAutoSortedTasks(displayTasks)
-        setPendingTasks(sorted)
-        persistTaskListUpdate(buildTaskUpdateData(displayTasks, sorted))
+        logAppEvent("task_sort")
+        commitTasks(displayTasks, getAutoSortedTasks(displayTasks))
     }
 
     fun deleteCompletedTasks() {
         if (exitingTaskIds.isNotEmpty()) return
         val completed = displayTasks.filter { it.completed }
         if (completed.isEmpty()) return
-        logTaskDeleteCompleted(count = completed.size)
+        logAppEvent("task_delete_completed") { putInt("count", completed.size) }
         haptic.performHapticFeedback(HapticFeedbackType.Reject)
         val completedIds = completed.mapTo(mutableSetOf()) { it.id }
         fun commitDeletion() {
@@ -8126,12 +8098,7 @@ private fun TaskListDetailContent(
             exitingTaskIds = emptySet()
             if (deletedIds.isEmpty()) return
             val deletedIdSet = deletedIds.toSet()
-            val remaining = latestTasks.filterNot { deletedIdSet.contains(it.id) }
-            val normalizedTasks = normalizeTasks(remaining, currentAutoSort)
-            setPendingTasks(normalizedTasks)
-            persistTaskListUpdate(
-                buildTaskUpdateData(latestTasks, normalizedTasks, deletedIds)
-            )
+            commitTasks(latestTasks, normalizeTasks(latestTasks.filterNot { it.id in deletedIdSet }, currentAutoSort))
         }
         if (reduceMotion) {
             commitDeletion()
@@ -8180,10 +8147,12 @@ private fun TaskListDetailContent(
                         }
                     }
                     commitReportingFailure(batch)
-                    logTaskListDelete()
+                    logAppEvent("task_list_delete")
                 }
                 showRemoveListConfirm = false
                 showEditDialog = false
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 showRemoveListConfirm = false
                 removeListError = t.t("common.error")
@@ -8199,7 +8168,7 @@ private fun TaskListDetailContent(
         if (trimmed.isEmpty()) return
         val parsed = resolveTaskInput(trimmed, t)
         if (!hasTaskContent(parsed.text, parsed.date.orEmpty(), parsed.pinned)) return
-        logTaskAdd(hasDate = !parsed.date.isNullOrEmpty())
+        logAppEvent("task_add") { putBoolean("has_date", !parsed.date.isNullOrEmpty()) }
         haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
         newTaskText = ""
         val taskId = java.util.UUID.randomUUID().toString()
@@ -8272,7 +8241,7 @@ private fun TaskListDetailContent(
                     }
                 }
             },
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+        contentPadding = PaddingValues(
             start = 16.dp,
             top = topInset,
             end = 16.dp,
@@ -8323,135 +8292,139 @@ private fun TaskListDetailContent(
         }
         if (allowTaskEditing) {
             item(key = "taskListInput", contentType = "input") {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = TaskListDetailMetrics.sectionSpacing)
-                    .onGloballyPositioned { coordinates ->
-                        newTaskInputBoundsInRoot = coordinates.boundsInRoot()
-                        newTaskInputWidthPx = coordinates.size.width
-                    }
-            ) {
-                val inputShape = RoundedCornerShape(TaskListDetailMetrics.inputCornerRadius)
-                val canAddTask = newTaskText.trim().isNotEmpty()
-                val addActionAlpha by animateFloatAsState(
-                    targetValue = if (canAddTask) 1f else 0f,
-                    animationSpec = if (reduceMotion) snap() else tween(durationMillis = 150),
-                    label = "addActionAlpha"
-                )
-                val addActionProgress by animateFloatAsState(
-                    targetValue = if (canAddTask || reduceMotion) 1f else 0f,
-                    animationSpec = if (reduceMotion) snap() else AppMotion.releaseSpring(),
-                    label = "addActionProgress"
-                )
-                val addActionRotation = if (LocalLayoutDirection.current == LayoutDirection.Rtl) 30f else -30f
-                BasicTextField(
-                    value = newTaskText,
-                    onValueChange = { newTaskText = it },
-                    textStyle = inputTextStyle.copy(
-                        color = MaterialTheme.colorScheme.onSurface
-                    ),
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { addTask() }),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .focusRequester(newTaskFocusRequester)
-                        .onFocusChanged { state ->
-                            isNewTaskInputFocused = state.isFocused
-                            onNewTaskInputFocusChange(state.isFocused)
+                        .padding(top = TaskListDetailMetrics.sectionSpacing)
+                        .onGloballyPositioned { coordinates ->
+                            newTaskInputBoundsInRoot = coordinates.boundsInRoot()
+                            newTaskInputWidthPx = coordinates.size.width
                         }
-                        .background(inputBackgroundColor, inputShape)
-                        .border(
-                            width = 1.dp,
-                            color = if (isNewTaskInputFocused) MaterialTheme.colorScheme.onSurfaceVariant else fieldBorderColor(),
-                            shape = inputShape
-                        )
-                        .heightIn(min = TaskListDetailMetrics.inputMinHeight)
-                        .padding(
-                            start = TaskListDetailMetrics.inputHorizontalPadding,
-                            end = TaskListDetailMetrics.inputActionSize,
-                            top = TaskListDetailMetrics.inputVerticalPadding,
-                            bottom = TaskListDetailMetrics.inputVerticalPadding
+                ) {
+                    val inputShape = RoundedCornerShape(TaskListDetailMetrics.inputCornerRadius)
+                    val canAddTask = newTaskText.trim().isNotEmpty()
+                    val addActionAlpha by animateFloatAsState(
+                        targetValue = if (canAddTask) 1f else 0f,
+                        animationSpec = if (reduceMotion) snap() else tween(durationMillis = 150),
+                        label = "addActionAlpha"
+                    )
+                    val addActionProgress by animateFloatAsState(
+                        targetValue = if (canAddTask || reduceMotion) 1f else 0f,
+                        animationSpec = if (reduceMotion) snap() else AppMotion.releaseSpring(),
+                        label = "addActionProgress"
+                    )
+                    val addActionRotation = if (LocalLayoutDirection.current == LayoutDirection.Rtl) 30f else -30f
+                    BasicTextField(
+                        value = newTaskText,
+                        onValueChange = { newTaskText = it },
+                        textStyle = inputTextStyle.copy(
+                            color = MaterialTheme.colorScheme.onSurface
                         ),
-                    decorationBox = { innerTextField ->
-                        Box(
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { addTask() }),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(newTaskFocusRequester)
+                            .onFocusChanged { state ->
+                                isNewTaskInputFocused = state.isFocused
+                                onNewTaskInputFocusChange(state.isFocused)
+                            }
+                            .background(inputBackgroundColor, inputShape)
+                            .border(
+                                width = 1.dp,
+                                color = if (LocalOnColoredBackground.current) {
+                                    if (isNewTaskInputFocused) MaterialTheme.colorScheme.onSurface else AppGray.g700
+                                } else {
+                                    if (isNewTaskInputFocused) MaterialTheme.colorScheme.onSurfaceVariant else AppGray.g500
+                                },
+                                shape = inputShape
+                            )
+                            .heightIn(min = TaskListDetailMetrics.inputMinHeight)
+                            .padding(
+                                start = TaskListDetailMetrics.inputHorizontalPadding,
+                                end = TaskListDetailMetrics.inputActionSize,
+                                top = TaskListDetailMetrics.inputVerticalPadding,
+                                bottom = TaskListDetailMetrics.inputVerticalPadding
+                            ),
+                        decorationBox = { innerTextField ->
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = TaskListDetailMetrics.inputMinHeight - (TaskListDetailMetrics.inputVerticalPadding * 2)),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                if (newTaskText.isEmpty()) {
+                                    Text(
+                                        t.t("pages.tasklist.addTaskPlaceholder"),
+                                        style = inputTextStyle,
+                                        color = mutedTextColor(),
+                                        maxLines = 1
+                                    )
+                                }
+                                innerTextField()
+                            }
+                        }
+                    )
+                    AppIconButton(
+                        icon = Icons.AutoMirrored.Filled.Send,
+                        contentDescription = t.t("common.add"),
+                        onClick = {
+                            addTask()
+                            newTaskFocusRequester.requestFocus()
+                        },
+                        enabled = canAddTask,
+                        iconSize = AppIconMetrics.compactActionIconSize,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        size = TaskListDetailMetrics.inputActionSize,
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(end = 2.dp)
+                            .graphicsLayer {
+                                val scale = 0.6f + 0.4f * addActionProgress
+                                scaleX = scale
+                                scaleY = scale
+                                rotationZ = (1f - addActionProgress) * addActionRotation
+                            }
+                            .alpha(addActionAlpha)
+                            .then(
+                                if (canAddTask) Modifier
+                                else Modifier.clearAndSetSemantics {}
+                            )
+                    )
+                    AppThemeScope {
+                        DropdownMenu(
+                            expanded = isNewTaskInputFocused && historyOptions.isNotEmpty(),
+                            onDismissRequest = { focusManager.clearFocus(force = true) },
+                            offset = DpOffset(0.dp, 4.dp),
+                            properties = PopupProperties(focusable = false, dismissOnClickOutside = false),
+                            shape = RoundedCornerShape(12.dp),
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = TaskListDetailMetrics.inputMinHeight - (TaskListDetailMetrics.inputVerticalPadding * 2)),
-                            contentAlignment = Alignment.CenterStart
+                                .width(with(density) { newTaskInputWidthPx.toDp() })
+                                .heightIn(max = 220.dp)
                         ) {
-                            if (newTaskText.isEmpty()) {
-                                Text(
-                                    t.t("pages.tasklist.addTaskPlaceholder"),
-                                    style = inputTextStyle,
-                                    color = mutedTextColor(),
-                                    maxLines = 1
+                            historyOptions.forEach { option ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = option,
+                                            style = AppBodySmallTextStyle,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    },
+                                    onClick = {
+                                        newTaskText = option
+                                        addTask()
+                                        newTaskFocusRequester.requestFocus()
+                                    }
                                 )
                             }
-                            innerTextField()
-                        }
-                    }
-                )
-                AppIconButton(
-                    icon = Icons.AutoMirrored.Filled.Send,
-                    contentDescription = t.t("common.add"),
-                    onClick = {
-                        addTask()
-                        newTaskFocusRequester.requestFocus()
-                    },
-                    enabled = canAddTask,
-                    iconSize = AppIconMetrics.compactActionIconSize,
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    size = TaskListDetailMetrics.inputActionSize,
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .padding(end = 2.dp)
-                        .graphicsLayer {
-                            val scale = 0.6f + 0.4f * addActionProgress
-                            scaleX = scale
-                            scaleY = scale
-                            rotationZ = (1f - addActionProgress) * addActionRotation
-                        }
-                        .alpha(addActionAlpha)
-                        .then(
-                            if (canAddTask) Modifier
-                            else Modifier.clearAndSetSemantics {}
-                        )
-                )
-                AppThemeScope {
-                    DropdownMenu(
-                        expanded = isNewTaskInputFocused && historyOptions.isNotEmpty(),
-                        onDismissRequest = { focusManager.clearFocus(force = true) },
-                        offset = DpOffset(0.dp, 4.dp),
-                        properties = PopupProperties(focusable = false, dismissOnClickOutside = false),
-                        shape = RoundedCornerShape(12.dp),
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier
-                            .width(with(density) { newTaskInputWidthPx.toDp() })
-                            .heightIn(max = 220.dp)
-                    ) {
-                        historyOptions.forEach { option ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = option,
-                                        style = AppBodySmallTextStyle,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                },
-                                onClick = {
-                                    newTaskText = option
-                                    addTask()
-                                    newTaskFocusRequester.requestFocus()
-                                }
-                            )
                         }
                     }
                 }
-            }
             }
         }
         if (allowTaskEditing && displayTasks.isNotEmpty()) {
@@ -8530,9 +8503,11 @@ private fun TaskListDetailContent(
                 key = { _, task -> task.id },
                 contentType = { _, _ -> "task" }
             ) { _, task ->
-                val index = displayTasks.indexOfFirst { it.id == task.id }
+                val index = displayTaskIndexes[task.id] ?: -1
                 val isEditing = editingTaskId == task.id
                 val isDragged = draggingTaskId == task.id
+                val rowDragOffset = if (isDragged) taskDragOffset else 0f
+                val rowEditingTextFieldValue = if (isEditing) editingTextFieldValue else TextFieldValue("")
                 TaskListRow(
                     modifier = if (!isDragged && !reduceMotion) {
                         Modifier.animateItem(
@@ -8552,20 +8527,33 @@ private fun TaskListDetailContent(
                     isExiting = exitingTaskIds.contains(task.id),
                     allowTaskEditing = allowTaskEditing,
                     reduceMotion = reduceMotion,
-                    taskDragOffset = taskDragOffset,
+                    taskDragOffset = rowDragOffset,
                     languageTag = languageTag,
                     taskTextStyle = taskTextStyle,
                     taskDateTextStyle = taskDateTextStyle,
-                    editingTextFieldValue = editingTextFieldValue,
-                    onEditingTextFieldValueChange = { editingTextFieldValue = it },
+                    editingTextFieldValue = rowEditingTextFieldValue,
+                    onEditingTextFieldValueChange = { nextValue ->
+                        val sanitized = nextValue.text.replace(Regex("[\\r\\n]+"), "")
+                        editingTextFieldValue = if (sanitized == nextValue.text) {
+                            nextValue
+                        } else {
+                            val removedBeforeCursor = nextValue.text.take(nextValue.selection.end).count { it == '\r' || it == '\n' }
+                            val cursor = (nextValue.selection.end - removedBeforeCursor).coerceIn(0, sanitized.length)
+                            nextValue.copy(text = sanitized, selection = TextRange(cursor))
+                        }
+                    },
                     onTaskClick = { startTaskEditing(task) },
                     onToggleCompletion = { toggleCompletion(task) },
                     onShowActions = {
-                        actionSheetState = ActionSheetState(
-                            taskId = task.id
-                        )
+                        actionTaskId = task.id
                     },
                     onDragStart = {
+                        editingTaskId?.let { id ->
+                            displayTasks.firstOrNull { it.id == id }?.let {
+                                commitEdit(it, editingTextFieldValue.text)
+                            }
+                        }
+                        focusManager.clearFocus(force = true)
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         heldTaskRevision += 1
                         heldTaskIndexes = emptyMap()
@@ -8609,8 +8597,8 @@ private fun TaskListDetailContent(
                         checkTaskSwap()
 
                         val viewportHeight = lazyListState.layoutInfo.viewportSize.height.toFloat()
-                        val edgeZone = with(taskDensity) { 80.dp.toPx() }
-                        val maxSpeed = with(taskDensity) { 8.dp.toPx() }
+                        val edgeZone = with(density) { 80.dp.toPx() }
+                        val maxSpeed = with(density) { 8.dp.toPx() }
                         val draggedItemInfo = lazyListState.layoutInfo.visibleItemsInfo
                             .firstOrNull { it.key == draggingTaskId }
                         val fingerInViewport = if (draggedItemInfo != null) {
@@ -8632,8 +8620,6 @@ private fun TaskListDetailContent(
                         editingTaskId = null
                         focusManager.clearFocus(force = true)
                     },
-                    moveInlineCaretLeft = ::moveInlineCaretLeft,
-                    moveInlineCaretRight = ::moveInlineCaretRight,
                     onInlineEditBlur = { commitEdit(task, editingTextFieldValue.text) }
                 )
             }
@@ -8657,58 +8643,25 @@ private fun TaskListDetailContent(
     }
 
     if (showEditDialog) {
-        AppDialog(
+        val canSave = editName.trim().isNotEmpty() && !removingList
+        AppSheet(
             onDismissRequest = {
                 if (!removingList) {
                     showEditDialog = false
                 }
             },
-            title = t.t("taskList.editTitle"),
-            footerStart = if (allowTaskListDeletion) {
-                {
-                    AppButton(
-                        if (removingList) t.t("common.deleting") else t.t("taskList.deleteList"),
-                        onClick = { showRemoveListConfirm = true },
-                        style = AppButtonStyle.Danger,
-                        enabled = !removingList
-                    )
-                }
-            } else {
-                null
-            },
-            footer = {
-                AppButton(
-                    t.t("common.cancel"),
-                    onClick = { showEditDialog = false },
-                    style = AppButtonStyle.Secondary,
-                    enabled = !removingList
-                )
-                AppButton(
-                    t.t("taskList.save"),
-                    onClick = {
-                        val trimmed = editName.trim()
-                        if (trimmed.isNotEmpty()) {
-                            val updates = mutableMapOf<String, Any?>("updatedAt" to nowMillis())
-                            if (trimmed != taskList.name) updates["name"] = trimmed
-                            if (editBackground != taskList.background) updates["background"] = editBackground
-                            if (updates.size > 1) {
-                                removeListError = null
-                                mutationQueue.enqueue(
-                                    onError = { error -> recordNonFatalException("task_list_update", error) }
-                                ) {
-                                    db.collection("taskLists").document(taskList.id).update(updates.toMap())
-                                }
-                            }
-                            showEditDialog = false
-                        }
-                    },
-                    enabled = editName.trim().isNotEmpty() && !removingList
-                )
-            }
+            paneTitle = t.t("taskList.editTitle")
         ) {
+            AppSheetHeader(
+                title = t.t("taskList.editTitle"),
+                closeEnabled = !removingList,
+                onClose = { showEditDialog = false }
+            )
             Column(
-                modifier = Modifier.padding(top = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp)
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 removeListError?.let { error ->
                     Text(error, color = MaterialTheme.colorScheme.error, style = AppBodySmallTextStyle)
@@ -8726,7 +8679,38 @@ private fun TaskListDetailContent(
                     selected = editBackground,
                     enabled = !removingList
                 ) { editBackground = it }
+                if (allowTaskListDeletion) {
+                    AppButton(
+                        if (removingList) t.t("common.deleting") else t.t("taskList.deleteList"),
+                        onClick = { showRemoveListConfirm = true },
+                        style = AppButtonStyle.Danger,
+                        enabled = !removingList,
+                        modifier = Modifier.bleed(start = 12.dp)
+                    )
+                }
             }
+            AppButton(
+                t.t("taskList.save"),
+                onClick = {
+                    val trimmed = editName.trim()
+                    if (trimmed.isNotEmpty()) {
+                        val updates = mutableMapOf<String, Any?>("updatedAt" to nowMillis())
+                        if (trimmed != taskList.name) updates["name"] = trimmed
+                        if (editBackground != taskList.background) updates["background"] = editBackground
+                        if (updates.size > 1) {
+                            removeListError = null
+                            mutationQueue.enqueue(
+                                onError = { error -> recordNonFatalException("task_list_update", error) }
+                            ) {
+                                db.collection("taskLists").document(taskList.id).update(updates.toMap())
+                            }
+                        }
+                        showEditDialog = false
+                    }
+                },
+                enabled = canSave,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 
@@ -8772,12 +8756,80 @@ private fun TaskListDetailContent(
             delay(2_000)
             shareCopyRevision = 0
         }
-        AppDialog(
-            onDismissRequest = { showShareDialog = false },
-            title = t.t("taskList.shareTitle"),
-            description = t.t("taskList.shareDescription"),
-            footerStart = if (code != null) {
-                {
+        AppSheet(
+            onDismissRequest = { if (!generatingShareCode && !removingShareCode) showShareDialog = false },
+            paneTitle = t.t("taskList.shareTitle")
+        ) {
+            AppSheetHeader(
+                title = t.t("taskList.shareTitle"),
+                closeEnabled = !generatingShareCode && !removingShareCode,
+                onClose = { showShareDialog = false }
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Text(
+                    t.t("taskList.shareDescription"),
+                    style = AppBodySmallTextStyle,
+                    color = mutedTextColor()
+                )
+                shareError?.let { error ->
+                    Text(
+                        error,
+                        color = MaterialTheme.colorScheme.error,
+                        style = AppBodySmallTextStyle
+                    )
+                }
+                if (!isOnline) ConnectionRequiredNote()
+                if (code != null) {
+                    qrCode?.let { bitmap ->
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            AppFieldLabel(t.t("taskList.shareQrCode"))
+                            Image(
+                                bitmap = bitmap.asImageBitmap(),
+                                contentDescription = t.t("taskList.shareQrCode"),
+                                contentScale = ContentScale.FillBounds,
+                                modifier = Modifier
+                                    .size(216.dp)
+                                    .background(Color.White, RoundedCornerShape(12.dp))
+                                    .padding(12.dp)
+                            )
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AppFieldLabel(t.t("taskList.shareCode"))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            AppTextField(
+                                value = code,
+                                onValueChange = {},
+                                readOnly = true,
+                                monospace = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            AppButton(
+                                if (shareCopyRevision > 0) t.t("common.copied") else t.t("common.copy"),
+                                onClick = {
+                                    copyScope.launch {
+                                        clipboard.setClipEntry(
+                                            ClipEntry(ClipData.newPlainText("share_code", shareCodeUrl(code)))
+                                        )
+                                        if (currentShareCode == code) shareCopyRevision += 1
+                                    }
+                                },
+                                style = AppButtonStyle.Secondary
+                            )
+                        }
+                    }
                     AppButton(
                         if (removingShareCode) t.t("common.deleting") else t.t("taskList.removeShare"),
                         onClick = {
@@ -8786,9 +8838,9 @@ private fun TaskListDetailContent(
                                 shareError = null
                                 try {
                                     removeShareCode(taskList.id)
-                                    logShareCodeRemove()
+                                    logAppEvent("share_code_remove")
                                     currentShareCode = null
-                                } catch (e: Exception) {
+                                } catch (_: Exception) {
                                     shareError = t.t("common.error")
                                 } finally {
                                     removingShareCode = false
@@ -8796,110 +8848,41 @@ private fun TaskListDetailContent(
                             }
                         },
                         style = AppButtonStyle.Danger,
-                        enabled = !removingShareCode && isOnline
+                        enabled = !removingShareCode && isOnline,
+                        modifier = Modifier.bleed(start = 12.dp)
                     )
                 }
-            } else {
-                null
-            },
-            footer = {
+            }
+            if (code == null) {
                 AppButton(
-                    t.t("common.close"),
-                    onClick = { showShareDialog = false },
-                    style = AppButtonStyle.Secondary
-                )
-                if (code == null) {
-                    AppButton(
-                        if (generatingShareCode) t.t("common.loading") else t.t("taskList.generateShare"),
-                        onClick = {
-                            scope.launch {
-                                generatingShareCode = true
-                                shareError = null
-                                try {
-                                    val generatedCode = generateShareCode(taskList.id)
-                                    logShareCodeGenerate()
-                                    currentShareCode = generatedCode
-                                } catch (e: Exception) {
-                                    shareError = t.t("common.error")
-                                } finally {
-                                    generatingShareCode = false
-                                }
+                    if (generatingShareCode) t.t("common.loading") else t.t("taskList.generateShare"),
+                    onClick = {
+                        scope.launch {
+                            generatingShareCode = true
+                            shareError = null
+                            try {
+                                val generatedCode = generateShareCode(taskList.id)
+                                logAppEvent("share_code_generate")
+                                currentShareCode = generatedCode
+                            } catch (_: Exception) {
+                                shareError = t.t("common.error")
+                            } finally {
+                                generatingShareCode = false
                             }
-                        },
-                        enabled = !generatingShareCode && isOnline
-                    )
-                }
-            }
-        ) {
-            shareError?.let { error ->
-                Text(
-                    error,
-                    color = MaterialTheme.colorScheme.error,
-                    style = AppBodySmallTextStyle,
-                    modifier = Modifier.padding(top = 16.dp)
+                        }
+                    },
+                    enabled = !generatingShareCode && isOnline,
+                    modifier = Modifier.fillMaxWidth()
                 )
-            }
-            if (!isOnline) ConnectionRequiredNote(Modifier.padding(top = 16.dp))
-            if (code != null) {
-                qrCode?.let { bitmap ->
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        AppFieldLabel(t.t("taskList.shareQrCode"))
-                        Image(
-                            bitmap = bitmap.asImageBitmap(),
-                            contentDescription = t.t("taskList.shareQrCode"),
-                            contentScale = ContentScale.FillBounds,
-                            modifier = Modifier
-                                .size(216.dp)
-                                .background(Color.White, RoundedCornerShape(12.dp))
-                                .padding(12.dp)
-                        )
-                    }
-                }
-                Column(
-                    modifier = Modifier.padding(top = 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    AppFieldLabel(t.t("taskList.shareCode"))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        AppTextField(
-                            value = code,
-                            onValueChange = {},
-                            readOnly = true,
-                            monospace = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        AppButton(
-                            if (shareCopyRevision > 0) t.t("common.copied") else t.t("common.copy"),
-                            onClick = {
-                                copyScope.launch {
-                                    clipboard.setClipEntry(
-                                        ClipEntry(ClipData.newPlainText("share_code", shareCodeUrl(code)))
-                                    )
-                                    if (currentShareCode == code) shareCopyRevision += 1
-                                }
-                            },
-                            style = AppButtonStyle.Secondary
-                        )
-                    }
-                }
             }
         }
     }
 
-    actionSheetState?.let { actionState ->
-        val task = displayTasks.firstOrNull { it.id == actionState.taskId }
+    actionTaskId?.let { taskId ->
+        val task = displayTasks.firstOrNull { it.id == taskId }
         if (task == null) {
-            LaunchedEffect(actionState.taskId) {
-                actionSheetState = null
+            LaunchedEffect(taskId) {
+                actionTaskId = null
             }
         } else {
             key(task.id) {
@@ -8907,12 +8890,12 @@ private fun TaskListDetailContent(
                     mutableStateOf(CalendarMonth.fromDateKey(task.date) ?: CalendarMonth.current())
                 }
                 AppSheet(
-                    onDismissRequest = { actionSheetState = null },
+                    onDismissRequest = { actionTaskId = null },
                     paneTitle = t.t("pages.tasklist.setDate")
                 ) {
                     AppSheetHeader(
                         title = task.text.trim().ifEmpty { t.t("pages.tasklist.setDate") },
-                        onClose = { actionSheetState = null }
+                        onClose = { actionTaskId = null }
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -8924,7 +8907,7 @@ private fun TaskListDetailContent(
                             onClick = {
                                 if (task.date.isBlank()) return@AppButton
                                 commitDate(task, "")
-                                actionSheetState = null
+                                actionTaskId = null
                             },
                             style = AppButtonStyle.Ghost,
                             enabled = task.date.isNotBlank(),
@@ -8937,7 +8920,7 @@ private fun TaskListDetailContent(
                             pinned = task.pinned,
                             onToggle = {
                                 togglePinned(task)
-                                actionSheetState = null
+                                actionTaskId = null
                             }
                         )
                     }
@@ -8956,7 +8939,7 @@ private fun TaskListDetailContent(
                                     if (nextDate != task.date) {
                                         commitDate(task, nextDate)
                                     }
-                                    actionSheetState = null
+                                    actionTaskId = null
                                 }
                             )
                         }
@@ -8965,7 +8948,7 @@ private fun TaskListDetailContent(
                         AppButton(
                             t.t("reminders.add"),
                             onClick = {
-                                actionSheetState = null
+                                actionTaskId = null
                                 onAddReminder(ReminderDraft(text = task.text.trim(), date = task.date))
                             },
                             style = AppButtonStyle.Ghost,
@@ -9035,7 +9018,7 @@ private fun ApiTokensDialog(userId: String, onDismiss: () -> Unit) {
     fun createToken() {
         if (isCreating || isDeleting || !isOnline) return
         val token = makeApiToken()
-        val record = ApiTokenRecord(apiTokenId(token), truncatedApiTokenName(name), nowMillis())
+        val record = ApiTokenRecord(sha256Hex(token), truncatedApiTokenName(name), nowMillis())
         isCreating = true
         errorMessage = null
         scope.launch {
@@ -9135,7 +9118,13 @@ private fun ApiTokensDialog(userId: String, onDismiss: () -> Unit) {
                     contentDescription = null,
                     modifier = Modifier
                         .size(AppIconMetrics.compactActionIconSize)
-                        .rotate(if (expanded) 90f else 0f),
+                        .rotate(
+                            if (expanded) {
+                                if (LocalLayoutDirection.current == LayoutDirection.Rtl) -90f else 90f
+                            } else {
+                                0f
+                            }
+                        ),
                     tint = mutedIconColor()
                 )
             }
@@ -9268,11 +9257,11 @@ private fun ApiTokensDialog(userId: String, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun NotificationSettingRow(
+private fun SettingsSwitchRow(
     title: String,
     description: String,
     checked: Boolean,
-    enabled: Boolean,
+    enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
@@ -9287,7 +9276,7 @@ private fun NotificationSettingRow(
             Text(title, style = AppRowTextStyle, color = MaterialTheme.colorScheme.onSurface)
             Text(
                 description,
-                style = TextStyle(fontFamily = GenInterfaceJPBodyFontFamily, fontSize = 12.sp, lineHeight = 16.sp),
+                style = AppCaptionRegularTextStyle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -9303,12 +9292,16 @@ private fun needsNotificationPermission(context: Context): Boolean =
 private suspend fun enableNotificationPreference(context: Context, uid: String, key: String): String? {
     val token = try {
         sharedListNotificationToken(context, uid)
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         return "settings.notifications.unavailable"
     }
     return try {
         saveSharedListNotificationToken(context, uid, token, enablePreference = key)
         null
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         SyncFailureState.report()
         "auth.error.general"
@@ -9321,6 +9314,38 @@ private fun disabledNotificationFields(key: String, settings: SettingsState): Ma
         mapOf(key to false)
     } else {
         mapOf(key to false, "notificationDevices" to FieldValue.delete())
+    }
+}
+
+@Composable
+private fun ColumnScope.PageColumn(title: String, showTopBar: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        Modifier
+            .widthIn(max = 640.dp)
+            .fillMaxWidth()
+            .align(Alignment.CenterHorizontally)
+            .verticalScroll(rememberScrollState())
+            .padding(
+                start = if (showTopBar) 16.dp else 24.dp,
+                end = if (showTopBar) 16.dp else 24.dp,
+                top = if (showTopBar) 8.dp else 40.dp,
+                bottom = 40.dp
+            ),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        if (!showTopBar) {
+            Box(modifier = Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
+                Text(title, style = AppPageTitleTextStyle, modifier = Modifier.semantics { heading() })
+            }
+        }
+        content()
+    }
+}
+
+@Composable
+private fun PageLoadingIndicator() {
+    Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(color = mutedTextColor(), strokeWidth = 2.dp, modifier = Modifier.size(24.dp))
     }
 }
 
@@ -9450,54 +9475,6 @@ private fun SettingsActionRow(
     }
 }
 
-@Composable
-private fun SettingsOptionDialog(
-    title: String,
-    options: List<Pair<String, String>>,
-    selected: String,
-    enabled: Boolean = true,
-    onSelect: (String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val t = LocalTranslations.current
-    AppDialog(
-        onDismissRequest = onDismiss,
-        title = title,
-        footer = {
-            AppButton(t.t("common.cancel"), onDismiss, style = AppButtonStyle.Secondary)
-        }
-    ) {
-        Column(modifier = Modifier.padding(top = 12.dp)) {
-            options.forEachIndexed { index, (option, label) ->
-                if (index > 0) SettingsDivider()
-                SettingsRow(
-                    enabled = enabled,
-                    onClick = {
-                        onSelect(option)
-                        onDismiss()
-                    }
-                ) {
-                    Text(
-                        label,
-                        style = AppRowTextStyle.copy(
-                            fontWeight = if (selected == option) FontWeight.SemiBold else FontWeight.Medium
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (selected == option) {
-                        Icon(
-                            Icons.Default.Check,
-                            contentDescription = t.t("common.selected"),
-                            modifier = Modifier.size(AppIconMetrics.compactActionIconSize)
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
 @Immutable
 private data class ReminderRecurrence(
     val freq: String = "none",
@@ -9536,6 +9513,15 @@ private data class ReminderDraft(val text: String, val date: String)
 private enum class RepeatPreset { None, Daily, Weekdays, Weekly, Monthly, MonthlyWeekday, Yearly, Custom }
 
 private const val ReminderTextMaxLength = 200
+
+private fun truncateReminderText(text: String): String {
+    if (text.length <= ReminderTextMaxLength) return text
+    return if (text.codePointCount(0, text.length) <= ReminderTextMaxLength) {
+        text
+    } else {
+        text.substring(0, text.offsetByCodePoints(0, ReminderTextMaxLength))
+    }
+}
 private val reminderTimePattern = Regex("^([01][0-9]|2[0-3]):[0-5][0-9]$")
 private val reminderIntervals = (1..99).toList()
 private val customRepeatFreqs = listOf("daily", "weekly", "monthly", "yearly")
@@ -9725,7 +9711,10 @@ private fun reminderFromMap(id: String, data: Map<*, *>): ReminderItem? {
     return ReminderItem(id, text, date, time, recurrence, taskListId, enabled, createdAt)
 }
 
-private fun writeReminder(uid: String, reminder: ReminderItem?, values: ReminderValues) {
+private fun saveReminder(uid: String, reminder: ReminderItem?, values: ReminderValues) {
+    logAppEvent(if (reminder == null) "reminder_create" else "reminder_update") {
+        putString("repeat", values.recurrence.freq)
+    }
     val collection = Firebase.firestore.collection("reminders")
     val now = nowMillis()
     val fields = mutableMapOf<String, Any?>(
@@ -9760,18 +9749,12 @@ private fun rememberRemindersState(userId: String?): RemindersUiState {
     var state by remember(userId) { mutableStateOf(RemindersUiState(isLoading = userId != null)) }
     DisposableEffect(userId) {
         val uid = userId ?: return@DisposableEffect onDispose {}
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        var listener: ListenerRegistration? = null
-        lateinit var retry: SyncListenerRetryController
-        fun install() {
-            listener?.remove()
-            listener = Firebase.firestore.collection("reminders").whereEqualTo("ownerUid", uid)
+        val listener = SyncListenerRetryController("reminders") { retry ->
+            Firebase.firestore.collection("reminders").whereEqualTo("ownerUid", uid)
                 .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
                     if (error != null) {
-                        listener?.remove()
-                        listener = null
                         state = state.copy(isLoading = false, hasError = true)
-                        retry.fail("reminders", error)
+                        retry.fail(error)
                         return@addSnapshotListener
                     }
                     val reminders = snapshot?.documents.orEmpty()
@@ -9780,16 +9763,48 @@ private fun rememberRemindersState(userId: String?): RemindersUiState {
                     state = RemindersUiState(reminders = reminders, isLoading = false, hasError = false)
                     retry.markHealthy(snapshot?.metadata?.isServerConfirmed == true)
                 }
-        }
-        retry = SyncListenerRetryController(scope, onRetry = ::install, onError = ::recordSyncListenerError)
-        install()
-        onDispose {
-            retry.dispose()
-            listener?.remove()
-            scope.cancel()
-        }
+        }.start()
+        onDispose { listener.dispose() }
     }
     return state
+}
+
+@Composable
+private fun ReminderDraftSheet(
+    draft: ReminderDraft,
+    taskLists: List<TaskListDetail>,
+    userId: String?,
+    settingsState: SettingsState,
+    notifications: ReminderNotificationState,
+    onDone: () -> Unit
+) {
+    ReminderEditorSheet(
+        reminder = null,
+        draft = draft,
+        taskLists = taskLists,
+        onDismiss = onDone,
+        onSubmit = { values ->
+            if (userId != null) {
+                saveReminder(userId, null, values)
+                if (!settingsState.isLoading && !settingsState.notifyReminders) notifications.request()
+            }
+            onDone()
+        }
+    )
+}
+
+@Composable
+private fun ReminderNotificationErrorDialog(state: ReminderNotificationState) {
+    val message = state.errorMessage ?: return
+    val t = LocalTranslations.current
+    AppDialog(
+        onDismissRequest = { state.errorMessage = null },
+        title = t.t("settings.reminderNotifications.title"),
+        description = message,
+        footer = {
+            AppButton(t.t("common.close"), onClick = { state.errorMessage = null }, style = AppButtonStyle.Ghost)
+        }
+    )
 }
 
 private class ReminderNotificationState {
@@ -9808,7 +9823,9 @@ private fun rememberReminderNotificationState(userId: String?): ReminderNotifica
     fun enable(uid: String) {
         scope.launch {
             state.isEnabling = true
-            state.errorMessage = enableNotificationPreference(context, uid, "notifyReminders")?.let(t::t)
+            val messageKey = enableNotificationPreference(context, uid, "notifyReminders")
+            state.errorMessage = messageKey?.let(t::t)
+            if (messageKey == null) logAppEvent("settings_reminder_notifications_change") { putBoolean("enabled", true) }
             state.isEnabling = false
         }
     }
@@ -9843,89 +9860,60 @@ private fun RemindersScreen(
 ) {
     val t = LocalTranslations.current
     val uiState = rememberRemindersState(userId)
-    val taskLists = (externalTaskListsState ?: rememberOrderedTaskListsState(userId, ::parseTaskListDetail)).taskLists
+    val taskListsState = externalTaskListsState ?: rememberOrderedTaskListsState(userId, ::parseTaskListDetail)
+    val taskLists = taskListsState.taskLists
     val languageTag = t.languageTag()
     var editTarget by remember { mutableStateOf<ReminderItem?>(null) }
     var isCreating by remember { mutableStateOf(false) }
     val notifications = rememberReminderNotificationState(userId)
+    val isOnline = rememberIsOnline()
     val notificationsOff = !settingsState.isLoading && !settingsState.notifyReminders
-
-    fun describe(reminder: ReminderItem): String {
-        val schedule = if (reminder.recurrence.freq == "none") {
-            formatDateForLocale(reminder.date, languageTag, "MMM d EEE")
-        } else {
-            describeRecurrence(t, reminder.recurrence, reminder.date)
-        }
-        val state = when {
-            reminder.isPast -> t.t("reminders.ended")
-            !reminder.enabled -> t.t("reminders.paused")
-            else -> null
-        }
-        val taskListName = taskLists.firstOrNull { it.id == reminder.taskListId }?.name
-        return listOfNotNull(reminder.time, schedule, taskListName, state).joinToString(" · ")
-    }
+    val showTopBar = navController != null
 
     DetailScreenScaffold(
         title = t.t("reminders.title"),
         onBack = navController?.let { { it.navigateUp() } },
-        showTopBar = navController != null,
+        showTopBar = showTopBar,
         topBarHeight = 56.dp,
         backgroundColor = MaterialTheme.colorScheme.surfaceDim
     ) {
-        val showTopBar = navController != null
-        Column(
-            Modifier
-                .widthIn(max = 640.dp)
-                .fillMaxWidth()
-                .align(Alignment.CenterHorizontally)
-                .verticalScroll(rememberScrollState())
-                .padding(
-                    start = if (showTopBar) 16.dp else 24.dp,
-                    end = if (showTopBar) 16.dp else 24.dp,
-                    top = if (showTopBar) 8.dp else 40.dp,
-                    bottom = 40.dp
-                ),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            if (!showTopBar) {
-                Box(modifier = Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
-                    Text(
-                        t.t("reminders.title"),
-                        style = AppPageTitleTextStyle,
-                        modifier = Modifier.semantics { heading() }
-                    )
-                }
-            }
+        PageColumn(t.t("reminders.title"), showTopBar) {
             notifications.errorMessage?.let {
                 Text(it, color = MaterialTheme.colorScheme.error, style = AppBodySmallTextStyle)
             }
             if (notificationsOff && uiState.reminders.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        t.t("reminders.notificationsOff"),
-                        style = AppBodySmallTextStyle,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f)
-                    )
-                    AppButton(
-                        t.t("reminders.enableNotifications"),
-                        onClick = notifications.request,
-                        style = AppButtonStyle.Tonal,
-                        enabled = !notifications.isEnabling
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            t.t("reminders.notificationsOff"),
+                            style = AppBodySmallTextStyle,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                        AppButton(
+                            t.t("reminders.enableNotifications"),
+                            onClick = notifications.request,
+                            style = AppButtonStyle.Tonal,
+                            enabled = !notifications.isEnabling && isOnline
+                        )
+                    }
+                    if (!isOnline) {
+                        ConnectionRequiredNote()
+                    }
                 }
             }
             AppButton(
                 t.t("reminders.add"),
                 onClick = { isCreating = true },
+                style = AppButtonStyle.Tonal,
                 icon = Icons.Default.Add,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -9935,62 +9923,39 @@ private fun RemindersScreen(
                     color = MaterialTheme.colorScheme.error,
                     style = AppBodySmallTextStyle
                 )
-                uiState.isLoading -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(
-                        color = mutedTextColor(),
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
+                uiState.isLoading -> PageLoadingIndicator()
                 uiState.reminders.isEmpty() -> TaskStateNotice(
                     icon = Icons.Outlined.Notifications,
                     titleKey = "reminders.empty",
                     hintKey = "reminders.emptyHint"
                 )
-                else -> Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
-                ) {
-                    uiState.reminders.forEachIndexed { index, reminder ->
-                        if (index > 0) SettingsDivider()
-                        val isOn = reminder.enabled && !reminder.isPast
-                        val switchLabel = "${reminder.text}, ${t.t("reminders.enabled")}"
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .clickable(role = Role.Button) { editTarget = reminder }
-                                    .padding(vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Text(reminder.text, style = AppRowTextStyle, color = MaterialTheme.colorScheme.onSurface)
-                                Text(describe(reminder), style = AppCaptionTextStyle, color = mutedTextColor())
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .toggleable(
-                                        value = isOn,
-                                        role = Role.Switch,
-                                        enabled = !reminder.isPast,
-                                        onValueChange = { enabled ->
-                                            Firebase.firestore.collection("reminders").document(reminder.id)
-                                                .update(mapOf("enabled" to enabled, "updatedAt" to nowMillis()))
-                                                .addOnFailureListener { SyncFailureState.report() }
-                                            logReminderToggle(enabled)
-                                        }
-                                    )
-                                    .semantics { contentDescription = switchLabel }
-                                    .padding(vertical = 8.dp)
-                            ) {
-                                AppSwitch(checked = isOn, enabled = !reminder.isPast)
+                else -> {
+                    val (endedReminders, activeReminders) = uiState.reminders.partition { it.isPast }
+                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        if (activeReminders.isNotEmpty()) {
+                            ReminderListCard(
+                                reminders = activeReminders,
+                                taskLists = taskLists,
+                                languageTag = languageTag,
+                                onEdit = { editTarget = it }
+                            )
+                        }
+                        if (endedReminders.isNotEmpty()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    t.t("reminders.ended"),
+                                    style = AppCaptionTextStyle,
+                                    color = mutedTextColor(),
+                                    modifier = Modifier
+                                        .padding(horizontal = 4.dp)
+                                        .semantics { heading() }
+                                )
+                                ReminderListCard(
+                                    reminders = endedReminders,
+                                    taskLists = taskLists,
+                                    languageTag = languageTag,
+                                    onEdit = { editTarget = it }
+                                )
                             }
                         }
                     }
@@ -10004,6 +9969,7 @@ private fun RemindersScreen(
         ReminderEditorSheet(
             reminder = target,
             taskLists = taskLists,
+            isTaskListsLoading = taskListsState.isLoading,
             onDismiss = {
                 isCreating = false
                 editTarget = null
@@ -10011,8 +9977,7 @@ private fun RemindersScreen(
             onSubmit = { values ->
                 val uid = userId
                 if (uid != null) {
-                    writeReminder(uid, target, values)
-                    if (target == null) logReminderCreate(values.recurrence.freq) else logReminderUpdate(values.recurrence.freq)
+                    saveReminder(uid, target, values)
                     if (notificationsOff) notifications.request()
                 }
                 isCreating = false
@@ -10022,7 +9987,7 @@ private fun RemindersScreen(
                 if (target != null) {
                     Firebase.firestore.collection("reminders").document(target.id).delete()
                         .addOnFailureListener { SyncFailureState.report() }
-                    logReminderDelete()
+                    logAppEvent("reminder_delete")
                 }
                 editTarget = null
             }
@@ -10031,52 +9996,133 @@ private fun RemindersScreen(
 }
 
 @Composable
-private fun <T> ReminderDropdownField(
-    label: String,
-    value: T,
-    options: List<Pair<T, String>>,
-    onSelect: (T) -> Unit,
-    modifier: Modifier = Modifier
+private fun ReminderListCard(
+    reminders: List<ReminderItem>,
+    taskLists: List<TaskListDetail>,
+    languageTag: String,
+    onEdit: (ReminderItem) -> Unit
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    val valueLabel = options.firstOrNull { it.first == value }?.second.orEmpty()
-    Box(modifier) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
-                .clickable(role = Role.DropdownList) { expanded = true }
-                .semantics { contentDescription = "$label, $valueLabel" }
-                .padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                valueLabel,
-                style = AppRowTextStyle,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, tint = mutedTextColor())
-        }
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            shape = RoundedCornerShape(12.dp),
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            modifier = Modifier.heightIn(max = 280.dp)
-        ) {
-            options.forEach { (option, optionLabel) ->
-                DropdownMenuItem(
-                    text = { Text(optionLabel, style = AppRowTextStyle) },
-                    onClick = {
-                        onSelect(option)
-                        expanded = false
+    val t = LocalTranslations.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+    ) {
+        reminders.forEachIndexed { index, reminder ->
+            if (index > 0) SettingsDivider()
+            val isPast = reminder.isPast
+            val isOn = reminder.enabled && !isPast
+            val schedule = if (reminder.recurrence.freq == "none") {
+                formatDateForLocale(reminder.date, languageTag, "MMM d EEE")
+            } else {
+                describeRecurrence(t, reminder.recurrence, reminder.date)
+            }
+            val taskList = taskLists.firstOrNull { it.id == reminder.taskListId }
+            val stateLabel = when {
+                isPast -> t.t("reminders.ended")
+                !reminder.enabled -> t.t("reminders.paused")
+                else -> null
+            }
+            val accessibleLabel = listOfNotNull(
+                reminder.time,
+                reminder.text,
+                schedule,
+                taskList?.name,
+                stateLabel
+            ).joinToString(", ")
+            val switchLabel = "${reminder.text}, ${t.t("reminders.enabled")}"
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 56.dp)
+                        .clickable(role = Role.Button) { onEdit(reminder) }
+                        .clearAndSetSemantics {
+                            contentDescription = accessibleLabel
+                            role = Role.Button
+                        }
+                        .padding(vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Text(
+                        reminder.time,
+                        style = AppHeaderTitleTextStyle.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.widthIn(min = 54.dp)
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            reminder.text,
+                            style = AppRowTextStyle,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                schedule,
+                                style = AppCaptionTextStyle,
+                                color = mutedTextColor(),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (taskList != null) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    AppListDot(taskList.background)
+                                    Text(
+                                        taskList.name,
+                                        style = AppCaptionTextStyle,
+                                        color = mutedTextColor(),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            if (!reminder.enabled && !isPast) {
+                                Text(
+                                    t.t("reminders.paused"),
+                                    style = AppCaptionTextStyle,
+                                    color = mutedTextColor()
+                                )
+                            }
+                        }
                     }
-                )
+                }
+                Box(
+                    modifier = Modifier
+                        .alpha(if (isPast) 0.5f else 1f)
+                        .toggleable(
+                            value = isOn,
+                            role = Role.Switch,
+                            enabled = !isPast,
+                            onValueChange = { enabled ->
+                                Firebase.firestore.collection("reminders").document(reminder.id)
+                                    .update(mapOf("enabled" to enabled, "updatedAt" to nowMillis()))
+                                    .addOnFailureListener { SyncFailureState.report() }
+                                logAppEvent("reminder_toggle") { putBoolean("enabled", enabled) }
+                            }
+                        )
+                        .semantics { contentDescription = switchLabel }
+                        .padding(vertical = 8.dp)
+                ) {
+                    AppSwitch(checked = isOn, enabled = !isPast)
+                }
             }
         }
     }
@@ -10102,22 +10148,28 @@ private fun ReminderFieldButton(
 ) {
     Row(
         modifier = modifier
-            .heightIn(min = 48.dp)
+            .heightIn(min = 56.dp)
             .clip(RoundedCornerShape(12.dp))
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.background)
+            .border(1.dp, fieldBorderColor(), RoundedCornerShape(12.dp))
             .clickable(role = Role.Button, onClick = onClick)
             .clearAndSetSemantics {
                 this.contentDescription = contentDescription
                 role = Role.Button
             }
-            .padding(horizontal = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, tint = mutedTextColor(), modifier = Modifier.size(18.dp))
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = mutedTextColor(),
+                modifier = Modifier.size(AppIconMetrics.compactActionIconSize)
+            )
         }
-        Text(text, style = AppRowTextStyle, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+        Text(text, style = AppFieldTextStyle, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
     }
 }
 
@@ -10153,8 +10205,9 @@ private fun ReminderEditorSheet(
     taskLists: List<TaskListDetail>,
     onDismiss: () -> Unit,
     onSubmit: (ReminderValues) -> Unit,
-    onDelete: () -> Unit,
-    draft: ReminderDraft? = null
+    onDelete: () -> Unit = {},
+    draft: ReminderDraft? = null,
+    isTaskListsLoading: Boolean = false
 ) {
     val t = LocalTranslations.current
     val context = LocalContext.current
@@ -10168,7 +10221,7 @@ private fun ReminderEditorSheet(
     } else {
         ReminderRecurrence(freq = "weekly", weekdays = listOf(isoWeekdayOf(initialDate)))
     }
-    var text by remember { mutableStateOf(reminder?.text ?: draft?.text?.take(ReminderTextMaxLength).orEmpty()) }
+    var text by remember { mutableStateOf(reminder?.text ?: draft?.text?.let(::truncateReminderText).orEmpty()) }
     var time by remember { mutableStateOf(reminder?.time ?: "09:00") }
     var showsTimePicker by remember { mutableStateOf(false) }
     var date by remember { mutableStateOf(initialDate) }
@@ -10179,7 +10232,7 @@ private fun ReminderEditorSheet(
     var interval by remember { mutableIntStateOf(initialCustom.interval) }
     var weekdays by remember { mutableStateOf(initialCustom.weekdays.toSet()) }
     var monthlyBy by remember { mutableStateOf(initialCustom.monthlyBy) }
-    var taskListId by remember { mutableStateOf(taskLists.firstOrNull { it.id == reminder?.taskListId }?.id) }
+    var taskListId by remember(reminder?.id) { mutableStateOf(reminder?.taskListId) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     val title = t.t(if (reminder == null) "reminders.add" else "reminders.edit")
     val recurrence = if (preset == RepeatPreset.Custom) {
@@ -10192,12 +10245,15 @@ private fun ReminderEditorSheet(
     } else {
         presetRecurrence(preset, date)
     }
+    val resolvedTaskListId = taskListId?.takeIf { id ->
+        isTaskListsLoading || taskLists.any { it.id == id }
+    }
     val values = ReminderValues(
         text = text.trim(),
         date = date,
         time = time,
         recurrence = recurrence,
-        taskListId = taskListId
+        taskListId = resolvedTaskListId
     )
     val isPast = isPastReminder(values.date, values.time, recurrence)
     val canSubmit = values.text.isNotEmpty() && !isPast && (recurrence.freq != "weekly" || recurrence.weekdays.isNotEmpty())
@@ -10208,137 +10264,147 @@ private fun ReminderEditorSheet(
             modifier = Modifier
                 .weight(1f, fill = false)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             AppTextField(
                 value = text,
-                onValueChange = { text = it.take(ReminderTextMaxLength) },
+                onValueChange = { text = truncateReminderText(it) },
                 placeholder = t.t("reminders.textPlaceholder"),
                 contentDescription = t.t("reminders.textPlaceholder"),
                 modifier = Modifier.fillMaxWidth()
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                val timeLabel = formatReminderTime(context, time)
-                ReminderFieldButton(
-                    text = timeLabel,
-                    icon = null,
-                    contentDescription = "${t.t("reminders.time")}, $timeLabel",
-                    onClick = { showsTimePicker = true },
-                    modifier = Modifier.widthIn(min = 104.dp)
-                )
-                ReminderDropdownField(
-                    t.t("reminders.repeat.title"),
-                    preset,
-                    RepeatPreset.entries.map {
-                        it to if (it == RepeatPreset.Custom) {
-                            t.t("reminders.repeat.custom")
-                        } else {
-                            describeRecurrence(t, presetRecurrence(it, date), date)
-                        }
-                    },
-                    { preset = it },
-                    Modifier.weight(1f)
-                )
-            }
-            if (preset == RepeatPreset.Custom) {
-                AppFieldLabel(t.t("reminders.repeat.interval"))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ReminderDropdownField(
-                        t.t("reminders.repeat.interval"),
-                        interval,
-                        reminderIntervals.map { it to it.toString() },
-                        { interval = it },
-                        Modifier.weight(1f)
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val timeLabel = formatReminderTime(context, time)
+                    ReminderFieldButton(
+                        text = timeLabel,
+                        icon = null,
+                        contentDescription = "${t.t("reminders.time")}, $timeLabel",
+                        onClick = { showsTimePicker = true },
+                        modifier = Modifier.widthIn(min = 104.dp)
                     )
-                    ReminderDropdownField(
+                    AppSelectField(
                         t.t("reminders.repeat.title"),
-                        customFreq,
-                        customRepeatFreqs.map { it to t.t(repeatUnitKeys.getValue(it)) },
-                        { customFreq = it },
-                        Modifier.weight(1f)
-                    )
-                }
-                if (customFreq == "weekly") {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        reminderWeekdayOrder(languageTag).forEach { weekday ->
-                            val isSelected = weekday in weekdays
-                            val longLabel = reminderWeekdaySymbol(weekday, languageTag, short = false)
-                            AppButton(
-                                reminderWeekdaySymbol(weekday, languageTag, short = true),
-                                onClick = { weekdays = if (isSelected) weekdays - weekday else weekdays + weekday },
-                                style = if (isSelected) AppButtonStyle.Primary else AppButtonStyle.Tonal,
-                                horizontalPadding = 0.dp,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .semantics {
-                                        contentDescription = longLabel
-                                        selected = isSelected
-                                    }
-                            )
-                        }
-                    }
-                }
-                if (customFreq == "monthly") {
-                    ReminderDropdownField(
-                        t.t("reminders.repeat.title"),
-                        monthlyBy,
-                        listOf(
-                            "day" to t.t("reminders.repeat.dayOfMonth", mapOf("day" to dayOfMonthOf(date).toString())),
-                            "weekday" to nthWeekdayLabel(t, date)
-                        ),
-                        { monthlyBy = it },
-                        Modifier.fillMaxWidth()
-                    )
-                }
-            }
-            val dateText = formatDateForLocale(date, languageTag, "MMM d EEE")
-            val dateLabel = t.t(if (recurrence.freq == "none") "reminders.date" else "reminders.startDate")
-            ReminderFieldButton(
-                text = if (recurrence.freq == "none") dateText else "$dateLabel $dateText",
-                icon = Icons.Default.CalendarToday,
-                contentDescription = "$dateLabel, $dateText",
-                onClick = {
-                    month = CalendarMonth.fromDateKey(date) ?: month
-                    showsCalendar = !showsCalendar
-                },
-                modifier = Modifier.fillMaxWidth()
-            )
-            if (showsCalendar) {
-                AppSheetCalendarSurface {
-                    AppMonthCalendar(
-                        month = month,
-                        onMonthChange = { month = it },
-                        selectedDateKey = date,
-                        onSelectDate = { next ->
-                            if (next != null) {
-                                date = next
-                                showsCalendar = false
+                        preset,
+                        RepeatPreset.entries.map {
+                            it to if (it == RepeatPreset.Custom) {
+                                t.t("reminders.repeat.custom")
+                            } else {
+                                describeRecurrence(t, presetRecurrence(it, date), date)
                             }
                         },
-                        dotColorsByDate = reminderOccurrenceDots(date, recurrence, month, languageTag)
+                        { preset = it },
+                        Modifier.weight(1f)
                     )
                 }
-            }
-            AppFieldLabel(t.t("reminders.addToTaskList"))
-            ReminderDropdownField(
-                t.t("reminders.addToTaskList"),
-                taskListId,
-                listOf<Pair<String?, String>>(null to t.t("reminders.addToTaskListNone")) +
-                    taskLists.map { it.id to it.name },
-                { taskListId = it },
-                Modifier.fillMaxWidth()
-            )
-            if (isPast) {
-                Text(t.t("reminders.pastDateTime"), style = AppBodySmallTextStyle, color = mutedTextColor())
-            }
-            if (reminder != null) {
-                AppButton(
-                    t.t("reminders.delete"),
-                    onClick = { showDeleteDialog = true },
-                    style = AppButtonStyle.Ghost,
-                    icon = Icons.Outlined.Delete,
-                    modifier = Modifier.bleed(start = 12.dp)
+                if (preset == RepeatPreset.Custom) {
+                    AppFieldLabel(t.t("reminders.repeat.interval"))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AppSelectField(
+                            t.t("reminders.repeat.interval"),
+                            interval,
+                            reminderIntervals.map { it to it.toString() },
+                            { interval = it },
+                            Modifier.weight(1f)
+                        )
+                        AppSelectField(
+                            t.t("reminders.repeat.title"),
+                            customFreq,
+                            customRepeatFreqs.map { it to t.t(repeatUnitKeys.getValue(it)) },
+                            { customFreq = it },
+                            Modifier.weight(1f)
+                        )
+                    }
+                    if (customFreq == "weekly") {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            reminderWeekdayOrder(languageTag).forEach { weekday ->
+                                val isSelected = weekday in weekdays
+                                val longLabel = reminderWeekdaySymbol(weekday, languageTag, short = false)
+                                AppButton(
+                                    reminderWeekdaySymbol(weekday, languageTag, short = true),
+                                    onClick = { weekdays = if (isSelected) weekdays - weekday else weekdays + weekday },
+                                    style = if (isSelected) AppButtonStyle.Primary else AppButtonStyle.Tonal,
+                                    horizontalPadding = 0.dp,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .semantics {
+                                            contentDescription = longLabel
+                                            selected = isSelected
+                                        }
+                                )
+                            }
+                        }
+                    }
+                    if (customFreq == "monthly") {
+                        AppSelectField(
+                            t.t("reminders.repeat.title"),
+                            monthlyBy,
+                            listOf(
+                                "day" to t.t("reminders.repeat.dayOfMonth", mapOf("day" to dayOfMonthOf(date).toString())),
+                                "weekday" to nthWeekdayLabel(t, date)
+                            ),
+                            { monthlyBy = it },
+                            Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+                val dateText = formatDateForLocale(date, languageTag, "MMM d EEE")
+                val dateLabel = t.t(if (recurrence.freq == "none") "reminders.date" else "reminders.startDate")
+                ReminderFieldButton(
+                    text = if (recurrence.freq == "none") dateText else "$dateLabel $dateText",
+                    icon = Icons.Default.CalendarToday,
+                    contentDescription = "$dateLabel, $dateText",
+                    onClick = {
+                        month = CalendarMonth.fromDateKey(date) ?: month
+                        showsCalendar = !showsCalendar
+                    },
+                    modifier = Modifier.fillMaxWidth()
                 )
+                if (showsCalendar) {
+                    val dotColorsByDate = remember(date, recurrence, month, languageTag) {
+                        reminderOccurrenceDots(date, recurrence, month, languageTag)
+                    }
+                    AppSheetCalendarSurface {
+                        AppMonthCalendar(
+                            month = month,
+                            onMonthChange = { month = it },
+                            selectedDateKey = date,
+                            onSelectDate = { next ->
+                                if (next != null) {
+                                    date = next
+                                    showsCalendar = false
+                                }
+                            },
+                            dotColorsByDate = dotColorsByDate
+                        )
+                    }
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppFieldLabel(t.t("reminders.addToTaskList"))
+                AppSelectField(
+                    t.t("reminders.addToTaskList"),
+                    resolvedTaskListId,
+                    listOf<Pair<String?, String>>(null to t.t("reminders.addToTaskListNone")) +
+                        taskLists.map { it.id to it.name },
+                    { taskListId = it },
+                    Modifier.fillMaxWidth(),
+                    dotColor = { id -> taskLists.firstOrNull { it.id == id }?.background },
+                    hasDot = { id -> id != null }
+                )
+                if (isPast) {
+                    Text(t.t("reminders.pastDateTime"), style = AppBodySmallTextStyle, color = mutedTextColor())
+                }
+                if (reminder != null) {
+                    AppButton(
+                        t.t("reminders.delete"),
+                        onClick = { showDeleteDialog = true },
+                        style = AppButtonStyle.Ghost,
+                        icon = Icons.Outlined.Delete,
+                        modifier = Modifier.bleed(start = 12.dp)
+                    )
+                }
             }
         }
         AppButton(
@@ -10411,6 +10477,27 @@ private fun SettingsView(
     var hasUnsyncedChanges by remember { mutableStateOf(false) }
     val isOnline = rememberIsOnline()
     val manualLicenses = remember(context) { loadManualLicenses(context) }
+    val uriHandler = LocalUriHandler.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var currentUserEmail by remember(userId) { mutableStateOf(Firebase.auth.currentUser?.email ?: "") }
+
+    DisposableEffect(userId, lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && userId != null) {
+                scope.launch {
+                    try {
+                        Firebase.auth.currentUser?.reload()?.await()
+                        currentUserEmail = Firebase.auth.currentUser?.email ?: ""
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     fun updateSettings(
         partial: Map<String, Any>,
@@ -10429,7 +10516,7 @@ private fun SettingsView(
     fun updateAutoSort(enabled: Boolean) {
         val uid = userId ?: return
         autoSortOverrides[uid] = enabled
-        logSettingsAutoSortChange(enabled = enabled)
+        logAppEvent("settings_auto_sort_change") { putBoolean("enabled", enabled) }
         updateSettings(
             mapOf("autoSort" to enabled),
             onFailure = { autoSortOverrides.remove(uid) }
@@ -10437,18 +10524,18 @@ private fun SettingsView(
     }
 
     fun updateHapticsEnabled(enabled: Boolean) {
-        logSettingsHapticsChange(enabled = enabled)
+        logAppEvent("settings_haptics_change") { putBoolean("enabled", enabled) }
         updateSettings(mapOf("hapticsEnabled" to enabled))
     }
 
     var updatingNotificationKey by remember { mutableStateOf<String?>(null) }
-    var permissionNotificationKey by remember { mutableStateOf<String?>(null) }
+    var permissionNotificationKey by rememberSaveable { mutableStateOf<String?>(null) }
 
     fun logNotificationsChange(key: String, enabled: Boolean) {
         if (key == "notifyReminders") {
-            logSettingsReminderNotificationsChange(enabled)
+            logAppEvent("settings_reminder_notifications_change") { putBoolean("enabled", enabled) }
         } else {
-            logSettingsSharedNotificationsChange(enabled)
+            logAppEvent("settings_shared_notifications_change") { putBoolean("enabled", enabled) }
         }
     }
 
@@ -10498,7 +10585,7 @@ private fun SettingsView(
     }
 
     fun submitEmailChange() {
-        if (isChangingEmail || newEmail.isBlank()) return
+        if (isChangingEmail || !isOnline || newEmail.isBlank()) return
         val trimmedEmail = newEmail.trim()
         emailChangeError = validateEmailField(t, trimmedEmail, rejectBlockedDomain = true)
         if (emailChangeError != null) return
@@ -10508,9 +10595,11 @@ private fun SettingsView(
             try {
                 val user = Firebase.auth.currentUser ?: return@launch
                 withAuthLanguage(uiState.language) { user.verifyBeforeUpdateEmail(trimmedEmail).await() }
-                logEmailChangeRequested()
+                logAppEvent("email_change_requested")
                 emailChangeSuccess = true
                 newEmail = ""
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 emailChangeError = resolveAuthErrorMessage(t, e)
             } finally {
@@ -10526,37 +10615,9 @@ private fun SettingsView(
         topBarHeight = 56.dp,
         backgroundColor = MaterialTheme.colorScheme.surfaceDim
     ) {
-        Column(
-            Modifier
-                .widthIn(max = 640.dp)
-                .fillMaxWidth()
-                .align(Alignment.CenterHorizontally)
-                .verticalScroll(rememberScrollState())
-                .padding(
-                    start = if (showTopBar) 16.dp else 24.dp,
-                    end = if (showTopBar) 16.dp else 24.dp,
-                    top = if (showTopBar) 8.dp else 40.dp,
-                    bottom = 40.dp
-                ),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            if (!showTopBar) {
-                Box(modifier = Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
-                    Text(
-                        t.t("settings.title"),
-                        style = AppPageTitleTextStyle,
-                        modifier = Modifier.semantics { heading() }
-                    )
-                }
-            }
+        PageColumn(t.t("settings.title"), showTopBar) {
             if (uiState.isLoading) {
-                Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(
-                        color = mutedTextColor(),
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
+                PageLoadingIndicator()
             } else {
                 if (uiState.hasError) {
                     Text(
@@ -10571,7 +10632,7 @@ private fun SettingsView(
                 SettingsSectionCard(title = t.t("settings.userInfo.title")) {
                     SettingsRow {
                         Text(
-                            uiState.userEmail,
+                            currentUserEmail.ifEmpty { uiState.userEmail },
                             style = AppRowTextStyle,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f)
@@ -10662,88 +10723,34 @@ private fun SettingsView(
                     SettingsDivider()
                     SettingsSelectRow(
                         t.t("settings.theme.title"),
-                        settingsThemeLabel(t, uiState.theme)
+                        t.t("settings.theme.${uiState.theme}")
                     ) { showThemeDialog = true }
                     SettingsDivider()
                     SettingsSelectRow(
                         t.t("settings.startupView.title"),
-                        settingsStartupViewLabel(t, uiState.startupView)
+                        t.t("settings.startupView.${uiState.startupView}")
                     ) { showStartupViewDialog = true }
                     SettingsDivider()
                     SettingsSelectRow(
                         t.t("settings.taskInsertPosition.title"),
-                        settingsTaskInsertPositionLabel(t, uiState.taskInsertPosition)
+                        t.t("settings.taskInsertPosition.${uiState.taskInsertPosition}")
                     ) { showPositionDialog = true }
                     SettingsDivider()
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .toggleable(
-                                value = uiState.autoSort,
-                                role = Role.Switch,
-                                onValueChange = ::updateAutoSort
-                            )
-                            .padding(vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(
-                            Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                t.t("settings.autoSort.title"),
-                                style = AppRowTextStyle,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                t.t("settings.autoSort.enable"),
-                                style = TextStyle(
-                                    fontFamily = GenInterfaceJPBodyFontFamily,
-                                    fontSize = 12.sp,
-                                    lineHeight = 16.sp
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        AppSwitch(checked = uiState.autoSort)
-                    }
+                    SettingsSwitchRow(
+                        title = t.t("settings.autoSort.title"),
+                        description = t.t("settings.autoSort.enable"),
+                        checked = uiState.autoSort,
+                        onCheckedChange = ::updateAutoSort
+                    )
                     SettingsDivider()
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .toggleable(
-                                value = uiState.hapticsEnabled,
-                                role = Role.Switch,
-                                onValueChange = ::updateHapticsEnabled
-                            )
-                            .padding(vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(
-                            Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                t.t("settings.haptics.title"),
-                                style = AppRowTextStyle,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                t.t("settings.haptics.enable"),
-                                style = TextStyle(
-                                    fontFamily = GenInterfaceJPBodyFontFamily,
-                                    fontSize = 12.sp,
-                                    lineHeight = 16.sp
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        AppSwitch(checked = uiState.hapticsEnabled)
-                    }
+                    SettingsSwitchRow(
+                        title = t.t("settings.haptics.title"),
+                        description = t.t("settings.haptics.enable"),
+                        checked = uiState.hapticsEnabled,
+                        onCheckedChange = ::updateHapticsEnabled
+                    )
                     SettingsDivider()
-                    NotificationSettingRow(
+                    SettingsSwitchRow(
                         title = t.t("settings.notifications.title"),
                         description = t.t("settings.notifications.enable"),
                         checked = uiState.notifySharedListUpdates || updatingNotificationKey == "notifySharedListUpdates",
@@ -10751,7 +10758,7 @@ private fun SettingsView(
                         onCheckedChange = { updateNotifications("notifySharedListUpdates", it) }
                     )
                     SettingsDivider()
-                    NotificationSettingRow(
+                    SettingsSwitchRow(
                         title = t.t("settings.reminderNotifications.title"),
                         description = t.t("settings.reminderNotifications.enable"),
                         checked = uiState.notifyReminders || updatingNotificationKey == "notifyReminders",
@@ -10830,7 +10837,9 @@ private fun SettingsView(
                             )
                         }
                         Firebase.auth.signOut()
-                        logSignOut()
+                        logAppEvent("sign_out")
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         errorMessage = resolveAuthErrorMessage(t, e)
                     } finally {
@@ -10855,7 +10864,7 @@ private fun SettingsView(
                 try {
                     val user = Firebase.auth.currentUser ?: throw IllegalStateException("Missing user")
                     val email = user.email ?: throw IllegalStateException("Missing email")
-                    user.reauthenticate(com.google.firebase.auth.EmailAuthProvider.getCredential(email, password)).await()
+                    user.reauthenticate(EmailAuthProvider.getCredential(email, password)).await()
                     val uid = user.uid
                     val db = Firebase.firestore
                     val ownMemberKey = memberKey(uid)
@@ -10886,7 +10895,7 @@ private fun SettingsView(
                         delete(db.collection("taskListOrder").document(uid))
                     }.commit().await()
                     user.delete().await()
-                    logDeleteAccount()
+                    logAppEvent("delete_account")
                 } catch (e: Exception) {
                     errorMessage = resolveAuthErrorMessage(t, e)
                 } finally {
@@ -10938,16 +10947,12 @@ private fun SettingsView(
     }
 
     if (showThemeDialog) {
-        SettingsOptionDialog(
+        AppOptionDialog(
             title = t.t("settings.theme.title"),
-            options = listOf(
-                "system" to t.t("settings.theme.system"),
-                "light" to t.t("settings.theme.light"),
-                "dark" to t.t("settings.theme.dark")
-            ),
+            options = settingsThemes.map { it to t.t("settings.theme.$it") },
             selected = uiState.theme,
             onSelect = { option ->
-                logSettingsThemeChange(theme = option)
+                logAppEvent("settings_theme_change") { putString("theme", option) }
                 updateSettings(mapOf("theme" to option))
             },
             onDismiss = { showThemeDialog = false }
@@ -10955,15 +10960,12 @@ private fun SettingsView(
     }
 
     if (showPositionDialog) {
-        SettingsOptionDialog(
+        AppOptionDialog(
             title = t.t("settings.taskInsertPosition.title"),
-            options = listOf(
-                "top" to t.t("settings.taskInsertPosition.top"),
-                "bottom" to t.t("settings.taskInsertPosition.bottom")
-            ),
+            options = settingsTaskInsertPositions.map { it to t.t("settings.taskInsertPosition.$it") },
             selected = uiState.taskInsertPosition,
             onSelect = { option ->
-                logSettingsTaskInsertPositionChange(position = option)
+                logAppEvent("settings_task_insert_position_change") { putString("position", option) }
                 updateSettings(mapOf("taskInsertPosition" to option))
             },
             onDismiss = { showPositionDialog = false }
@@ -10971,16 +10973,12 @@ private fun SettingsView(
     }
 
     if (showStartupViewDialog) {
-        SettingsOptionDialog(
+        AppOptionDialog(
             title = t.t("settings.startupView.title"),
-            options = listOf(
-                "taskList" to t.t("settings.startupView.taskList"),
-                "calendar" to t.t("settings.startupView.calendar"),
-                "taskLists" to t.t("settings.startupView.taskLists")
-            ),
+            options = settingsStartupViews.map { it to t.t("settings.startupView.$it") },
             selected = uiState.startupView,
             onSelect = { option ->
-                logSettingsStartupViewChange(view = option)
+                logAppEvent("settings_startup_view_change") { putString("view", option) }
                 updateSettings(mapOf("startupView" to option))
             },
             onDismiss = { showStartupViewDialog = false }
@@ -10988,12 +10986,12 @@ private fun SettingsView(
     }
 
     if (showLanguageDialog) {
-        SettingsOptionDialog(
+        AppOptionDialog(
             title = t.t("settings.language.title"),
             options = supportedLanguages,
             selected = uiState.language,
             onSelect = { code ->
-                logSettingsLanguageChange(language = code)
+                logAppEvent("settings_language_change") { putString("language", code) }
                 updateSettings(mapOf("language" to code))
             },
             onDismiss = { showLanguageDialog = false }
@@ -11032,20 +11030,28 @@ private fun SettingsView(
                             )
                             Text(
                                 license.license,
-                                style = AppCaptionTextStyle.copy(fontWeight = FontWeight.Normal),
+                                style = AppCaptionRegularTextStyle,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             license.source?.let { source ->
+                                val isLink = source.startsWith("https://") || source.startsWith("http://")
                                 Text(
                                     source,
-                                    style = AppCaptionTextStyle.copy(fontWeight = FontWeight.Normal),
+                                    style = AppCaptionRegularTextStyle,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textDecoration = TextDecoration.Underline
+                                    textDecoration = TextDecoration.Underline,
+                                    modifier = if (isLink) {
+                                        Modifier.clickable(role = Role.Button) {
+                                            runCatching { uriHandler.openUri(source) }
+                                        }
+                                    } else {
+                                        Modifier
+                                    }
                                 )
                             }
                             Text(
                                 license.text,
-                                style = AppCaptionTextStyle.copy(fontWeight = FontWeight.Normal),
+                                style = AppCaptionRegularTextStyle,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }

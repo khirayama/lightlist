@@ -23,14 +23,16 @@
 
 | パス | 内容 | 主な実装 |
 | --- | --- | --- |
-| `apps/web` | Vite multi-page + React + TypeScript + 通常 CSS。Node の manifest・lockfile はここに集約し、ルートに置かない | `src/entry.tsx`（アプリ全体）、`src/lp.ts`（LP） |
+| `apps/web` | Vite multi-page + React + TypeScript + 通常 CSS。Node の manifest・lockfile はここに集約し、ルートに置かない | `src/entry.tsx`（起動）+ ドメイン別モジュール（`apps/web/AGENTS.md`）、`src/lp.ts`（LP） |
 | `apps/ios` | SwiftUI（iOS 17+）、XcodeGen `project.yml` | `Lightlist/Sources/ContentView.swift` |
 | `apps/android` | Kotlin + Compose + Gradle | `app/src/main/java/com/lightlist/app/ContentView.kt` |
 | `firebase/` | `firebase.json` / `firebase.billing.json` / `.firebaserc` / Rules / indexes / `functions/`（通知・共有プレビュー・MCP）/ `functions-billing/`（課金停止） | Firebase CLI は `--config` の設定ファイル位置を基準に相対パスを解決する |
 | `shared/` | `locales/locales.json`（文言の唯一の正本）、`assets/`（フォント `gen-interface-jp`・ロゴ `brand/logo.svg`。Web は `apps/web/public/brand/logo.svg` に同じものを置く）、`licenses/manual-licenses.json` | |
 | `scripts/` | 3 プラットフォーム横断の開発ツール | `audit-osv.mjs`（native 依存の OSV 照合）、`generate-store-screenshots.mjs`（配信用画像）。1 つの app だけが使うスクリプトは `apps/<app>/scripts/` に置く |
 
-- 各 app は実装をほぼ 1 ファイルに集約している。必要がない限り分割しない。
+- 実装はドメイン（責務）単位のファイルに分ける。目安は 1 ファイル 2,000 行以下で、1 コンポーネント 1 ファイルや汎用 util ファイルのような細分化はしない。依存は下位から上位への一方向にし、循環させない。
+- 分割の単位と名前は 3 プラットフォームで揃え、Web の対応先をファイル名で引けるようにする（Web の一覧は `apps/web/AGENTS.md`）。
+- ファイル間の移動は挙動の変更と同じコミットに混ぜず、移動だけのコミットにする。
 - `scripts/` は Node.js の標準モジュールだけで動くものに限る（ルートに `package.json` / `node_modules` を置かないため）。npm の依存が必要なスクリプトは `apps/web/scripts/` に置く。
 - `.gitignore` はルートに共通生成物、`apps/<app>/.gitignore` に app 固有の生成物だけを置く。
 - 識別子: iOS bundle ID は `app.lightlist.ios`、Android applicationId・namespace・Kotlin package は `com.lightlist.app`。本番ドメインは `https://lightlist.app/`（`lightlist.com` は使わない）。Firebase project は dev `lightlist-dev` / prod `lightlist-prod-b0269`。
@@ -39,7 +41,7 @@
 
 ## 3 プラットフォーム共通ルール
 
-Web（`apps/web/src/entry.tsx`）をアプリ仕様の正とし、iOS / Android は同じ挙動・見た目へ揃える。仕様は docs（`task-lists.md` / `data-model.md` / `sharing.md` / `authentication.md` / `notifications.md` / `reminders.md` / `api.md`）にある。1 つのプラットフォームを変えたら、他の 2 つと docs も揃える。
+Web（`apps/web/src/`）をアプリ仕様の正とし、iOS / Android は同じ挙動・見た目へ揃える。仕様は docs（`task-lists.md` / `data-model.md` / `sharing.md` / `authentication.md` / `notifications.md` / `reminders.md` / `api.md`）にある。1 つのプラットフォームを変えたら、他の 2 つと docs も揃える。
 
 ### UI
 
@@ -70,7 +72,7 @@ Web（`apps/web/src/entry.tsx`）をアプリ仕様の正とし、iOS / Android 
 
 ### Functions
 
-- task の並び順・`order` 採番・内容判定・日付検証は Web `entry.tsx` が正本で、MCP とリマインダーのタスク追加用に `firebase/functions/src/tasks.ts` へ同じ規則を複製している。変えるときは両方を揃える。
+- task の並び順・`order` 採番・内容判定・日付検証は Web `model.ts`（task 操作は `sync.ts`）が正本で、MCP とリマインダーのタスク追加用に `firebase/functions/src/tasks.ts` へ同じ規則を複製している。変えるときは両方を揃える。
 - リマインダーの繰り返しの規則（`docs/reminders.md`）は、次回の配信時刻を `firebase/functions/src/reminders.ts` が、編集 sheet の通知日のドットを 3 プラットフォームが同じ規則で計算している。変えるときは 4 か所を揃える。
 - Functions は応答後の CPU が保証されないため、通知などの後処理は応答前に await する。
 - ユーザー入力の key で object を引くときは `Object.hasOwn`、field path には `FieldPath` を使う。

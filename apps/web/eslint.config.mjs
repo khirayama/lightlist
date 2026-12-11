@@ -68,6 +68,22 @@ export default [
     },
   },
   {
+    files: ["**/*.ts"],
+    ignores: ["**/*.d.ts"],
+    languageOptions: {
+      parserOptions: {
+        ecmaVersion: "latest",
+        sourceType: "module",
+        requireConfigFile: false,
+        babelOptions: {
+          babelrc: false,
+          configFile: false,
+          parserOpts: { plugins: ["typescript"] },
+        },
+      },
+    },
+  },
+  {
     files: ["**/*.d.ts"],
     languageOptions: {
       parser: babelParser,

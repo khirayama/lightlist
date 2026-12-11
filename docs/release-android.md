@@ -3,13 +3,13 @@
 ## ビルドツールと対象 API
 
 - Android の `compileSdk` は API 37.2（minor API level 2）、`targetSdk` は API 37 を使う。API 37 のビルドには AGP 9.3.0 以上が必要で、リポジトリは AGP 9.5.3、Gradle wrapper 9.9.3、JDK 21、Kotlin 2.4.21 を使う。
-- Compose は BOM 2026.11.01、Firebase Android SDK は Firebase BOM 35.1.0 で統一する。Crashlytics Gradle plugin は 3.0.8、依存ライセンス生成の Google OSS Licenses plugin は 0.13.0 を使う。
+- Compose は BOM 2026.11.01、Firebase Android SDK は Firebase BOM 35.2.0 で統一する。Crashlytics Gradle plugin は 3.0.8、依存ライセンス生成の Google OSS Licenses plugin は 0.13.0 を使う。
 
 ## ローカルビルドの前提
 
 - Android の Gradle は build cache・configuration cache・daemon・parallel execution・file-system watching・tooling parallelism を有効にする。Kotlin は incremental compilation を有効にし、Gradle daemon の heap は 4GB を割り当てる。
-- Kotlin の増分コンパイルキャッシュが壊れた場合は、`cd apps/android && ./gradlew clean assembleDebug` を一度実行して生成物を再構築する。通常の `just build` は clean を実行せず、configuration cache と build cache の再利用を優先する。
-- `just build-release` は内部確認用 APK のため release lint（`lintVital`）を除外し、R8 縮小・resource shrinking・署名を実行する。upload key の署名環境変数がなければ `lightlistAllowDebugReleaseSigning=true` を明示して debug keystore で署名する。直接の `assembleRelease` / `bundleRelease` は署名環境変数がない場合に失敗する。Google Play 提出用の `just bundle` は release lint を含む完全な release build とする。Crashlytics Gradle plugin は runtime が必要とする build ID を注入するため全 variant に適用し、mapping upload は upload key で署名する build だけで有効にする。
+- Kotlin の増分コンパイルキャッシュが壊れた場合は、`cd apps/android && ./gradlew clean assembleDebug` を一度実行して生成物を再構築する。通常の `just android build` は clean を実行せず、configuration cache と build cache の再利用を優先する。
+- `just android build-release` は内部確認用 APK のため release lint（`lintVital`）を除外し、R8 縮小・resource shrinking・署名を実行する。upload key の署名環境変数がなければ `lightlistAllowDebugReleaseSigning=true` を明示して debug keystore で署名する。直接の `assembleRelease` / `bundleRelease` は署名環境変数がない場合に失敗する。Google Play 提出用の `just android bundle` は release lint を含む完全な release build とする。Crashlytics Gradle plugin は runtime が必要とする build ID を注入するため全 variant に適用し、mapping upload は upload key で署名する build だけで有効にする。
 
 ## 判断事項
 
@@ -40,13 +40,20 @@
 ### 2. Play App Signing と upload key
 
 - Play App Signing を有効化する。Google が保持する app signing key が配布 APK を署名し、手元の upload key は Play Console へのアップロード認証にだけ使う。
-- upload key は `cd apps/android && just keystore-create` で作成する。既定では `~/.lightlist/android/upload-keystore.p12`（PKCS12、RSA 4096、有効期間 30 年、alias `upload`）を作り、ランダム生成したパスワードを login Keychain の service `com.lightlist.android.upload-key`（account は alias）へ保存する。既存の keystore または Keychain 項目がある場合は上書きせずに失敗する。
+- upload key は `just android keystore-create` で作成する。既定では `~/.lightlist/android/upload-keystore.p12`（PKCS12、RSA 4096、有効期間 30 年、alias `upload`）を作り、ランダム生成したパスワードを login Keychain の service `com.lightlist.android.upload-key`（account は alias）へ保存する。既存の keystore または Keychain 項目がある場合は上書きせずに失敗する。
 - keystore はリポジトリ外に置き、パスと alias だけを gitignore 対象の `apps/android/.env.local` に書く（`apps/android/.env.sample` をコピーして作る）。パスワードはファイルや shell 履歴に残さない。
 
-- `just bundle` / `just verify-bundle` / `just signing-report` は、環境変数に `LIGHTLIST_ANDROID_KEYSTORE_PASSWORD` がなければ Keychain から読み、`LIGHTLIST_ANDROID_KEY_PASSWORD` がなければ store password を使う（PKCS12 は両者が同じ）。シェルの環境変数は `.env.local` より優先する。Gradle を直接実行する場合は 4 つの `LIGHTLIST_ANDROID_*` を Gradle property または環境変数で渡す。
+- `just android bundle` / `just android verify` / `just android signing-report` は、環境変数に `LIGHTLIST_ANDROID_KEYSTORE_PASSWORD` がなければ Keychain から読み、`LIGHTLIST_ANDROID_KEY_PASSWORD` がなければ store password を使う（PKCS12 は両者が同じ）。シェルの環境変数は `.env.local` より優先する。Gradle を直接実行する場合は 4 つの `LIGHTLIST_ANDROID_*` を Gradle property または環境変数で渡す。
 - keystore ファイルと Keychain のパスワード（`security find-generic-password -s com.lightlist.android.upload-key -a upload -w`）を、パスワードマネージャーなど別の安全な場所へバックアップする。紛失・漏洩時は Play Console の App integrity から upload key のリセットを依頼する（app signing key は影響を受けない）。
-- `just signing-report` で debug keystore と upload key の SHA-1 / SHA-256・有効期間を確認する。Play App Signing の app signing key の fingerprint は Play Console の App integrity でだけ確認できる。
-- `just bundle` は生成後に `just verify-bundle` を実行し、AAB の署名証明書 SHA-256 が upload key と一致しなければ失敗する。
+- `just android signing-report` で debug keystore と upload key の SHA-1 / SHA-256・有効期間を確認する。Play App Signing の app signing key の fingerprint は Play Console の App integrity でだけ確認できる。
+- `just android bundle` は生成後に `just android verify` を実行し、AAB の署名証明書 SHA-256 が upload key と一致しなければ失敗する。
+
+### 2.5 Google Play Developer API（自動アップロード）
+
+- `just android upload` は Google Play Developer API で AAB を track へ送る（`apps/android/scripts/upload-play.mjs`、Node.js 標準モジュールのみ）。認証は service account の JSON key で行う。
+- Google Cloud の任意の project で Google Play Android Developer API を有効にし、service account を作って JSON key を発行する。key はリポジトリ外（例 `~/.lightlist/android/play-service-account.json`、`chmod 600`）に置き、パスを `apps/android/.env.local` の `LIGHTLIST_PLAY_SERVICE_ACCOUNT` に書く。
+- Play Console の Users and permissions で service account のメールアドレスを招待し、Lightlist に「テストトラックへのリリース」相当の権限を付ける。
+- 新規アプリの最初の AAB は Play Console から手動でアップロードする（API はアプリの初回アップロードを受け付けない）。
 
 ### 3. Firebase 設定
 
@@ -57,7 +64,7 @@
 ### 4. App Links / deep links
 
 - `https://lightlist.app/sharecodes/?code=CODE` を release build で確認する。
-- App Links の自動検証には `https://lightlist.app/.well-known/assetlinks.json` が必要。**Play App Signing certificate** の SHA-256 fingerprint を `LIGHTLIST_ANDROID_SHA256_CERT_FINGERPRINT` に設定して `just app-links` を実行し、`apps/web/public/.well-known/assetlinks.json` を生成して Web を配信する。upload key の fingerprint だけを設定してはいけない。direct install の署名も検証する場合は、その SHA-256 を同じ環境変数へカンマ区切りで追加する。設定値との一致は `just app-links-check` で確認する。
+- App Links の自動検証には `https://lightlist.app/.well-known/assetlinks.json` が必要。**Play App Signing certificate** の SHA-256 fingerprint を `apps/web/public/.well-known/assetlinks.json`（形式は [deployment.md](./deployment.md)）に書いて Web を配信する。upload key の fingerprint だけを書いてはいけない。direct install の署名も検証する場合は、その SHA-256 を `sha256_cert_fingerprints` に追加する。
 
 - endpoint は redirect なしの JSON (`Content-Type: application/json`) を返す。デプロイ後、release build を端末へ入れて次を確認する。
 
@@ -70,14 +77,13 @@ adb shell pm get-app-links com.lightlist.app
 
 ### 5. 端末データと成果物
 
-- Android 11 以下は `fullBackupContent`、Android 12 以上は `dataExtractionRules` を使い、cloud backup / device transfer / iOS cross-platform transfer の全 domain を除外する。`allowBackup="false"` だけに依存しない。
+- Android 11 以下は `fullBackupContent`（`res/xml/backup_rules.xml`）、Android 12 以上は `dataExtractionRules`（`res/xml/data_extraction_rules.xml`）を使い、`cloud-backup` / `device-transfer` の全 domain を除外する。`allowBackup="false"` だけに依存しない。
 - release は R8 と resource shrinking を有効にする。Firebase component registrar の keep rule は維持する。
 - release APK は 16 KB page alignment を確認する。`zipalign` が PATH にない環境では Android SDK Build Tools のものを使う。
 
 ```sh
-cd apps/android
-just build-release
-zipalign -c -P 16 -v 4 app/build/outputs/apk/release/app-release.apk
+just android build-release
+zipalign -c -P 16 -v 4 apps/android/app/build/outputs/apk/release/app-release.apk
 ```
 
 ### 6. Store listing
@@ -101,19 +107,17 @@ zipalign -c -P 16 -v 4 app/build/outputs/apk/release/app-release.apk
 - 確認コマンドを実行する。
 
 ```sh
-cd apps/android
-just lint
-just build
-just build-release
-just bundle
+just android check
+just android build-release
+just android bundle
 ```
 
 - Google Play 提出用 AAB は `apps/android/app/build/outputs/bundle/release/app-release.aab`。
-- `just build-release` の APK は内部確認用で、Google Play 提出物ではない。
+- `just android build-release` の APK は内部確認用で、Google Play 提出物ではない。
 
 ### 9. Test track → Production rollout
 
-- 最初は internal testing track に AAB をアップロードする。新規個人デベロッパーアカウントで production access が未解放の場合は、closed testing で 12 人以上の tester に 14 日間連続 opt-in してもらってから production access を申請する。
+- 最初は internal testing track に AAB をアップロードする。2 回目以降は `just release`（版数の更新・bundle・upload を含む）か、`just android bump` → `just android bundle` → `just android upload` で internal track へ送る（`just android upload <track> <status>` で track と `completed` / `draft` を指定できる）。一度も公開していない draft 状態のアプリは `completed` を受け付けないため `just android upload internal draft` で送り、Play Console で公開する。新規個人デベロッパーアカウントで production access が未解放の場合は、closed testing で 12 人以上の tester に 14 日間連続 opt-in してもらってから production access を申請する。
 - Firebase Auth / Firestore / Crashlytics / Analytics、deep link、パスワードリセット、共有コードの未認証プレビューとログイン済み参加導線、主要言語、RTL、端末テーマ、tablet 幅を確認する。
   - `https://lightlist.app/sharecodes/?code=CODE`
 - 問題がなければ production release を staged rollout で小さく公開する。Crashlytics、Play Console Android vitals、Firebase Analytics を確認し、段階的に rollout 率を上げる。

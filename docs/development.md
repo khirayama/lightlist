@@ -20,29 +20,31 @@
 
 ## ローカル起動
 
-リポジトリルートの `just dev` で、手元の状態をまとめて動かす。`just deploy-firebase dev` で Rules・indexes・Functions を dev へ反映した後、Web の dev server（`apps/web/.env.development.local` の `lightlist-dev`）、MCP の Functions emulator（`http://127.0.0.1:5001/lightlist-dev/asia-northeast1/mcp`）、Functions の `tsc --watch` を同時に起動し、Ctrl-C でまとめて止める。Firestore / Auth は emulator ではなく dev の実プロジェクトを使い、prod には接続しない。iOS / Android の Debug ビルドも同じ dev とローカルの MCP URL を使う。詳細は [api.md](./api.md)。
+リポジトリルートの `just dev` で、手元の状態をまとめて動かす。`just firebase deploy dev` で Rules・indexes・Functions を dev へ反映した後、Web の dev server（`apps/web/.env.development.local` の `lightlist-dev`）、MCP の Functions emulator（`http://127.0.0.1:5001/lightlist-dev/asia-northeast1/mcp`）、Functions の `tsc --watch` を同時に起動し、Ctrl-C でまとめて止める。Firestore / Auth は emulator ではなく dev の実プロジェクトを使い、prod には接続しない。iOS / Android の Debug ビルドも同じ dev とローカルの MCP URL を使う。詳細は [api.md](./api.md)。
 
 ## ローカル検証
 
-リポジトリルートから実行する。Web・Functions 系の recipe は fnm があれば各ディレクトリの `.node-version` へ自動で切り替える。fnm のない環境では、対象に対応する Node.js / npm を選択して実行する。
+リポジトリルートから実行する（各ディレクトリ内では module 名を省いて `just check` などと実行できる）。web / firebase の recipe は fnm があれば各ディレクトリの `.node-version` へ自動で切り替える。fnm のない環境では、対象に対応する Node.js / npm を選択して実行する。
 
 | コマンド | 検証対象 |
 | --- | --- |
-| `just check-web` | locale・license 生成、lint、アプリ・Vite 設定の型チェック、未使用コード、production build |
-| `just check-functions` | 通知 Functions と課金停止 Functions の TypeScript build |
-| `just audit-web` | Web の開発用依存を含む npm 監査 |
-| `just audit-functions` | 両 Functions の npm 監査 |
-| `just audit-ios` / `just audit-android` / `just audit-mobile` | iOS の SwiftPM、Android の Maven 依存の OSV 照合 |
-| `just app-links` / `just app-links-check` | `apps/web/public/.well-known` の Universal Links / App Links ファイルの生成と設定値との一致確認 |
+| `just web check` | locale・license 生成、lint、アプリ・Vite 設定の型チェック、未使用コード、production build |
+| `just ios check` | swift-format lint、simulator 向け Debug / Release build |
+| `just android check` | Android lint、debug APK build |
+| `just firebase build` | 通知 Functions と課金停止 Functions の TypeScript build |
+| `just check` | 上の 4 つを順に実行 |
+| `just web audit` / `just firebase audit` | Web（開発用依存を含む）と両 Functions の npm 監査 |
+| `just ios audit` / `just android audit` | iOS の SwiftPM、Android の Maven 依存の OSV 照合 |
+| `just audit` | 上の 4 つをすべて実行し、1 つでも失敗すれば非ゼロで終了 |
 
-Web の整形は `npm run format` を使う。生成された locale・license とローカル agent 設定は整形対象から除外する。
+Web の整形は `just web format` を使う。生成された locale・license とローカル agent 設定は整形対象から除外する。
 
-Web のみを確認する場合は `apps/web` の `npm run check` / `npm run build` でも同じ検証を行える。CI 品質ゲートは設けず、変更対象のローカル検証を必須とする。
+`apps/web` の `npm run lint` / `npm run build` を直接実行しても同じ検証になる。CI 品質ゲートは設けず、変更対象のローカル検証を必須とする。
 
 ## 脆弱性の判定
 
-`just release` は Web / Functions の npm 監査と native の OSV 照合（`just audit-mobile`）が非ゼロで終了すると止まる。実行環境では対象外と判断できる advisory（Web の Firestore が依存する Node.js 専用の `@grpc/grpc-js` など）でも監査出力から隠さず、依存の更新で解消してからリリースする。Firestore の指定を `overrides` で変更したり、`npm audit fix --force` で Firebase を降格させたりしない。
+`just release` は Web / Functions の npm 監査と native の OSV 照合（`just audit`）が非ゼロで終了すると止まる。実行環境では対象外と判断できる advisory（Web の Firestore が依存する Node.js 専用の `@grpc/grpc-js` など）でも監査出力から隠さず、依存の更新で解消してからリリースする。Firestore 本体の指定を `overrides` で変更したり、`npm audit fix --force` で Firebase を降格させたりしない。
 
-3つの Node.js プロジェクトは `overrides` で `glob` / `minimatch` を修正版へ引き上げる。Functions では `@google-cloud/firestore-api` 配下の `gaxios` が `rimraf` → `glob` を実行時依存に含むため、非 force の `npm audit fix` でも `google-gax` / `gcp-metadata` が降格される。lockfile の差分で降格がないことを確認し、降格する場合は `overrides` で解消する。
+3つの Node.js プロジェクトは上流が未対応の推移依存の脆弱性を解消するため、必要なパッケージ（Web の `package.json` の `@grpc/grpc-js` / `glob` / `minimatch` / `tar` / `ws`、Functions の `glob` / `minimatch` など）を `overrides` で修正版へ引き上げる。Functions では `@google-cloud/firestore-api` 配下の `gaxios` が `rimraf` → `glob` を実行時依存に含むため、非 force の `npm audit fix` でも `google-gax` / `gcp-metadata` が降格される。lockfile の差分で降格がないことを確認し、降格する場合は `overrides` で解消する。
 
-iOS は `Package.resolved` の固定版、Android は Gradle の `releaseRuntimeClasspath` で実際に解決された全 Maven 座標・版を OSV API で照合する（`just audit-mobile`）。BOM 管理・推移依存も含むが、native binary の内部依存までは監査した結果として扱わない。
+iOS は `Package.resolved` の固定版、Android は Gradle の `releaseRuntimeClasspath` で実際に解決された全 Maven 座標・版を OSV API で照合する（`just ios audit` / `just android audit`）。BOM 管理・推移依存も含むが、native binary の内部依存までは監査した結果として扱わない。

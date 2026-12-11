@@ -125,7 +125,7 @@ service cloud.firestore {
           && value != '__proto__' && value != 'constructor' && value != 'prototype';
       }
 
-      // uid を公開せずに membership を表す key。共有コードのプレビュー読み取りにも露出するため生の uid は置かない
+      // uid を公開せずに membership を表す key。共有リスト上で他のメンバーへ生の uid を露出しないため生の uid は置かない
       function memberKey() {
         return hashing.sha256('lightlist-member:' + request.auth.uid).toHexString().lower();
       }
@@ -378,6 +378,7 @@ service cloud.firestore {
       allow read: if request.auth != null && resource.data.ownerUid == request.auth.uid;
       allow create: if request.auth != null
         && reminderId.matches('^[A-Za-z0-9_-]{1,64}$')
+        && !(reminderId in ['__proto__', 'constructor', 'prototype'])
         && hasValidReminderFields()
         && request.resource.data.nextFireAt == null;
       allow update: if request.auth != null

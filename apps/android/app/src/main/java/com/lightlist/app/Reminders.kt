@@ -25,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -95,7 +96,8 @@ data class ReminderItem(
     val recurrence: ReminderRecurrence,
     val taskListId: String?,
     val enabled: Boolean,
-    val createdAt: Double
+    val createdAt: Double,
+    val sourceTaskKey: String?
 ) {
     val isPast: Boolean get() = isPastReminder(date, time, recurrence)
 }
@@ -108,7 +110,7 @@ private data class ReminderValues(
     val taskListId: String?
 )
 
-data class ReminderDraft(val text: String, val date: String)
+data class ReminderDraft(val text: String, val date: String, val sourceTaskKey: String, val reminder: ReminderItem?)
 
 private enum class RepeatPreset { None, Daily, Weekdays, Weekly, Monthly, MonthlyWeekday, Yearly, Custom }
 
@@ -315,10 +317,16 @@ private fun reminderFromMap(id: String, data: Map<*, *>): ReminderItem? {
     val enabled = data["enabled"] as? Boolean ?: return null
     val createdAt = (data["createdAt"] as? Number)?.toDouble() ?: return null
     val taskListId = (data["taskListId"] as? String)?.takeIf(::isSafeId)
-    return ReminderItem(id, text, date, time, recurrence, taskListId, enabled, createdAt)
+    return ReminderItem(id, text, date, time, recurrence, taskListId, enabled, createdAt, data["sourceTaskKey"] as? String)
 }
 
-private fun saveReminder(uid: String, reminder: ReminderItem?, values: ReminderValues) {
+private fun deleteReminder(reminder: ReminderItem) {
+    Firebase.firestore.collection("reminders").document(reminder.id).delete()
+        .addOnFailureListener { SyncFailureState.report() }
+    logAppEvent("reminder_delete")
+}
+
+private fun saveReminder(uid: String, reminder: ReminderItem?, values: ReminderValues, sourceTaskKey: String? = null) {
     logAppEvent(if (reminder == null) "reminder_create" else "reminder_update") {
         putString("repeat", values.recurrence.freq)
     }
@@ -338,6 +346,7 @@ private fun saveReminder(uid: String, reminder: ReminderItem?, values: ReminderV
         collection.document(reminder.id).update(fields).addOnFailureListener { SyncFailureState.report() }
         return
     }
+    if (sourceTaskKey != null) fields["sourceTaskKey"] = sourceTaskKey
     fields["ownerUid"] = uid
     fields["enabled"] = true
     fields["nextFireAt"] = null
@@ -345,14 +354,33 @@ private fun saveReminder(uid: String, reminder: ReminderItem?, values: ReminderV
     collection.document().set(fields).addOnFailureListener { SyncFailureState.report() }
 }
 
-private data class RemindersUiState(
+data class RemindersUiState(
     val reminders: List<ReminderItem> = emptyList(),
     val isLoading: Boolean = true,
     val hasError: Boolean = false
-)
+) {
+    val byTask = buildMap {
+        for (reminder in reminders) reminder.sourceTaskKey?.let { put(it, reminder) }
+    }
+}
+
+val LocalReminders = compositionLocalOf { RemindersUiState() }
 
 @Composable
-private fun rememberRemindersState(userId: String?): RemindersUiState {
+fun ReminderBell(taskKey: String) {
+    val reminder = LocalReminders.current.byTask[taskKey] ?: return
+    if (reminder.enabled && !reminder.isPast) {
+        Icon(
+            Icons.Outlined.Notifications,
+            contentDescription = LocalTranslations.current.t("reminders.title"),
+            tint = mutedTextColor(),
+            modifier = Modifier.size(14.dp)
+        )
+    }
+}
+
+@Composable
+fun rememberRemindersState(userId: String?): RemindersUiState {
     var state by remember(userId) { mutableStateOf(RemindersUiState(isLoading = userId != null)) }
     DisposableEffect(userId) {
         val uid = userId ?: return@DisposableEffect onDispose {}
@@ -386,13 +414,17 @@ fun ReminderDraftSheet(
     onDone: () -> Unit
 ) {
     ReminderEditorSheet(
-        reminder = null,
+        reminder = draft.reminder,
         draft = draft,
+        onDelete = {
+            draft.reminder?.let(::deleteReminder)
+            onDone()
+        },
         taskLists = taskLists,
         onDismiss = onDone,
         onSubmit = { values ->
             if (userId != null) {
-                saveReminder(userId, null, values)
+                saveReminder(userId, draft.reminder, values, draft.sourceTaskKey)
                 if (!settingsState.isLoading && !settingsState.notifyReminders) notifications.request()
             }
             onDone()
@@ -466,7 +498,7 @@ fun RemindersScreen(
     externalTaskListsState: OrderedTaskListsUiState<TaskListDetail>? = null
 ) {
     val t = LocalTranslations.current
-    val uiState = rememberRemindersState(userId)
+    val uiState = LocalReminders.current
     val taskListsState = externalTaskListsState ?: rememberOrderedTaskListsState(userId, ::parseTaskListDetail)
     val taskLists = taskListsState.taskLists
     val languageTag = t.languageTag()
@@ -592,9 +624,7 @@ fun RemindersScreen(
             },
             onDelete = {
                 if (target != null) {
-                    Firebase.firestore.collection("reminders").document(target.id).delete()
-                        .addOnFailureListener { SyncFailureState.report() }
-                    logAppEvent("reminder_delete")
+                    deleteReminder(target)
                 }
                 editTarget = null
             }

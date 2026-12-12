@@ -321,14 +321,14 @@ fun CalendarScreen(
         }
     }
 
-    fun addCalendarTask(taskListId: String, text: String, pinned: Boolean, dateKey: String) {
+    fun addCalendarTask(taskListId: String, text: String, pinned: Boolean, dateKey: String): Boolean {
         val trimmed = text.trim()
         val taskListIndex = calendarTaskLists.indexOfFirst { it.id == taskListId }
-        if (!hasTaskContent(trimmed, dateKey, pinned) || taskListIndex < 0) return
+        if (!hasTaskContent(trimmed, dateKey, pinned) || taskListIndex < 0) return false
 
         val taskList = calendarTaskLists[taskListIndex]
         val input = resolveTaskSheetInput(trimmed, dateKey, pinned, t)
-        if (!hasTaskContent(input.text, input.date, input.pinned)) return
+        if (!hasTaskContent(input.text, input.date, input.pinned)) return false
         val taskId = java.util.UUID.randomUUID().toString()
         val orderedTasks = displayedTasks(taskList)
         val insertedTask = TaskSummary(
@@ -355,6 +355,7 @@ fun CalendarScreen(
         ) {
             Firebase.firestore.collection("taskLists").document(taskList.id).update(updates)
         }
+        return true
     }
 
     fun updateCalendarTask(
@@ -394,17 +395,17 @@ fun CalendarScreen(
         }
     }
 
-    fun saveCalendarTask(task: CalendarTask, taskListId: String, text: String, pinned: Boolean, dateKey: String) {
+    fun saveCalendarTask(task: CalendarTask, taskListId: String, text: String, pinned: Boolean, dateKey: String): Boolean {
         val trimmed = text.trim()
-        val sourceTaskList = calendarTaskLists.firstOrNull { it.id == task.taskListId } ?: return
-        val currentTask = displayedTasks(sourceTaskList).firstOrNull { it.id == task.taskId } ?: return
+        val sourceTaskList = calendarTaskLists.firstOrNull { it.id == task.taskListId } ?: return false
+        val currentTask = displayedTasks(sourceTaskList).firstOrNull { it.id == task.taskId } ?: return false
         val input = resolveTaskSheetInput(trimmed, dateKey, pinned, t, currentTask)
         val nextText = input.text
         val textChanged = nextText != currentTask.text
         val dateChanged = input.date != currentTask.date
         val pinnedChanged = input.pinned != currentTask.pinned
         val isMove = taskListId != task.taskListId && hasTaskContent(nextText, input.date, input.pinned)
-        if (!textChanged && !dateChanged && !pinnedChanged && !isMove) return
+        if (!textChanged && !dateChanged && !pinnedChanged && !isMove) return true
         val changedFields = buildList {
             if (textChanged) add("text")
             if (dateChanged) add("date")
@@ -423,11 +424,12 @@ fun CalendarScreen(
             ) { cur ->
                 cur.copy(text = nextText, date = input.date, pinned = input.pinned)
             }
-            return
+            return true
         }
 
-        val targetTaskList = calendarTaskLists.firstOrNull { it.id == taskListId } ?: return
+        val targetTaskList = calendarTaskLists.firstOrNull { it.id == taskListId } ?: return false
         val orderedTargetTasks = displayedTasks(targetTaskList)
+        if (orderedTargetTasks.any { it.id == task.taskId }) return false
         val movedTask = currentTask.copy(text = nextText, date = input.date, pinned = input.pinned)
         val nextTargetTasks = normalizeTasks(
             insertTask(orderedTargetTasks, movedTask, settingsState.taskInsertPosition),
@@ -455,6 +457,7 @@ fun CalendarScreen(
             batch.update(db.collection("taskLists").document(taskListId), targetUpdates)
             batch.commit()
         }
+        return true
     }
 
     val defaultTaskListId = selectedTaskListIdState?.value
@@ -687,14 +690,16 @@ fun CalendarScreen(
                 submitLabel = t.t("taskList.save"),
                 taskLists = calendarTaskLists,
                 initialTaskListId = task.taskListId,
+                sourceTaskKey = task.id,
                 initialText = task.text,
                 initialPinned = task.pinned,
                 initialDateKey = task.dateKey,
                 onDismiss = { editingTask = null },
                 onSubmit = { taskListId, text, pinned, dateKey ->
                     haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                    saveCalendarTask(task, taskListId, text, pinned, dateKey)
-                    editingTask = null
+                    val saved = saveCalendarTask(task, taskListId, text, pinned, dateKey)
+                    if (saved) editingTask = null
+                    saved
                 },
                 onAddReminder = if (userId != null) {
                     { draft ->
@@ -722,11 +727,12 @@ private fun CalendarTaskSheet(
     submitLabel: String,
     taskLists: List<TaskListDetail>,
     initialTaskListId: String,
+    sourceTaskKey: String? = null,
     initialText: String,
     initialPinned: Boolean,
     initialDateKey: String?,
     onDismiss: () -> Unit,
-    onSubmit: (taskListId: String, text: String, pinned: Boolean, dateKey: String) -> Unit,
+    onSubmit: (taskListId: String, text: String, pinned: Boolean, dateKey: String) -> Boolean,
     onAddReminder: ((ReminderDraft) -> Unit)? = null
 ) {
     val t = LocalTranslations.current
@@ -741,11 +747,12 @@ private fun CalendarTaskSheet(
     var dateKey by remember { mutableStateOf(initialDateKey?.takeIf { it.isNotBlank() }) }
     var month by remember { mutableStateOf(CalendarMonth.fromDateKey(dateKey) ?: CalendarMonth.current()) }
     val textFocusRequester = remember { FocusRequester() }
+    var saveFailed by remember(taskListId, text, pinned, dateKey) { mutableStateOf(false) }
     val canSubmit = (isEditing || text.trim().isNotEmpty() || pinned || dateKey != null) && taskListId.isNotEmpty()
 
     fun submit() {
         if (!canSubmit) return
-        onSubmit(taskListId, text.trim(), pinned, dateKey.orEmpty())
+        saveFailed = !onSubmit(taskListId, text.trim(), pinned, dateKey.orEmpty())
     }
 
     LaunchedEffect(isEditing) {
@@ -760,6 +767,9 @@ private fun CalendarTaskSheet(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (saveFailed) {
+                Text(t.t("common.error"), color = MaterialTheme.colorScheme.error)
+            }
             AppSelectField(
                 label = t.t("app.drawerTitle"),
                 value = taskListId,
@@ -802,14 +812,17 @@ private fun CalendarTaskSheet(
                     onSelectDate = { dateKey = it }
                 )
             }
-            if (isEditing && onAddReminder != null) {
+            if (sourceTaskKey != null && onAddReminder != null) {
+                val reminder = LocalReminders.current.byTask[sourceTaskKey]
                 AppButton(
-                    t.t("reminders.add"),
+                    t.t(if (reminder == null) "reminders.add" else "reminders.edit"),
                     onClick = {
                         onAddReminder(
                             ReminderDraft(
                                 text = text.trim(),
-                                date = dateKey.orEmpty()
+                                date = dateKey.orEmpty(),
+                                sourceTaskKey = sourceTaskKey,
+                                reminder = reminder
                             )
                         )
                     },
@@ -945,16 +958,18 @@ private fun CalendarTaskRow(
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 if (showDate && dateLabel != null) {
-                    Text(
-                        dateLabel,
-                        style = metaTextStyle,
-                        color = mutedText,
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
                             .clickable(role = Role.Button, onClick = onSelectDate)
                             .heightIn(min = 24.dp)
                             .wrapContentHeight()
-                    )
+                    ) {
+                        Text(dateLabel, style = metaTextStyle, color = mutedText)
+                        ReminderBell(task.id)
+                    }
                 }
                 Row(
                     modifier = Modifier

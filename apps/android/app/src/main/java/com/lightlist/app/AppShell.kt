@@ -246,6 +246,7 @@ fun RootScreen(
     key(startupLanguage) {
     CompositionLocalProvider(
         LocalTranslations provides translations,
+        LocalReminders provides rememberRemindersState(currentUserId),
         LocalColoredSystemBars provides coloredSystemBars,
         LocalLayoutDirection provides if (startupLanguage == "ar") {
             LayoutDirection.Rtl

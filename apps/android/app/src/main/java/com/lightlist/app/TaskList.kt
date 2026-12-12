@@ -505,6 +505,7 @@ private fun TaskListIndicator(
 private fun TaskListRow(
     modifier: Modifier = Modifier,
     task: TaskSummary,
+    reminderKey: String?,
     isEditing: Boolean,
     isDragged: Boolean,
     isExiting: Boolean,
@@ -685,12 +686,14 @@ private fun TaskListRow(
                         .heightIn(min = TaskListDetailMetrics.dateRowHeight),
                     contentAlignment = Alignment.CenterStart
                 ) {
-                    Text(
-                        text = displayDate,
-                        style = taskDateTextStyle,
-                        color = mutedTextColor(),
-                        modifier = Modifier.padding(top = TaskListDetailMetrics.dateOffset)
-                    )
+                    Row(
+                        modifier = Modifier.padding(top = TaskListDetailMetrics.dateOffset),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(text = displayDate, style = taskDateTextStyle, color = mutedTextColor())
+                        if (reminderKey != null) ReminderBell(reminderKey)
+                    }
                 }
             }
             Box(
@@ -1686,6 +1689,7 @@ fun TaskListDetailContent(
                         Modifier
                     },
                     task = task,
+                    reminderKey = if (onAddReminder != null) "${taskList.id}:${task.id}" else null,
                     isEditing = isEditing,
                     isDragged = isDragged,
                     isExiting = exitingTaskIds.contains(task.id),
@@ -2109,11 +2113,13 @@ fun TaskListDetailContent(
                         }
                     }
                     if (onAddReminder != null) {
+                        val sourceTaskKey = "${taskList.id}:${task.id}"
+                        val reminder = LocalReminders.current.byTask[sourceTaskKey]
                         AppButton(
-                            t.t("reminders.add"),
+                            t.t(if (reminder == null) "reminders.add" else "reminders.edit"),
                             onClick = {
                                 actionTaskId = null
-                                onAddReminder(ReminderDraft(text = task.text.trim(), date = task.date))
+                                onAddReminder(ReminderDraft(task.text.trim(), task.date, sourceTaskKey, reminder))
                             },
                             style = AppButtonStyle.Ghost,
                             icon = Icons.Outlined.Notifications,

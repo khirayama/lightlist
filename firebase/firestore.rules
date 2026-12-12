@@ -355,8 +355,10 @@ service cloud.firestore {
 
       function hasValidReminderFields() {
         let data = request.resource.data;
-        return data.keys().hasOnly(reminderKeys().concat(['taskListId']))
+        return data.keys().hasOnly(reminderKeys().concat(['taskListId', 'sourceTaskKey']))
           && data.keys().hasAll(reminderKeys())
+          && (!('sourceTaskKey' in data) || (data.sourceTaskKey is string
+            && data.sourceTaskKey.matches('^[A-Za-z0-9_-]{1,128}:[A-Za-z0-9_-]{1,128}$')))
           && hasValidTaskListId(data)
           && data.ownerUid == request.auth.uid
           && data.text is string

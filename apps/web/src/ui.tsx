@@ -11,7 +11,6 @@ import {
   useLayoutEffect,
 } from "react";
 import type {
-  ErrorInfo,
   ReactNode,
   SVGProps,
   ComponentProps,
@@ -41,7 +40,7 @@ import {
   isRecord,
   normalizeLanguage,
 } from "./model";
-import { logException, writeStorageItem } from "./firebase";
+import { logException, reportError, writeStorageItem } from "./firebase";
 import { syncFailureListeners } from "./sync";
 
 export const SORTABLE_SENSORS = [
@@ -252,9 +251,8 @@ class ErrorBoundaryBase extends Component<
     return { hasError: true, error };
   }
 
-  public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    console.error("[ErrorBoundary] Uncaught error:", error, errorInfo);
-    logException("error_boundary", error);
+  public componentDidCatch(error: Error) {
+    reportError("error_boundary", error);
   }
 
   public render() {

@@ -634,7 +634,12 @@ export async function addTask(
   taskListId: string,
   rawText: string,
   settings: ResolvedTaskSettings,
-  options?: { taskId?: string; date?: string; pinned?: boolean },
+  options?: {
+    taskId?: string;
+    date?: string;
+    pinned?: boolean;
+    onCommitFailure?: () => void;
+  },
 ) {
   await enqueueTaskListMutation(taskListId, async () => {
     const taskList = await getTaskListData(taskListId);
@@ -650,13 +655,13 @@ export async function addTask(
       throw new Error("Task has no content");
     }
     const tasks = getOrderedTasks(taskList);
-    return {
-      committed: updateDoc(doc(getDbInstance(), "taskLists", taskListId), {
-        ...buildTaskUpdateData(tasks, insertTask(tasks, task, settings)),
-        history: buildHistory(taskList, parsed.text),
-        updatedAt: Date.now(),
-      }),
-    };
+    const committed = updateDoc(doc(getDbInstance(), "taskLists", taskListId), {
+      ...buildTaskUpdateData(tasks, insertTask(tasks, task, settings)),
+      history: buildHistory(taskList, parsed.text),
+      updatedAt: Date.now(),
+    });
+    if (options?.onCommitFailure) void committed.catch(options.onCommitFailure);
+    return { committed };
   });
 }
 
@@ -668,10 +673,10 @@ export async function updateTask(
 ) {
   await enqueueTaskListMutation(taskListId, async () => {
     const taskList = await getTaskListData(taskListId);
-    const currentTask = taskList.tasks[taskId];
-    if (!currentTask) {
+    if (!Object.hasOwn(taskList.tasks, taskId)) {
       throw new Error("Task not found");
     }
+    const currentTask = taskList.tasks[taskId];
     const taskListRef = doc(getDbInstance(), "taskLists", taskListId);
     const changes = resolveTaskUpdates(currentTask, updates, settings.language);
     const now = Date.now();
@@ -768,10 +773,10 @@ export async function moveTask(
         getTaskListData(sourceTaskListId),
         getTaskListData(targetTaskListId),
       ]);
-      const currentTask = sourceTaskList.tasks[taskId];
-      if (!currentTask) {
+      if (!Object.hasOwn(sourceTaskList.tasks, taskId)) {
         throw new Error("Task not found");
       }
+      const currentTask = sourceTaskList.tasks[taskId];
       const now = Date.now();
       const db = getDbInstance();
       const sourceRef = doc(db, "taskLists", sourceTaskListId);
@@ -781,6 +786,9 @@ export async function moveTask(
       };
       if (!hasTaskContent(movedTask)) {
         return { committed: updateDoc(sourceRef, deleteTaskData(taskId, now)) };
+      }
+      if (Object.hasOwn(targetTaskList.tasks, taskId)) {
+        throw new Error("Task already exists");
       }
       const targetTasks = getOrderedTasks(targetTaskList);
       const batch = writeBatch(db);

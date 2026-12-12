@@ -1,4 +1,11 @@
-import { useEffect, useState, useMemo } from "react";
+import {
+  createContext,
+  useContext,
+  type ReactNode,
+  useEffect,
+  useState,
+  useMemo,
+} from "react";
 import type { TFunction } from "i18next";
 import clsx from "clsx";
 import { useTranslation } from "react-i18next";
@@ -79,6 +86,7 @@ type Reminder = {
   repeat: ReminderRepeat;
   timeZone: string;
   taskListId: string | null;
+  sourceTaskKey?: string;
   enabled: boolean;
   createdAt: number;
 };
@@ -203,6 +211,8 @@ function assertReminderStore(id: string, data: unknown): Reminder | null {
     repeat,
     timeZone,
     taskListId,
+    sourceTaskKey:
+      typeof data.sourceTaskKey === "string" ? data.sourceTaskKey : undefined,
     enabled,
     createdAt,
   };
@@ -382,10 +392,11 @@ const getReminderOccurrenceDots = (
   return dots;
 };
 
-export function writeReminder(
+function writeReminder(
   uid: string,
   reminder: Reminder | null,
   values: ReminderValues,
+  sourceTaskKey?: string,
 ) {
   const db = getDbInstance();
   const now = Date.now();
@@ -406,6 +417,7 @@ export function writeReminder(
   trackCommit(
     setDoc(doc(collection(db, "reminders")), {
       ownerUid: uid,
+      ...(sourceTaskKey ? { sourceTaskKey } : {}),
       ...fields,
       enabled: true,
       nextFireAt: null,
@@ -513,18 +525,70 @@ function ReminderSelect<Value extends string | number>({
   );
 }
 
+export type ReminderDraft = Pick<ReminderValues, "text" | "date"> & {
+  sourceTaskKey: string;
+  reminder: Reminder | null;
+};
+
+const RemindersContext = createContext<ReturnType<typeof useReminders>>({
+  status: "idle",
+  reminders: [],
+});
+const TaskRemindersContext = createContext(new Map<string, Reminder>());
+
+export function RemindersProvider({ children }: { children: ReactNode }) {
+  const { user } = useSessionState();
+  const state = useReminders(user?.uid ?? null);
+  const byTask = useMemo(() => {
+    const map = new Map<string, Reminder>();
+    for (const reminder of state.reminders) {
+      if (reminder.sourceTaskKey) map.set(reminder.sourceTaskKey, reminder);
+    }
+    return map;
+  }, [state.reminders]);
+  return (
+    <RemindersContext.Provider value={state}>
+      <TaskRemindersContext.Provider value={byTask}>
+        {children}
+      </TaskRemindersContext.Provider>
+    </RemindersContext.Provider>
+  );
+}
+
+export function useTaskReminder(key: string) {
+  return useContext(TaskRemindersContext).get(key) ?? null;
+}
+
+export function ReminderBell({ taskKey }: { taskKey: string }) {
+  const reminder = useTaskReminder(taskKey);
+  const { t } = useTranslation();
+  return reminder?.enabled && !isPastReminder(reminder) ? (
+    <span className="ll-inline-flex">
+      <AppIcon name="notifications" size={14} aria-hidden="true" />
+      <span className="ll-sr-only">{t("reminders.title")}</span>
+    </span>
+  ) : null;
+}
+
+function deleteReminder(reminder: Reminder) {
+  trackCommit(deleteDoc(doc(getDbInstance(), "reminders", reminder.id)));
+  logAppEvent("reminder_delete");
+}
+
 export function ReminderSheetContent({
   reminder,
   draft,
   language,
-  onSubmit,
-  onDelete,
+  uid,
+  onClose,
+  requestNotifications,
 }: {
   reminder: Reminder | null;
-  draft?: Pick<ReminderValues, "text" | "date">;
+  draft?: ReminderDraft;
   language: Language;
-  onSubmit: (values: ReminderValues) => void;
-  onDelete?: () => void;
+  uid: string;
+  onClose: () => void;
+  requestNotifications?: () => void;
 }) {
   const { t } = useTranslation();
   const { taskLists } = useTaskListIndexState();
@@ -608,7 +672,13 @@ export function ReminderSheetContent({
         className="ll-flex ll-min-h-0 ll-flex-1 ll-flex-col ll-gap-3"
         onSubmit={(event) => {
           event.preventDefault();
-          if (canSubmit) onSubmit(values);
+          if (!canSubmit) return;
+          writeReminder(uid, reminder, values, draft?.sourceTaskKey);
+          logAppEvent(reminder ? "reminder_update" : "reminder_create", {
+            repeat: values.repeat.freq,
+          });
+          onClose();
+          requestNotifications?.();
         }}
       >
         <TaskSheetHeader title={title} />
@@ -847,7 +917,8 @@ export function ReminderSheetContent({
         onClose={() => setShowDeleteConfirm(false)}
         onConfirm={() => {
           setShowDeleteConfirm(false);
-          onDelete?.();
+          if (reminder) deleteReminder(reminder);
+          onClose();
         }}
         title={t("reminders.deleteConfirm.title")}
         message={t("reminders.deleteConfirm.message")}
@@ -895,7 +966,7 @@ export function RemindersView({ onBack }: { onBack?: () => void }) {
   const { taskLists } = useTaskListIndexState();
   const isOnline = useIsOnline();
   const uid = user?.uid ?? null;
-  const { status, reminders } = useReminders(uid);
+  const { status, reminders } = useContext(RemindersContext);
   const language = normalizeLanguage(i18n.language);
   const [sheet, setSheet] = useState<{ reminder: Reminder | null } | null>(
     null,
@@ -1086,26 +1157,11 @@ export function RemindersView({ onBack }: { onBack?: () => void }) {
             key={shownSheet.reminder?.id ?? "new"}
             reminder={shownSheet.reminder}
             language={language}
-            onSubmit={(values) => {
-              writeReminder(uid, shownSheet.reminder, values);
-              logAppEvent(
-                shownSheet.reminder ? "reminder_update" : "reminder_create",
-                { repeat: values.repeat.freq },
-              );
-              setSheet(null);
-              if (!notificationsEnabled) void enableNotifications();
-            }}
-            onDelete={() => {
-              if (shownSheet.reminder) {
-                trackCommit(
-                  deleteDoc(
-                    doc(getDbInstance(), "reminders", shownSheet.reminder.id),
-                  ),
-                );
-                logAppEvent("reminder_delete");
-              }
-              setSheet(null);
-            }}
+            uid={uid}
+            onClose={() => setSheet(null)}
+            requestNotifications={
+              notificationsEnabled ? undefined : enableNotifications
+            }
           />
         ) : null}
       </Dialog>

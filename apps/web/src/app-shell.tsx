@@ -66,7 +66,7 @@ import {
   TaskSheetHeader,
   TaskStateNotice,
 } from "./ui";
-import { RemindersView } from "./reminders";
+import { RemindersProvider, RemindersView } from "./reminders";
 import { TaskListCard } from "./task-list";
 import { CalendarScreen } from "./calendar";
 import {
@@ -663,6 +663,14 @@ function TaskListSidebarPanel({
 }
 
 export function AppShellPage() {
+  return (
+    <RemindersProvider>
+      <AppShellContent />
+    </RemindersProvider>
+  );
+}
+
+function AppShellContent() {
   const { t, i18n } = useTranslation();
   const { authStatus, activeUid, isStartupSnapshotActive } = useSessionState();
   const isSessionActive =

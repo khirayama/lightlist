@@ -83,12 +83,15 @@ import {
 import {
   REMINDER_TEXT_MAX_LENGTH,
   ReminderSheetContent,
+  ReminderBell,
+  useTaskReminder,
+  type ReminderDraft,
   type ReminderValues,
   useReminderNotifications,
-  writeReminder,
 } from "./reminders";
 
 function TaskItemComponent({
+  reminderKey,
   task,
   index,
   canEdit,
@@ -104,6 +107,7 @@ function TaskItemComponent({
   onOpenTaskActions,
   onDragInteractionChange,
 }: {
+  reminderKey: string | null;
   task: Task;
   index: number;
   canEdit: boolean;
@@ -262,8 +266,9 @@ function TaskItemComponent({
         )}
       >
         {dateDisplayValue ? (
-          <div className="ll-task-row-date ll-muted-text ll-flex ll-h-5 ll-items-center ll-text-start ll-text-xs ll-leading-none">
+          <div className="ll-task-row-date ll-gap-1 ll-muted-text ll-flex ll-h-5 ll-items-center ll-text-start ll-text-xs ll-leading-none">
             {dateDisplayValue}
+            {reminderKey && <ReminderBell taskKey={reminderKey} />}
           </div>
         ) : null}
         {isEditing && canEdit ? (
@@ -762,10 +767,9 @@ function TaskListCardComponent({
     notificationsEnabled,
     enableNotifications,
   } = useReminderNotifications(uid);
-  const [reminderDraft, setReminderDraft] = useState<Pick<
-    ReminderValues,
-    "text" | "date"
-  > | null>(null);
+  const [reminderDraft, setReminderDraft] = useState<ReminderDraft | null>(
+    null,
+  );
   const shownReminderDraft = useRetainedWhileClosing(reminderDraft);
   const [pendingTasks, setPendingTasks] = useState<Task[] | null>(null);
   const pendingTasksRef = useRef<Task[] | null>(null);
@@ -998,6 +1002,8 @@ function TaskListCardComponent({
     [activeTaskActionTaskId, tasks],
   );
   const shownTaskActionTask = useRetainedWhileClosing(activeTaskActionTask);
+  const sourceTaskKey = `${taskList.id}:${shownTaskActionTask?.id}`;
+  const reminder = useTaskReminder(sourceTaskKey);
   useEffect(() => {
     const previousTaskActionTaskId = previousTaskActionTaskIdRef.current;
     previousTaskActionTaskIdRef.current = activeTaskActionTaskId ?? null;
@@ -1554,6 +1560,9 @@ function TaskListCardComponent({
               <div className="ll-flex ll-flex-col">
                 {tasks.map((task, index) => (
                   <TaskItem
+                    reminderKey={
+                      canAddReminders ? `${taskList.id}:${task.id}` : null
+                    }
                     key={task.id}
                     task={task}
                     index={index}
@@ -1656,8 +1665,11 @@ function TaskListCardComponent({
               </div>
               {canAddReminders && uid ? (
                 <AddReminderButton
+                  editing={!!reminder}
                   onClick={() => {
                     const draft = {
+                      sourceTaskKey,
+                      reminder,
                       text: shownTaskActionTask.text.trim(),
                       date: shownTaskActionTask.date,
                     };
@@ -1678,15 +1690,14 @@ function TaskListCardComponent({
         {shownReminderDraft && uid ? (
           <ReminderSheetContent
             key={`${shownReminderDraft.text}:${shownReminderDraft.date}`}
-            reminder={null}
+            reminder={shownReminderDraft.reminder}
             draft={shownReminderDraft}
             language={resolvedTaskSettings.language}
-            onSubmit={(values) => {
-              writeReminder(uid, null, values);
-              logAppEvent("reminder_create", { repeat: values.repeat.freq });
-              setReminderDraft(null);
-              if (!notificationsEnabled) void enableNotifications();
-            }}
+            uid={uid}
+            onClose={() => setReminderDraft(null)}
+            requestNotifications={
+              notificationsEnabled ? undefined : enableNotifications
+            }
           />
         ) : null}
       </Dialog>
@@ -1741,9 +1752,11 @@ function PinToggleButton({
 }
 
 function AddReminderButton({
+  editing,
   onClick,
   disabled = false,
 }: {
+  editing: boolean;
   onClick: () => void;
   disabled?: boolean;
 }) {
@@ -1762,7 +1775,7 @@ function AddReminderButton({
           aria-hidden="true"
           focusable="false"
         />
-        {t("reminders.add")}
+        {t(editing ? "reminders.edit" : "reminders.add")}
       </button>
     </div>
   );
@@ -1778,6 +1791,7 @@ export function TaskSheetContent({
   submitting,
   error,
   onSubmit,
+  reminder,
   onAddReminder,
 }: {
   mode: "add" | "edit";
@@ -1789,6 +1803,7 @@ export function TaskSheetContent({
   submitting: boolean;
   error: string | null;
   onSubmit: (values: TaskSheetSubmitValues) => void;
+  reminder: ReminderDraft["reminder"];
   onAddReminder?: (draft: Pick<ReminderValues, "text" | "date">) => void;
 }) {
   const { t } = useTranslation();
@@ -1879,6 +1894,7 @@ export function TaskSheetContent({
             </div>
             {mode === "edit" && onAddReminder ? (
               <AddReminderButton
+                editing={!!reminder}
                 disabled={submitting}
                 onClick={() =>
                   onAddReminder({

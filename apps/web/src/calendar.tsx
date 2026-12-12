@@ -27,7 +27,6 @@ import {
   TASK_EXIT_MS,
   addTask,
   moveTask,
-  syncFailureListeners,
   updateTask,
   waitForTaskListMutations,
 } from "./sync";
@@ -50,9 +49,10 @@ import {
 } from "./ui";
 import {
   ReminderSheetContent,
-  type ReminderValues,
+  ReminderBell,
+  useTaskReminder,
+  type ReminderDraft,
   useReminderNotifications,
-  writeReminder,
 } from "./reminders";
 import { TaskSheetContent, type TaskSheetSubmitValues } from "./task-list";
 
@@ -123,7 +123,8 @@ function CalendarTaskItem({
     if (!task.dateValue) return null;
     return getTaskDateFormatter(language).format(task.dateValue);
   }, [language, task.dateValue]);
-  const taskLabelFallback = dateDisplayValue ?? t("pages.tasklist.noDate");
+  const taskLabel =
+    task.task.text.trim() || dateDisplayValue || t("pages.tasklist.noDate");
   const textClassName = clsx(
     "ll-calendar-task-text ll-task-text-wrap ll-flex ll-rounded-md ll-text-start ll-font-medium",
     task.task.completed
@@ -148,9 +149,7 @@ function CalendarTaskItem({
             type="checkbox"
             checked={task.task.completed}
             onChange={onToggleComplete}
-            aria-label={
-              task.task.text.trim() ? task.task.text : taskLabelFallback
-            }
+            aria-label={taskLabel}
             className="ll-peer ll-absolute ll-inset-0 ll-z-10 ll-h-full ll-w-full ll-cursor-pointer ll-opacity-0"
           />
           <div
@@ -163,7 +162,7 @@ function CalendarTaskItem({
             <button
               type="button"
               data-completed={task.task.completed ? "true" : undefined}
-              aria-label={task.task.text.trim() ? undefined : taskLabelFallback}
+              aria-label={task.task.text.trim() ? undefined : taskLabel}
               onClick={() => {
                 const dateValue = task.dateValue;
                 if (dateValue) onSelectDate(dateValue);
@@ -190,9 +189,10 @@ function CalendarTaskItem({
                 onClick={() => {
                   if (task.dateValue) onSelectDate(task.dateValue);
                 }}
-                className="ll-rounded-md ll-text-xs ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-dark-focus-visible-outline-gray-300"
+                className="ll-flex ll-items-center ll-gap-1 ll-rounded-md ll-text-xs ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-dark-focus-visible-outline-gray-300"
               >
                 {dateDisplayValue}
+                <ReminderBell taskKey={getDatedTaskId(task)} />
               </button>
             ) : null}
             <button
@@ -209,9 +209,7 @@ function CalendarTaskItem({
         </div>
         <button
           type="button"
-          aria-label={`${t("a11y.editTask")}: ${
-            task.task.text.trim() ? task.task.text : taskLabelFallback
-          }`}
+          aria-label={`${t("a11y.editTask")}, ${taskLabel}`}
           title={t("a11y.editTask")}
           onClick={onOpenActions}
           className="ll-calendar-task-edit ll-pressable ll-muted-icon ll-flex ll-h-12 ll-w-12 ll-justify-center ll-rounded-lg ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-dark-focus-visible-outline-gray-300"
@@ -257,34 +255,18 @@ export function CalendarScreen({
     { mode: "add"; date: Date } | { mode: "edit"; task: DatedTask } | null
   >(null);
   const shownTaskSheet = useRetainedWhileClosing(taskSheet);
-  const [reminderDraft, setReminderDraft] = useState<Pick<
-    ReminderValues,
-    "text" | "date"
-  > | null>(null);
+  const sourceTaskKey =
+    shownTaskSheet?.mode === "edit" ? getDatedTaskId(shownTaskSheet.task) : "";
+  const reminder = useTaskReminder(sourceTaskKey);
+  const [reminderDraft, setReminderDraft] = useState<ReminderDraft | null>(
+    null,
+  );
   const shownReminderDraft = useRetainedWhileClosing(reminderDraft);
   const [taskSheetSaving, setTaskSheetSaving] = useState(false);
   const [taskSheetError, setTaskSheetError] = useState<string | null>(null);
   const [optimisticDatedTasks, setOptimisticDatedTasks] = useState<DatedTask[]>(
     [],
   );
-  useEffect(() => {
-    const timers = new Set<ReturnType<typeof setTimeout>>();
-    // サーバーが書き込みを拒否した場合、listener が追いつくまで待って楽観タスクを回収する
-    const handleSyncFailure = () => {
-      const timer = window.setTimeout(() => {
-        timers.delete(timer);
-        setOptimisticDatedTasks((current) =>
-          current.length === 0 ? current : [],
-        );
-      }, 1500);
-      timers.add(timer);
-    };
-    syncFailureListeners.add(handleSyncFailure);
-    return () => {
-      syncFailureListeners.delete(handleSyncFailure);
-      timers.forEach((timer) => window.clearTimeout(timer));
-    };
-  }, []);
   const [optimisticDatedTaskOverrides, setOptimisticDatedTaskOverrides] =
     useState<Record<string, OptimisticDatedTaskOverride>>({});
   const [exitingCalendarTaskIds, setExitingCalendarTaskIds] = useState<
@@ -399,19 +381,25 @@ export function CalendarScreen({
         pinned: input.pinned,
       });
       setOptimisticDatedTasks((current) => [...current, optimisticTask]);
+      const clearOptimisticTask = () => {
+        setOptimisticDatedTasks((current) =>
+          current.includes(optimisticTask)
+            ? current.filter((task) => task !== optimisticTask)
+            : current,
+        );
+      };
       void addTask(targetTaskList.id, values.text, taskSettings, {
         taskId,
         date: input.date,
         pinned: input.pinned,
+        onCommitFailure: clearOptimisticTask,
       })
         .then(() => {
           logAppEvent("task_add", { has_date: Boolean(input.date) });
           setTaskSheet(null);
         })
         .catch((error) => {
-          setOptimisticDatedTasks((current) =>
-            current.filter((task) => task.task.id !== taskId),
-          );
+          clearOptimisticTask();
           setTaskSheetError(resolveErrorMessage(error, t, "common.error"));
         })
         .finally(() => setTaskSheetSaving(false));
@@ -536,26 +524,23 @@ export function CalendarScreen({
         flattened.push(toDatedTask(taskList, task, taskListIndex, taskIndex));
       }
     }
-    const loadedTaskIds = new Set(flattened.map(getDatedTaskId));
-    for (const task of optimisticDatedTasks) {
-      if (!loadedTaskIds.has(getDatedTaskId(task))) {
-        flattened.push(task);
+    if (optimisticDatedTasks.length > 0) {
+      const loadedTaskIds = new Set(flattened.map(getDatedTaskId));
+      for (const task of optimisticDatedTasks) {
+        if (!loadedTaskIds.has(getDatedTaskId(task))) flattened.push(task);
       }
     }
-    for (const [taskId, { task: override }] of Object.entries(
-      optimisticDatedTaskOverrides,
-    )) {
-      const existingIndex = flattened.findIndex(
-        (task) => getDatedTaskId(task) === taskId,
-      );
-      if (existingIndex >= 0) {
-        flattened.splice(existingIndex, 1);
-      }
-      if (override) {
-        flattened.push(override);
-      }
+    const overrides = Object.values(optimisticDatedTaskOverrides);
+    const visible = overrides.length
+      ? flattened.filter(
+          (task) =>
+            !Object.hasOwn(optimisticDatedTaskOverrides, getDatedTaskId(task)),
+        )
+      : flattened;
+    for (const { task } of overrides) {
+      if (task) visible.push(task);
     }
-    flattened.sort(
+    visible.sort(
       (left, right) =>
         Number(right.task.pinned) - Number(left.task.pinned) ||
         compareStringIds(
@@ -565,7 +550,7 @@ export function CalendarScreen({
         left.taskListIndex - right.taskListIndex ||
         left.taskIndex - right.taskIndex,
     );
-    return flattened;
+    return visible;
   }, [
     optimisticDatedTaskOverrides,
     optimisticDatedTasks,
@@ -938,12 +923,13 @@ export function CalendarScreen({
             submitting={taskSheetSaving}
             error={taskSheetError}
             onSubmit={handleTaskSheetSubmit}
+            reminder={reminder}
             onAddReminder={
               uid
                 ? (draft) => {
                     setTaskSheet(null);
                     setTaskSheetError(null);
-                    setReminderDraft(draft);
+                    setReminderDraft({ ...draft, sourceTaskKey, reminder });
                   }
                 : undefined
             }
@@ -959,15 +945,14 @@ export function CalendarScreen({
         {shownReminderDraft && uid ? (
           <ReminderSheetContent
             key={`${shownReminderDraft.text}:${shownReminderDraft.date}`}
-            reminder={null}
+            reminder={shownReminderDraft.reminder}
             draft={shownReminderDraft}
             language={taskSettings.language}
-            onSubmit={(values) => {
-              writeReminder(uid, null, values);
-              logAppEvent("reminder_create", { repeat: values.repeat.freq });
-              setReminderDraft(null);
-              if (!notificationsEnabled) void enableNotifications();
-            }}
+            uid={uid}
+            onClose={() => setReminderDraft(null)}
+            requestNotifications={
+              notificationsEnabled ? undefined : enableNotifications
+            }
           />
         ) : null}
       </Dialog>

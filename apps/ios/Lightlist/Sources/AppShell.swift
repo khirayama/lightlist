@@ -18,6 +18,7 @@ struct RootView: View {
     @State private var theme: String = UserDefaults.standard.string(forKey: cachedThemeKey) ?? "system"
     @State private var isLoggedIn = Auth.auth().currentUser != nil
     @State private var currentUserId = Auth.auth().currentUser?.uid
+    @StateObject private var remindersStore = RemindersViewModel()
     @StateObject private var settingsStore = SettingsViewModel()
     @State private var authHandle: AuthStateDidChangeListenerHandle?
     @State private var selectedTaskListId: String? = "__initial__"
@@ -156,6 +157,7 @@ struct RootView: View {
         }
         .environmentObject(translations)
         .environmentObject(settingsStore)
+        .environmentObject(remindersStore)
     }
 
     private func applySettings(_ settings: SettingsViewModel.Settings?) {
@@ -341,6 +343,7 @@ struct RootView: View {
         guard authHandle == nil else { return }
         settingsStore.bind(uid: currentUserId, initialLanguage: translations.language)
         TaskListsSource.shared.bind(uid: currentUserId)
+        remindersStore.bind(uid: currentUserId)
         authHandle = Auth.auth().addStateDidChangeListener { _, user in
             Task { @MainActor in
                 let previousUserId = currentUserId
@@ -349,6 +352,7 @@ struct RootView: View {
                 currentUserId = user?.uid
                 settingsStore.bind(uid: user?.uid, initialLanguage: translations.language)
                 TaskListsSource.shared.bind(uid: user?.uid)
+                remindersStore.bind(uid: user?.uid)
                 if uidChanged {
                     if previousUserId != nil {
                         path = AppRoute.initialPath
@@ -371,6 +375,7 @@ struct RootView: View {
     private func stopListening() {
         settingsStore.reset()
         TaskListsSource.shared.bind(uid: nil)
+        remindersStore.bind(uid: nil)
         if let handle = authHandle {
             Auth.auth().removeStateDidChangeListener(handle)
             authHandle = nil

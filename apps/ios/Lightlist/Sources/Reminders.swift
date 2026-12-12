@@ -22,6 +22,7 @@ struct ReminderItem: Identifiable, Equatable {
     let time: String
     let recurrence: ReminderRecurrence
     let taskListId: String?
+    let sourceTaskKey: String?
     let enabled: Bool
     let createdAt: Double
 
@@ -196,7 +197,8 @@ private func decodeReminder(id: String, data: [String: Any]) -> ReminderItem? {
     else { return nil }
     return ReminderItem(
         id: id, text: text, date: date, time: time, recurrence: recurrence,
-        taskListId: (data["taskListId"] as? String).flatMap { isSafeId($0) ? $0 : nil }, enabled: enabled,
+        taskListId: (data["taskListId"] as? String).flatMap { isSafeId($0) ? $0 : nil }, sourceTaskKey: data["sourceTaskKey"] as? String,
+        enabled: enabled,
         createdAt: createdAt)
 }
 
@@ -258,7 +260,12 @@ nonisolated private func reportWriteFailure(_ error: Error?) {
     Task { @MainActor in SyncFailureCenter.shared.report() }
 }
 
-func saveReminder(uid: String, reminder: ReminderItem?, values: ReminderValues) {
+func deleteReminder(_ reminder: ReminderItem) {
+    Firestore.firestore().collection("reminders").document(reminder.id).delete(completion: reportWriteFailure)
+    logAppEvent("reminder_delete")
+}
+
+func saveReminder(uid: String, reminder: ReminderItem?, values: ReminderValues, sourceTaskKey: String? = nil) {
     logAppEvent(reminder == nil ? "reminder_create" : "reminder_update", ["repeat": values.recurrence.freq])
     let collection = Firestore.firestore().collection("reminders")
     let now = nowMillis()
@@ -278,6 +285,7 @@ func saveReminder(uid: String, reminder: ReminderItem?, values: ReminderValues) 
         collection.document(reminder.id).updateData(fields, completion: reportWriteFailure)
         return
     }
+    fields["sourceTaskKey"] = sourceTaskKey
     fields["ownerUid"] = uid
     fields["enabled"] = true
     fields["nextFireAt"] = NSNull()
@@ -309,7 +317,15 @@ extension View {
 
 @MainActor
 final class RemindersViewModel: ObservableObject {
-    @Published private(set) var reminders: [ReminderItem] = []
+    @Published private(set) var reminders: [ReminderItem] = [] {
+        didSet {
+            byTask = [:]
+            for reminder in reminders {
+                if let key = reminder.sourceTaskKey { byTask[key] = reminder }
+            }
+        }
+    }
+    private(set) var byTask: [String: ReminderItem] = [:]
     @Published private(set) var status: LoadStatus = .idle
     private var listener: ListenerRegistration?
     private var currentUid: String?
@@ -362,7 +378,19 @@ final class RemindersViewModel: ObservableObject {
     }
 }
 
-struct ReminderDraft: Hashable, Identifiable {
+struct ReminderBell: View {
+    @EnvironmentObject var translations: Translations
+    let reminder: ReminderItem?
+    var body: some View {
+        if let reminder, reminder.enabled && !reminder.isPast {
+            Image(systemName: "bell").accessibilityLabel(translations.t("reminders.title"))
+        }
+    }
+}
+
+struct ReminderDraft: Identifiable {
+    let sourceTaskKey: String
+    let reminder: ReminderItem?
     let id = UUID()
     let text: String
     let date: String
@@ -390,7 +418,7 @@ struct RemindersView: View {
     @EnvironmentObject private var settingsViewModel: SettingsViewModel
     let currentUserId: String?
     var showsBackButton = true
-    @StateObject private var viewModel = RemindersViewModel()
+    @EnvironmentObject private var viewModel: RemindersViewModel
     @StateObject private var taskListsViewModel = OrderedTaskListViewModel<TaskListSummary>(mapper: mapTaskListSummary)
     @State private var editTarget: ReminderEditTarget? = nil
     @State private var errorMessage: String? = nil
@@ -438,11 +466,9 @@ struct RemindersView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(showsBackButton ? .visible : .hidden, for: .navigationBar)
         .onAppear {
-            viewModel.bind(uid: currentUserId)
             taskListsViewModel.bind(uid: currentUserId)
         }
         .onChange(of: currentUserId) { _, nextUid in
-            viewModel.bind(uid: nextUid)
             taskListsViewModel.bind(uid: nextUid)
         }
         .sheet(item: $editTarget) { target in
@@ -452,9 +478,7 @@ struct RemindersView: View {
                 onSubmit: { values in submit(target: target, values: values) },
                 onDelete: {
                     if let reminder = target.reminder {
-                        Firestore.firestore().collection("reminders").document(reminder.id)
-                            .delete(completion: reportWriteFailure)
-                        logAppEvent("reminder_delete")
+                        deleteReminder(reminder)
                     }
                     editTarget = nil
                 },

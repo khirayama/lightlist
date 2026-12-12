@@ -274,7 +274,9 @@ final class CalendarViewModel: OrderedTaskListViewModel<TaskListDetail> {
         }
         let sourceTasks = displayedTasks(for: sourceTaskList)
         let targetTasks = displayedTasks(for: targetTaskList)
-        guard let currentTask = sourceTasks.first(where: { $0.id == task.taskId }) else {
+        guard let currentTask = sourceTasks.first(where: { $0.id == task.taskId }),
+            !targetTasks.contains(where: { $0.id == task.taskId })
+        else {
             return fail(translations, onFailure)
         }
         let input = resolveTaskSheetInput(
@@ -366,6 +368,7 @@ enum CalendarTaskRowMetrics {
 }
 
 struct CalendarTaskRow: View {
+    @EnvironmentObject private var reminders: RemindersViewModel
     @EnvironmentObject var translations: Translations
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let task: CalendarTask
@@ -438,9 +441,12 @@ struct CalendarTaskRow: View {
                             }
                             onSelectDate()
                         } label: {
-                            Text(calendarTaskDateLabel(dateValue, language: translations.language))
-                                .font(AppTypography.caption)
-                                .foregroundStyle(AppPalette.subtleText)
+                            HStack(spacing: 4) {
+                                Text(calendarTaskDateLabel(dateValue, language: translations.language))
+                                ReminderBell(reminder: reminders.byTask[task.id])
+                            }
+                            .font(AppTypography.caption)
+                            .foregroundStyle(AppPalette.subtleText)
                         }
                         .buttonStyle(.plain)
                     }
@@ -506,6 +512,7 @@ struct CalendarDateGroup: Identifiable {
 }
 
 struct CalendarTaskSheet: View {
+    let sourceTaskKey: String?
     enum Mode {
         case add
         case edit
@@ -520,18 +527,20 @@ struct CalendarTaskSheet: View {
             _ taskListId: String, _ text: String, _ pinned: Bool, _ dateStr: String, _ onSuccess: @escaping @MainActor @Sendable () -> Void,
             _ onFailure: @escaping @MainActor @Sendable () -> Void
         ) -> Void
-    var onSubmitReminder: ((ReminderValues) -> Void)? = nil
+    var onSubmitReminder: ((ReminderDraft, ReminderValues) -> Void)? = nil
     @Binding var errorMessage: String?
     @State private var taskListId: String
     @State private var text: String
     @State private var pinned: Bool
     @State private var selectedDate: Date?
     @State private var isSubmitting = false
+    @EnvironmentObject private var reminders: RemindersViewModel
     @State private var reminderDraft: ReminderDraft? = nil
     @FocusState private var isTextFieldFocused: Bool
 
     init(
         mode: Mode,
+        sourceTaskKey: String? = nil,
         taskLists: [TaskListDetail],
         initialTaskListId: String?,
         initialText: String,
@@ -543,9 +552,10 @@ struct CalendarTaskSheet: View {
                 _ taskListId: String, _ text: String, _ pinned: Bool, _ dateStr: String,
                 _ onSuccess: @escaping @MainActor @Sendable () -> Void, _ onFailure: @escaping @MainActor @Sendable () -> Void
             ) -> Void,
-        onSubmitReminder: ((ReminderValues) -> Void)? = nil
+        onSubmitReminder: ((ReminderDraft, ReminderValues) -> Void)? = nil
     ) {
         self.mode = mode
+        self.sourceTaskKey = sourceTaskKey
         self.taskLists = taskLists
         self._errorMessage = errorMessage
         self.onSubmit = onSubmit
@@ -617,9 +627,11 @@ struct CalendarTaskSheet: View {
                         selectedDate = date
                     }
 
-                    if mode == .edit, onSubmitReminder != nil {
-                        AddReminderButton {
+                    if let sourceTaskKey, onSubmitReminder != nil {
+                        let reminder = reminders.byTask[sourceTaskKey]
+                        AddReminderButton(editing: reminder != nil) {
                             reminderDraft = ReminderDraft(
+                                sourceTaskKey: sourceTaskKey, reminder: reminder,
                                 text: text.trimmingCharacters(in: .whitespacesAndNewlines),
                                 date: selectedDate.map { formatTaskInputDate($0) } ?? ""
                             )
@@ -659,11 +671,14 @@ struct CalendarTaskSheet: View {
         .presentationCornerRadius(28)
         .sheet(item: $reminderDraft) { draft in
             ReminderEditorSheet(
-                reminder: nil,
+                reminder: draft.reminder,
                 draft: draft,
                 taskLists: taskLists.map(\.summary),
-                onSubmit: { values in onSubmitReminder?(values) },
-                onDelete: {},
+                onSubmit: { values in onSubmitReminder?(draft, values) },
+                onDelete: {
+                    if let reminder = draft.reminder { deleteReminder(reminder) }
+                    reminderDraft = nil
+                },
                 onCancel: { reminderDraft = nil }
             )
             .environmentObject(translations)
@@ -810,6 +825,7 @@ struct CalendarScreenView: View {
             .sheet(item: $editingTask) { task in
                 CalendarTaskSheet(
                     mode: .edit,
+                    sourceTaskKey: task.id,
                     taskLists: viewModel.taskLists,
                     initialTaskListId: task.taskListId,
                     initialText: task.text,
@@ -831,15 +847,15 @@ struct CalendarScreenView: View {
                             onFailure: onFailure
                         )
                     },
-                    onSubmitReminder: currentUserId == nil ? nil : { submitReminder($0) }
+                    onSubmitReminder: currentUserId == nil ? nil : { submitReminder($0, $1) }
                 )
             }
             .reminderNotificationAlert($reminderNotificationError)
     }
 
-    private func submitReminder(_ values: ReminderValues) {
+    private func submitReminder(_ draft: ReminderDraft, _ values: ReminderValues) {
         guard let uid = currentUserId else { return }
-        saveReminder(uid: uid, reminder: nil, values: values)
+        saveReminder(uid: uid, reminder: draft.reminder, values: values, sourceTaskKey: draft.sourceTaskKey)
         editingTask = nil
         guard settingsViewModel.settings.map({ !$0.notifyReminders }) ?? false else { return }
         Task { @MainActor in

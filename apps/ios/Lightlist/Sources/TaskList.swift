@@ -219,7 +219,7 @@ struct DetailPagerContent: View {
     let autoSort: Bool
     let showsIndicator: Bool
     let ignoresSafeAreaBackground: Bool
-    let onSubmitReminder: (ReminderValues) -> Void
+    let onSubmitReminder: (ReminderDraft, ReminderValues) -> Void
 
     var body: some View {
         let reminderTaskLists = taskLists.map(\.summary)
@@ -372,9 +372,9 @@ struct TaskListDetailPagerBody: View {
         }
     }
 
-    private func submitReminder(_ values: ReminderValues) {
+    private func submitReminder(_ draft: ReminderDraft, _ values: ReminderValues) {
         guard let uid = currentUserId else { return }
-        saveReminder(uid: uid, reminder: nil, values: values)
+        saveReminder(uid: uid, reminder: draft.reminder, values: values, sourceTaskKey: draft.sourceTaskKey)
         guard settingsViewModel.settings.map({ !$0.notifyReminders }) ?? false else { return }
         Task { @MainActor in
             if let messageKey = await enableNotificationPreference(uid: uid, preference: "notifyReminders") {
@@ -576,12 +576,13 @@ struct TaskListDetailPage: View {
     let allowsTaskListDeletion: Bool
     let allowsShareCodeManagement: Bool
     let reminderTaskLists: [TaskListSummary]
-    let onSubmitReminder: ((ReminderValues) -> Void)?
+    let onSubmitReminder: ((ReminderDraft, ReminderValues) -> Void)?
     @FocusState.Binding var focusedNewTaskListId: String?
     @State private var newTaskText = ""
     @State private var editingTaskId: String? = nil
     @State private var editingText: String = ""
     @State private var actionSheetState: ActionSheetState? = nil
+    @EnvironmentObject private var reminders: RemindersViewModel
     @State private var reminderDraft: ReminderDraft? = nil
     @State private var showDeleteCompletedAlert = false
     @State private var draggingTaskId: String? = nil
@@ -615,7 +616,7 @@ struct TaskListDetailPage: View {
         allowsTaskListDeletion: Bool = true,
         allowsShareCodeManagement: Bool = true,
         reminderTaskLists: [TaskListSummary] = [],
-        onSubmitReminder: ((ReminderValues) -> Void)? = nil
+        onSubmitReminder: ((ReminderDraft, ReminderValues) -> Void)? = nil
     ) {
         self.reminderTaskLists = reminderTaskLists
         self.onSubmitReminder = onSubmitReminder
@@ -1090,10 +1091,13 @@ struct TaskListDetailPage: View {
 
             VStack(alignment: .leading, spacing: 0) {
                 if !task.date.isEmpty {
-                    Text(formatDateDisplay(task.date))
-                        .font(AppTypography.caption)
-                        .foregroundStyle(mutedTextColor)
-                        .padding(.bottom, TaskListDetailMetrics.taskDateBottomSpacing)
+                    HStack(spacing: 4) {
+                        Text(formatDateDisplay(task.date))
+                        if onSubmitReminder != nil { ReminderBell(reminder: reminders.byTask["\(taskList.id):\(task.id)"]) }
+                    }
+                    .font(AppTypography.caption)
+                    .foregroundStyle(mutedTextColor)
+                    .padding(.bottom, TaskListDetailMetrics.taskDateBottomSpacing)
                 }
 
                 Group {
@@ -1567,8 +1571,10 @@ struct TaskListDetailPage: View {
                     commitDate(task, dateStr: date.map { formatTaskInputDate($0) } ?? "") { actionSheetState = nil }
                 }
                 if onSubmitReminder != nil {
-                    AddReminderButton {
-                        reminderDraft = ReminderDraft(text: trimmedText, date: task.date)
+                    let key = "\(taskList.id):\(task.id)"
+                    let reminder = reminders.byTask[key]
+                    AddReminderButton(editing: reminder != nil) {
+                        reminderDraft = ReminderDraft(sourceTaskKey: key, reminder: reminder, text: trimmedText, date: task.date)
                     }
                 }
             }
@@ -1578,14 +1584,17 @@ struct TaskListDetailPage: View {
             .modifier(FittedSheetModifier())
             .sheet(item: $reminderDraft) { draft in
                 ReminderEditorSheet(
-                    reminder: nil,
+                    reminder: draft.reminder,
                     draft: draft,
                     taskLists: reminderTaskLists,
                     onSubmit: { values in
-                        onSubmitReminder?(values)
+                        onSubmitReminder?(draft, values)
                         actionSheetState = nil
                     },
-                    onDelete: {},
+                    onDelete: {
+                        if let reminder = draft.reminder { deleteReminder(reminder) }
+                        reminderDraft = nil
+                    },
                     onCancel: { reminderDraft = nil }
                 )
                 .environmentObject(translations)
@@ -1985,6 +1994,7 @@ struct TaskListMenu: View {
 }
 
 struct AddReminderButton: View {
+    let editing: Bool
     @EnvironmentObject var translations: Translations
     let action: () -> Void
 
@@ -1993,7 +2003,7 @@ struct AddReminderButton: View {
             HStack(spacing: 8) {
                 Image(systemName: "bell")
                     .accessibilityHidden(true)
-                Text(translations.t("reminders.add"))
+                Text(translations.t(editing ? "reminders.edit" : "reminders.add"))
             }
         }
         .buttonStyle(AppButtonStyle(variant: .ghost))

@@ -32,7 +32,7 @@
 
 - 実装はドメイン（責務）単位のファイルに分ける。目安は 1 ファイル 2,000 行以下で、1 コンポーネント 1 ファイルや汎用 util ファイルのような細分化はしない。依存は下位から上位への一方向にし、循環させない。
 - 分割の単位と名前は 3 プラットフォームで揃え、Web の対応先をファイル名で引けるようにする（Web の一覧は `apps/web/AGENTS.md`）。
-- ファイル間の移動は挙動の変更と同じコミットに混ぜず、移動だけのコミットにする。
+- ファイル間の移動は挙動の変更と同じコミットに混ぜず、移動だけのコミットにして、そのハッシュを `.git-blame-ignore-revs` に追記する（手元の `git blame` は `git config blame.ignoreRevsFile .git-blame-ignore-revs` で反映される）。
 - `scripts/` は Node.js の標準モジュールだけで動くものに限る（ルートに `package.json` / `node_modules` を置かないため）。npm の依存が必要なスクリプトは `apps/web/scripts/` に置く。
 - `.gitignore` はルートに共通生成物、`apps/<app>/.gitignore` に app 固有の生成物だけを置く。
 - 識別子: iOS bundle ID は `app.lightlist.ios`、Android applicationId・namespace・Kotlin package は `com.lightlist.app`。本番ドメインは `https://lightlist.app/`（`lightlist.com` は使わない）。Firebase project は dev `lightlist-dev` / prod `lightlist-prod-b0269`。

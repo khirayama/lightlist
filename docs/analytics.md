@@ -6,7 +6,7 @@
 
 - PII（メールアドレス、共有コード等）はイベント名・パラメータに含めない。
 - イベント一覧は helper の定義数ではなく、現行 UI から実際に送信されるものだけを記載する。
-- 開発時はデバッグ出力する（Web `console.log` / iOS `Logger` / Android `Log.d`）。
+- 開発時はデバッグ出力する（Web `console.log` / iOS `Logger` / Android `Log.d`）。Web のイベントログにはイベント名とパラメータ名だけを出力し、例外ログには操作名とエラー分類だけを出力する。
 - Web は Firebase App 初期化済みかつ `firebase/analytics` が利用可能な環境でのみ送信する。
 - Web は `send_page_view: false` で Analytics を初期化し、自動 `page_view` を送らない。`page_view` の `page_location` に共有コード、`page_title` に共有リスト名が入り、上の PII 禁止に反するため。
 

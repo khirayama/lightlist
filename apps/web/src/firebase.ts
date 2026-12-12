@@ -1,6 +1,6 @@
 import type { Root } from "react-dom/client";
 import type { TFunction } from "i18next";
-import { getApps, initializeApp } from "firebase/app";
+import { FirebaseError, getApps, initializeApp } from "firebase/app";
 import type { FirebaseApp } from "firebase/app";
 import type { Analytics } from "firebase/analytics";
 import {
@@ -31,7 +31,7 @@ import type {
   SnapshotMetadata,
 } from "firebase/firestore";
 import { type Settings, isRecord } from "./model";
-import { isCodedError, resolveErrorMessage } from "./i18n";
+import { resolveErrorMessage } from "./i18n";
 
 export type User = {
   uid: string;
@@ -400,7 +400,7 @@ export const log = async (
 ) => {
   try {
     if (import.meta.env.DEV) {
-      console.log("[analytics]", eventName, params ?? {});
+      console.log("[analytics]", eventName, Object.keys(params ?? {}));
     }
     const analytics = await getAnalyticsInstance();
     if (!analytics) return;
@@ -408,7 +408,7 @@ export const log = async (
     logEvent(analytics, eventName, params);
   } catch (error) {
     if (import.meta.env.DEV) {
-      console.warn("[analytics] unavailable", error);
+      console.warn("[analytics] unavailable", getErrorCategory(error));
     }
   }
 };
@@ -418,15 +418,29 @@ export const logAppEvent = (
   params?: Record<string, unknown>,
 ) => log(`app_${eventName}`, params);
 
-const getErrorCategory = (error: unknown): string =>
-  isCodedError(error)
-    ? error.code
-    : error instanceof Error && error.name
-      ? error.name
-      : "unknown";
+const getErrorCategory = (error: unknown): string => {
+  if (error instanceof FirebaseError) return error.code;
+  if (error instanceof DOMException) {
+    switch (error.name) {
+      case "AbortError":
+      case "NotAllowedError":
+      case "QuotaExceededError":
+      case "SecurityError":
+      case "TimeoutError":
+        return error.name;
+      default:
+        return "DOMException";
+    }
+  }
+  if (error instanceof TypeError) return "TypeError";
+  if (error instanceof RangeError) return "RangeError";
+  if (error instanceof SyntaxError) return "SyntaxError";
+  if (error instanceof ReferenceError) return "ReferenceError";
+  return error instanceof Error ? "Error" : "unknown";
+};
 
 export const reportError = (operation: string, error: unknown) => {
-  console.error(`[${operation}]`, error);
+  console.error(`[${operation}]`, getErrorCategory(error));
   void logException(operation, error);
 };
 

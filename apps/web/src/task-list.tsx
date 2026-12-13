@@ -8,12 +8,13 @@ import {
   useDeferredValue,
   memo,
   useLayoutEffect,
+  lazy,
+  Suspense,
 } from "react";
 import type { MouseEvent } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import clsx from "clsx";
 import { useTranslation } from "react-i18next";
-import { QRCodeSVG } from "qrcode.react";
 import { Command as CommandPrimitive } from "cmdk";
 import { DragDropProvider } from "@dnd-kit/react";
 import type { DragEndEvent, DragStartEvent } from "@dnd-kit/react";
@@ -223,8 +224,8 @@ function TaskItemComponent({
       {canEdit ? (
         <button
           ref={handleRef}
-          title={t("pages.tasklist.dragHint")}
-          aria-label={t("pages.tasklist.dragHint")}
+          title={t("app.dragHint")}
+          aria-label={t("app.dragHint")}
           type="button"
           onPointerDown={(event) => {
             if (event.pointerType === "mouse" && event.button !== 0) return;
@@ -348,6 +349,10 @@ function TaskItemComponent({
   );
 }
 
+// 共有 QR は共有 sheet を開くまで使わないため別 chunk にする
+const QRCodeSVG = lazy(() =>
+  import("qrcode.react").then((module) => ({ default: module.QRCodeSVG })),
+);
 const TaskItem = memo(TaskItemComponent);
 
 function AllTasksCompletedNotice({ animate }: { animate: boolean }) {
@@ -602,15 +607,19 @@ function ShareTaskListDialog({
                   <span className="ll-field-label">
                     {t("taskList.shareQrCode")}
                   </span>
-                  <QRCodeSVG
-                    value={shareUrl}
-                    size={192}
-                    marginSize={4}
-                    bgColor="#FFFFFF"
-                    fgColor="#111827"
-                    title={t("taskList.shareQrCode")}
-                    className="ll-block ll-rounded-lg ll-bg-white ll-p-3"
-                  />
+                  <Suspense
+                    fallback={<div className="ll-share-qr-placeholder" />}
+                  >
+                    <QRCodeSVG
+                      value={shareUrl}
+                      size={192}
+                      marginSize={4}
+                      bgColor="#FFFFFF"
+                      fgColor="#111827"
+                      title={t("taskList.shareQrCode")}
+                      className="ll-block ll-rounded-lg ll-bg-white ll-p-3"
+                    />
+                  </Suspense>
                 </div>
               ) : null}
               {shareCode && shareUrl ? (
@@ -1689,7 +1698,7 @@ function TaskListCardComponent({
       >
         {shownReminderDraft && uid ? (
           <ReminderSheetContent
-            key={`${shownReminderDraft.text}:${shownReminderDraft.date}`}
+            key={shownReminderDraft.sourceTaskKey}
             reminder={shownReminderDraft.reminder}
             draft={shownReminderDraft}
             language={resolvedTaskSettings.language}

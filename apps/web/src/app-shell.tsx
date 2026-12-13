@@ -6,8 +6,10 @@ import {
   useMemo,
   useLayoutEffect,
   startTransition,
+  lazy,
+  Suspense,
 } from "react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import clsx from "clsx";
 import { useTranslation } from "react-i18next";
 import { DragDropProvider } from "@dnd-kit/react";
@@ -81,7 +83,6 @@ import {
   readTaskActionHistoryState,
   toAppUrl,
 } from "./routes";
-import { LicensesView, SettingsView } from "./settings";
 
 const LAST_TASK_LIST_STORAGE_KEY_PREFIX = "lightlist.lastTaskList.";
 
@@ -322,9 +323,38 @@ type SidebarProps = {
   onSelectTaskList: (taskListId: string) => void;
   onCloseDrawer: () => void;
   onOpenSettings: () => void;
+  onHideSidebar?: () => void;
   onCreateList: (name: string, background: string | null) => Promise<string>;
   onJoinList: (code: string) => Promise<void>;
 };
+
+// 設定画面は起動時の描画に不要なため別 chunk にし、mount 後に先読みする
+const loadSettings = () => import("./settings");
+const LazySettingsView = lazy(() =>
+  loadSettings().then((module) => ({ default: module.SettingsView })),
+);
+const LazyLicensesView = lazy(() =>
+  loadSettings().then((module) => ({ default: module.LicensesView })),
+);
+
+const SettingsView = (props: ComponentProps<typeof LazySettingsView>) => (
+  <Suspense fallback={null}>
+    <LazySettingsView {...props} />
+  </Suspense>
+);
+
+const LicensesView = (props: ComponentProps<typeof LazyLicensesView>) => (
+  <Suspense fallback={null}>
+    <LazyLicensesView {...props} />
+  </Suspense>
+);
+
+const SIDEBAR_ID = "ll-sidebar";
+const SIDEBAR_HIDE_BUTTON_ID = "ll-sidebar-hide";
+const SIDEBAR_SHOW_BUTTON_ID = "ll-sidebar-show";
+
+const focusAfterRender = (id: string) =>
+  requestAnimationFrame(() => document.getElementById(id)?.focus());
 
 function TaskListSidebarPanel({
   hasTaskLists,
@@ -339,6 +369,7 @@ function TaskListSidebarPanel({
   onSelectTaskList,
   onCloseDrawer,
   onOpenSettings,
+  onHideSidebar,
   onCreateList,
   onJoinList,
 }: SidebarProps) {
@@ -442,21 +473,42 @@ function TaskListSidebarPanel({
             />
             {t("title")}
           </span>
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            title={t("settings.title")}
-            aria-label={t("settings.title")}
-            aria-current={settingsActive ? "page" : undefined}
-            className={clsx(ICON_BUTTON_CLASS, "ll-sidebar-settings")}
-          >
-            <AppIcon
-              name="settings"
-              size={22}
-              aria-hidden="true"
-              focusable="false"
-            />
-          </button>
+          <div className="ll-sidebar-actions">
+            {onHideSidebar ? (
+              <button
+                type="button"
+                id={SIDEBAR_HIDE_BUTTON_ID}
+                onClick={onHideSidebar}
+                title={t("app.sidebarHide")}
+                aria-label={t("app.sidebarHide")}
+                aria-expanded="true"
+                aria-controls={SIDEBAR_ID}
+                className={clsx(ICON_BUTTON_CLASS, "ll-sidebar-toggle")}
+              >
+                <AppIcon
+                  name="menu-open"
+                  size={22}
+                  aria-hidden="true"
+                  focusable="false"
+                />
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              title={t("settings.title")}
+              aria-label={t("settings.title")}
+              aria-current={settingsActive ? "page" : undefined}
+              className={clsx(ICON_BUTTON_CLASS, "ll-sidebar-settings")}
+            >
+              <AppIcon
+                name="settings"
+                size={22}
+                aria-hidden="true"
+                focusable="false"
+              />
+            </button>
+          </div>
         </div>
       </DrawerHeader>
 
@@ -689,6 +741,10 @@ function AppShellContent() {
   const [selectedTaskListId, setSelectedTaskListId] = useState<string | null>(
     startupTaskListSnapshot?.id ?? null,
   );
+  const [isSidebarHidden, setIsSidebarHidden] = useState(false);
+  useEffect(() => {
+    void loadSettings().catch(() => {});
+  }, []);
   const [focusedNewTaskListId, setFocusedNewTaskListId] = useState<
     string | null
   >(null);
@@ -1257,6 +1313,14 @@ function AppShellContent() {
       onSelectTaskList={(taskListId) => openTaskList(taskListId, "push")}
       onCloseDrawer={() => {}}
       onOpenSettings={() => openView("settings", "push")}
+      onHideSidebar={
+        isWideLayout
+          ? () => {
+              setIsSidebarHidden(true);
+              focusAfterRender(SIDEBAR_SHOW_BUTTON_ID);
+            }
+          : undefined
+      }
       onCreateList={async (name, background) => {
         setError(null);
         const newTaskListId = await createTaskList(name, background);
@@ -1565,8 +1629,39 @@ function AppShellContent() {
           isWideLayout ? "ll-flex-row ll-items-start" : "ll-flex-col",
         )}
       >
-        {isWideLayout ? (
-          <aside className="ll-sticky ll-top-0 ll-w-360px ll-max-w-420px ll-shrink-0b ll-self-stretch">
+        {isWideLayout && isSidebarHidden ? (
+          <div
+            data-colored-background={
+              currentView === "detail" && isDetailOnColoredBackground
+                ? "true"
+                : undefined
+            }
+          >
+            <button
+              type="button"
+              id={SIDEBAR_SHOW_BUTTON_ID}
+              onClick={() => {
+                setIsSidebarHidden(false);
+                focusAfterRender(SIDEBAR_HIDE_BUTTON_ID);
+              }}
+              title={t("app.sidebarShow")}
+              aria-label={t("app.sidebarShow")}
+              aria-expanded="false"
+              aria-controls={SIDEBAR_ID}
+              className={clsx(
+                ICON_BUTTON_CLASS,
+                "ll-sidebar-toggle ll-sidebar-show",
+              )}
+            >
+              <AppIcon name="menu" aria-hidden="true" focusable="false" />
+            </button>
+          </div>
+        ) : null}
+        {isWideLayout && !isSidebarHidden ? (
+          <aside
+            id={SIDEBAR_ID}
+            className="ll-sticky ll-top-0 ll-w-360px ll-max-w-420px ll-shrink-0b ll-self-stretch"
+          >
             <div className="ll-flex ll-h-full ll-flex-col ll-overflow-y-auto ll-bg-white-b ll-p-4 ll-safe-pb-4 ll-dark-bg-gray-900b">
               {error ? (
                 <Alert variant="error" className="ll-mb-3">

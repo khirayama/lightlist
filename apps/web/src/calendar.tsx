@@ -944,7 +944,7 @@ export function CalendarScreen({
       >
         {shownReminderDraft && uid ? (
           <ReminderSheetContent
-            key={`${shownReminderDraft.text}:${shownReminderDraft.date}`}
+            key={shownReminderDraft.sourceTaskKey}
             reminder={shownReminderDraft.reminder}
             draft={shownReminderDraft}
             language={taskSettings.language}

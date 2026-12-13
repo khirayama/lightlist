@@ -349,6 +349,7 @@ export function OfflineNotice() {
 
 export type AppIconName =
   | "menu"
+  | "menu-open"
   | "edit"
   | "share"
   | "calendar-today"
@@ -369,6 +370,8 @@ export type AppIconName =
 
 const ICON_PATHS: Record<AppIconName, string | string[]> = {
   menu: "M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z",
+  "menu-open":
+    "M3 18h13v-2H3v2zm0-5h10v-2H3v2zm0-7v2h13V6H3zm18 9.59L17.42 12 21 8.41 19.59 7l-5 5 5 5L21 15.59z",
   edit: "M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM5.92 19H5v-.92l9.06-9.06.92.92L5.92 19zM20.71 5.63l-2.34-2.34c-.2-.2-.45-.29-.71-.29s-.51.1-.7.29l-1.83 1.83 3.75 3.75 1.83-1.83c.39-.39.39-1.02 0-1.41z",
   share:
     "M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92c0-1.61-1.31-2.92-2.92-2.92zM18 4c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zM6 13c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm12 7.02c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1z",
@@ -443,7 +446,10 @@ export const AppIcon = ({
   const isArray = Array.isArray(paths);
   const isRtl = document.documentElement.dir.toLowerCase() === "rtl";
   const shouldMirrorArrow =
-    (name === "arrow-back" || name === "chevron-right") && isRtl;
+    (name === "arrow-back" ||
+      name === "chevron-right" ||
+      name === "menu-open") &&
+    isRtl;
   const style = props.style as SVGProps<SVGSVGElement>["style"];
 
   return (

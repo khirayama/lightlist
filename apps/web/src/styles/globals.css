@@ -353,12 +353,31 @@
     flex-shrink: 0;
   }
 
-  .ll-sidebar-settings {
+  .ll-sidebar-settings,
+  .ll-sidebar-toggle {
     color: #4b5563;
   }
 
-  .dark .ll-sidebar-settings:not([data-colored-background] *) {
+  .dark .ll-sidebar-settings:not([data-colored-background] *),
+  .dark .ll-sidebar-toggle:not([data-colored-background] *) {
     color: #d1d5db;
+  }
+
+  .ll-share-qr-placeholder {
+    width: 216px;
+    height: 216px;
+  }
+
+  .ll-sidebar-actions {
+    display: flex;
+    align-items: center;
+  }
+
+  .ll-sidebar-show {
+    position: fixed;
+    z-index: 30;
+    top: calc(env(safe-area-inset-top) + 0.5rem);
+    inset-inline-start: calc(env(safe-area-inset-left) + 0.5rem);
   }
 
   .ll-sidebar-settings[aria-current="page"] {

@@ -11,6 +11,9 @@
 - Android は Material 3 の `Button` 系・`IconButton`・`OutlinedTextField`・`AlertDialog`・`Switch`・`CenterAlignedTopAppBar`・ドラッグハンドル付き `ModalBottomSheet` を、アプリの配色と角丸で使う。
 - タスク本文のインライン編集は 3 プラットフォームとも複数行で表示し、折り返して表示していた本文を編集時に 1 行へ潰さない。改行は入力できず、Enter / 完了キー / フォーカス外れで確定し、ハードウェアキーボードの Escape で変更を破棄して終了する。確定後の本文・日付・ピンがすべて空相当ならタスクを削除し、日付またはピンが残る場合は本文が空のタスクとして残す。編集開始時はキャレットを本文末尾に置き、全選択にしない。
 - iOS / Android の tablet regular 幅と Web の wide layout は、左のサイドバーにタスクリスト一覧と主要操作、右ペインにタスクリスト詳細・カレンダー・設定を表示する。詳細のページャーとサイドバーの選択状態は双方向に同期する。切り替えは画面幅で判定する（Web は 1024px 以上、Android は 840dp 以上、iOS は horizontal size class が regular かつ 840pt 以上）。それより狭い幅（iPad の縦画面を含む）は compact layout とし、一覧からの push と標準の戻る操作で移動する。
+- 分割画面・回転・ウィンドウサイズの変更で compact と tablet / wide を行き来しても、表示中の画面（タスクリスト詳細の選択中リスト・カレンダー・リマインダー・設定）を引き継ぐ（iOS `syncNavigation`、Android は compact の back stack と tablet のペイン選択を共通の状態 `AppNavigationState` に保つ）。
+- tablet / wide のサイドバーは、ヘッダーの設定ボタンの前に置く「サイドバーを隠す」（`app.sidebarHide`）で隠せ、隠している間は本文ペインの開始側上端に「サイドバーを表示」（`app.sidebarShow`）を重ねる。アイコンは Web / Android が Material の menu open / menu、iOS が SF Symbols の `sidebar.leading` で、iOS は標準のショートカット Control-Command-S でも開閉する。開閉状態は端末に保存せず、画面ごとの状態として扱う。背景色付きのタスクリスト詳細に重ねるボタンは、その領域と同じ light の配色で描く。
+- Android の tablet 幅はシステムの戻る操作でペインの移動を遡る。サイドバーからカレンダー・リマインダー・設定を開いた後の戻るはタスクリスト詳細へ、カレンダーからタスクリストを開いた後の戻るはカレンダーへ戻り、タスクリスト詳細で戻るとアプリを閉じる。
 
 ## キーボード操作
 
@@ -24,11 +27,11 @@
 
 - Web / iOS / Android は WCAG 2.2 AA 相当を満たす。文字は 4.5:1、識別に必要なアイコン・枠線・状態表示は 3:1 以上のコントラストを、light / dark とタスクリスト背景色のすべての組み合わせで確保する。
 - 完了タスクは行全体を薄くせず、本文の muted 色 + 取り消し線と塗りつぶしたトグル円で表す。
-- スクリーンリーダーでは、完了トグルをタスク本文を名前に持つチェック操作として読み上げ、完了 / 未完了の状態を伝える。アイコンだけの操作（カレンダー行の編集など）は操作名 + タスク本文を名前にし、テキスト付きボタン内の装飾アイコンは読み上げ対象から外す。
+- スクリーンリーダーでは、完了トグルをタスク本文を名前に持つチェック操作として読み上げ、完了 / 未完了の状態を伝える（Web は checkbox、Android は `Role.Checkbox` + `toggleableState`、iOS は `accessibilityRepresentation` の `Toggle`）。設定値などの単一選択の選択肢は、選択状態を持つラジオ操作として読み上げる（Android の選択 dialog は `RadioButton` + `selectableGroup`、iOS は標準の `Picker`）。アイコンだけの操作（カレンダー行の編集など）は操作名 + タスク本文を名前にし、テキスト付きボタン内の装飾アイコンは読み上げ対象から外す。
 - ページャーのインジケータの各ドットはタスクリスト名 + 位置（`a11y.listPosition`）と選択状態を、カレンダーの日セルは日付 + 当日・タスクあり（`a11y.today` / `a11y.hasTasks`）と選択状態を読み上げる。画面・セクションの見出しは見出しとして公開する。
 - Web は画面ごとに「画面名 - Lightlist」の文書タイトルを付け、すべてのページに skip link の遷移先となる main 領域を置く。
 - 操作対象の最小サイズは 24 × 24 以上とし、タスク行の操作は iOS 44pt / Android・Web 48 を維持する。
-- 文字サイズの拡大（Web のブラウザ拡大、iOS の Dynamic Type、Android の font scale）で文字を切らず、行の高さを伸ばして表示する。
+- 文字サイズの拡大（Web のブラウザ拡大、iOS の Dynamic Type、Android の font scale）で文字を切らず、行の高さを伸ばして表示する。iOS の SF Symbols も本文と一緒に拡大し（`appIconFont`）、固定サイズの操作領域からはみ出さないよう xxxLarge で頭打ちにする。
 
 ## 空状態・全完了・読み込み
 
@@ -166,7 +169,7 @@ Web の parser を正本とし、iOS / Android も対応言語・数字正規化
 - 設定 `startupView` で、画面指定のない通常起動時の初期画面を切り替える。`taskList`（既定。選択中または先頭タスクリストの詳細）/ `calendar` / `taskLists`（タスクリスト一覧）。
 - どの選択肢でも戻る階層の root はタスクリスト一覧とする（Web は history stack、iOS は NavigationStack path、Android は back stack）。`taskLists` は root に留まり自動遷移しない。
 - 起動判定は cache-first とする。Web は settings の読込完了（cache 含む）後に初期遷移を確定し、iOS は端末に保存した設定値（UserDefaults の `lightlist.startupView`。存在する settings snapshot で更新、ログアウトで削除）から同期的に初期 path / ペインを決める。Android は端末に保存した設定値（SharedPreferences。存在する settings snapshot で更新、ログアウトで削除、uid 不一致は無視）があれば初回フレームから起動画面を確定し、なければ settings listener の初回 snapshot 後に自動遷移する。起動時の自動遷移は画面切替アニメーションを付けない。
-- Android の compact 画面はヘッダーの戻る操作とシステムの予測型戻るジェスチャーで同じ戻り遷移を使う。戻り先画面は終了側から入り、現在画面は開始側へ退出する。
+- Android の compact 画面はヘッダーの戻る操作とシステムの予測型戻るジェスチャーで同じ戻り遷移を使う。画面遷移は Material の shared axis X（30dp のスライドとフェードの重ね合わせ、300ms）とし、進むときは終了側から入り、戻るときは開始側から入る。Web / iOS は各プラットフォーム標準の横スライドのまま。
 - sheet / dialog（入れ子の確認 dialog を含む）を開いている間の戻る操作は、画面を戻さず最前面の sheet / dialog だけを閉じる（Web は開くたびに history を 1 段積み、Esc・閉じる操作で閉じたときはその段を取り除く。Android / iOS は標準の sheet / dialog が同じ挙動を持つ）。
 - Android は Firebase Auth の初回 state 通知を認証復元完了として扱い、通知前は認証画面を表示しない。UID が変わった場合は既存の back stack をタスクリスト一覧 root へ戻してから、そのユーザーの起動画面を判定する。
 - deep link（共有コード / 通知 / Web の URL ハッシュ・`?taskListId=` 指定）は `startupView` より優先する。

@@ -39,5 +39,6 @@
 
 ## 画面導線
 
+- Android の共有コードプレビューはシステムの戻る操作で閉じる（アプリは閉じない）。
 - 共有コードプレビューは未認証でも開く。未参加ユーザーには `preview` の写しを読み取り専用で表示し、task の追加・完了・編集・並び替えを含む編集 UI を表示しない。参加済みユーザー（membership あり）はリスト本体を購読して通常の編集 UI を表示する。編集と共有コード管理、タスクリスト削除の導線は membership document を持つユーザーにだけ表示する。ログイン済みかつ未参加のときだけ加入導線を表示し、参加に成功したら 3 プラットフォームともそのリストの詳細を開く。
 - 共有 URL は `https://lightlist.app/sharecodes/?code=CODE` の 1 形式だけとし、iOS は Universal Links、Android は App Links で開く。custom scheme は持たない。

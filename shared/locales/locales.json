@@ -97,9 +97,10 @@
       "error": "حدث خطأ",
       "dragHint": "اسحب لإعادة الترتيب",
       "drawerTitle": "قوائم المهام",
+      "sidebarHide": "إخفاء الشريط الجانبي",
+      "sidebarShow": "إظهار الشريط الجانبي",
       "taskListLocator": {
-        "label": "موضع قائمة المهام",
-        "goTo": "الانتقال إلى قائمة المهام {{index}} من {{total}}"
+        "label": "موضع قائمة المهام"
       },
       "joinList": "الانضمام إلى قائمة",
       "joinListTitle": "الانضمام إلى قائمة مشتركة",
@@ -399,11 +400,8 @@
       "tasklist": {
         "addTaskPlaceholder": "أدخل مهمة...",
         "setDate": "تحديد التاريخ",
-        "markComplete": "غير مكتملة، اضغط لوضع علامة مكتملة",
-        "markIncomplete": "مكتملة، اضغط لوضع علامة غير مكتملة",
         "noTasks": "لا توجد مهام",
         "allCompleted": "اكتمل كل شيء",
-        "dragHint": "اسحب لإعادة الترتيب",
         "sort": "فرز",
         "deleteCompleted": "حذف المهام المكتملة",
         "deleteCompletedConfirm": "حذف {{count}} من المهام المكتملة؟",
@@ -553,6 +551,8 @@
         "unitYear": "سنوات"
       },
       "time": "الوقت",
+      "timeInputText": "التبديل إلى إدخال النص",
+      "timeInputDial": "التبديل إلى الساعة",
       "date": "التاريخ",
       "done": "تم",
       "startDate": "يبدأ",
@@ -658,9 +658,10 @@
       "error": "Ein Fehler ist aufgetreten",
       "dragHint": "Zum Neuordnen ziehen",
       "drawerTitle": "Aufgabenlisten",
+      "sidebarHide": "Seitenleiste ausblenden",
+      "sidebarShow": "Seitenleiste einblenden",
       "taskListLocator": {
-        "label": "Position der Aufgabenliste",
-        "goTo": "Zur Liste {{index}} von {{total}} wechseln"
+        "label": "Position der Aufgabenliste"
       },
       "joinList": "Liste beitreten",
       "joinListTitle": "Geteilter Liste beitreten",
@@ -971,11 +972,8 @@
       "tasklist": {
         "addTaskPlaceholder": "Aufgabe eingeben...",
         "setDate": "Datum festlegen",
-        "markComplete": "Nicht erledigt. Tippe, um als erledigt zu markieren",
-        "markIncomplete": "Erledigt. Tippe, um als nicht erledigt zu markieren",
         "noTasks": "Keine Aufgaben",
         "allCompleted": "Alles erledigt",
-        "dragHint": "Zum Neuordnen ziehen",
         "sort": "Sortieren",
         "deleteCompleted": "Abgeschlossene Aufgaben löschen",
         "deleteCompletedConfirm": "{{count}} abgeschlossene Aufgaben löschen?",
@@ -1125,6 +1123,8 @@
         "unitYear": "Jahre"
       },
       "time": "Uhrzeit",
+      "timeInputText": "Zur Texteingabe wechseln",
+      "timeInputDial": "Zur Uhr wechseln",
       "date": "Datum",
       "done": "Fertig",
       "startDate": "Beginnt",
@@ -1230,9 +1230,10 @@
       "error": "An error occurred",
       "dragHint": "Drag to reorder",
       "drawerTitle": "Task Lists",
+      "sidebarHide": "Hide sidebar",
+      "sidebarShow": "Show sidebar",
       "taskListLocator": {
-        "label": "Task list position",
-        "goTo": "Go to task list {{index}} of {{total}}"
+        "label": "Task list position"
       },
       "joinList": "Join List",
       "joinListTitle": "Join Shared List",
@@ -1549,11 +1550,8 @@
       "tasklist": {
         "addTaskPlaceholder": "Enter task...",
         "setDate": "Set date",
-        "markComplete": "Not completed, tap to mark as completed",
-        "markIncomplete": "Completed, tap to mark as not completed",
         "noTasks": "No tasks",
         "allCompleted": "All done",
-        "dragHint": "Drag to reorder",
         "sort": "Sort",
         "deleteCompleted": "Delete completed tasks",
         "deleteCompletedConfirm": "Delete {{count}} completed tasks?",
@@ -1703,6 +1701,8 @@
         "unitYear": "years"
       },
       "time": "Time",
+      "timeInputText": "Switch to text input",
+      "timeInputDial": "Switch to clock",
       "date": "Date",
       "done": "Done",
       "startDate": "Starts",
@@ -1808,9 +1808,10 @@
       "error": "Ocurrió un error",
       "dragHint": "Arrastra para reordenar",
       "drawerTitle": "Listas de tareas",
+      "sidebarHide": "Ocultar barra lateral",
+      "sidebarShow": "Mostrar barra lateral",
       "taskListLocator": {
-        "label": "Posición de la lista",
-        "goTo": "Ir a la lista {{index}} de {{total}}"
+        "label": "Posición de la lista"
       },
       "joinList": "Unirse a una lista",
       "joinListTitle": "Unirse a lista compartida",
@@ -2125,11 +2126,8 @@
       "tasklist": {
         "addTaskPlaceholder": "Escribe una tarea...",
         "setDate": "Establecer fecha",
-        "markComplete": "Sin completar. Toca para marcar como completada",
-        "markIncomplete": "Completada. Toca para marcar como pendiente",
         "noTasks": "No hay tareas",
         "allCompleted": "Todo listo",
-        "dragHint": "Arrastra para reordenar",
         "sort": "Ordenar",
         "deleteCompleted": "Eliminar tareas completadas",
         "deleteCompletedConfirm": "¿Eliminar {{count}} tareas completadas?",
@@ -2279,6 +2277,8 @@
         "unitYear": "años"
       },
       "time": "Hora",
+      "timeInputText": "Cambiar a entrada de texto",
+      "timeInputDial": "Cambiar al reloj",
       "date": "Fecha",
       "done": "Listo",
       "startDate": "Empieza",
@@ -2384,9 +2384,10 @@
       "error": "Une erreur est survenue",
       "dragHint": "Glissez pour réorganiser",
       "drawerTitle": "Listes de tâches",
+      "sidebarHide": "Masquer la barre latérale",
+      "sidebarShow": "Afficher la barre latérale",
       "taskListLocator": {
-        "label": "Position de la liste",
-        "goTo": "Aller à la liste {{index}} sur {{total}}"
+        "label": "Position de la liste"
       },
       "joinList": "Rejoindre une liste",
       "joinListTitle": "Rejoindre une liste partagée",
@@ -2698,11 +2699,8 @@
       "tasklist": {
         "addTaskPlaceholder": "Saisir une tâche...",
         "setDate": "Définir la date",
-        "markComplete": "Non terminée. Touchez pour marquer comme terminée",
-        "markIncomplete": "Terminée. Touchez pour marquer comme non terminée",
         "noTasks": "Aucune tâche",
         "allCompleted": "Tout est terminé",
-        "dragHint": "Glisser pour réorganiser",
         "sort": "Trier",
         "deleteCompleted": "Supprimer les tâches terminées",
         "deleteCompletedConfirm": "Supprimer {{count}} tâches terminées ?",
@@ -2852,6 +2850,8 @@
         "unitYear": "ans"
       },
       "time": "Heure",
+      "timeInputText": "Passer à la saisie au clavier",
+      "timeInputDial": "Passer à l'horloge",
       "date": "Date",
       "done": "OK",
       "startDate": "Début",
@@ -2957,9 +2957,10 @@
       "error": "एक त्रुटि हुई",
       "dragHint": "क्रम बदलने के लिए खींचें",
       "drawerTitle": "टास्क सूचियाँ",
+      "sidebarHide": "साइडबार छिपाएँ",
+      "sidebarShow": "साइडबार दिखाएँ",
       "taskListLocator": {
-        "label": "टास्क सूची की स्थिति",
-        "goTo": "{{total}} में से {{index}}वीं सूची पर जाएँ"
+        "label": "टास्क सूची की स्थिति"
       },
       "joinList": "सूची में शामिल हों",
       "joinListTitle": "साझा सूची में शामिल हों",
@@ -3258,11 +3259,8 @@
       "tasklist": {
         "addTaskPlaceholder": "टास्क दर्ज करें...",
         "setDate": "तिथि सेट करें",
-        "markComplete": "अपूर्ण, पूर्ण के रूप में चिह्नित करने के लिए टैप करें",
-        "markIncomplete": "पूर्ण, अपूर्ण के रूप में चिह्नित करने के लिए टैप करें",
         "noTasks": "कोई टास्क नहीं",
         "allCompleted": "सब पूरा हो गया",
-        "dragHint": "क्रम बदलने के लिए खींचें",
         "sort": "क्रमबद्ध करें",
         "deleteCompleted": "पूर्ण किए गए टास्क हटाएँ",
         "deleteCompletedConfirm": "क्या {{count}} पूर्ण किए गए टास्क हटाने हैं?",
@@ -3412,6 +3410,8 @@
         "unitYear": "साल"
       },
       "time": "समय",
+      "timeInputText": "टेक्स्ट इनपुट पर जाएँ",
+      "timeInputDial": "घड़ी पर जाएँ",
       "date": "तारीख",
       "done": "हो गया",
       "startDate": "शुरुआत",
@@ -3517,9 +3517,10 @@
       "error": "Terjadi kesalahan",
       "dragHint": "Seret untuk mengurutkan ulang",
       "drawerTitle": "Daftar tugas",
+      "sidebarHide": "Sembunyikan bilah sisi",
+      "sidebarShow": "Tampilkan bilah sisi",
       "taskListLocator": {
-        "label": "Posisi daftar tugas",
-        "goTo": "Pergi ke daftar tugas {{index}} dari {{total}}"
+        "label": "Posisi daftar tugas"
       },
       "joinList": "Gabung daftar",
       "joinListTitle": "Gabung daftar bersama",
@@ -3824,11 +3825,8 @@
       "tasklist": {
         "addTaskPlaceholder": "Masukkan tugas...",
         "setDate": "Atur tanggal",
-        "markComplete": "Belum selesai, ketuk untuk menandai selesai",
-        "markIncomplete": "Selesai, ketuk untuk menandai belum selesai",
         "noTasks": "Tidak ada tugas",
         "allCompleted": "Semua selesai",
-        "dragHint": "Seret untuk mengurutkan ulang",
         "sort": "Urutkan",
         "deleteCompleted": "Hapus tugas yang selesai",
         "deleteCompletedConfirm": "Hapus {{count}} tugas yang selesai?",
@@ -3978,6 +3976,8 @@
         "unitYear": "tahun"
       },
       "time": "Waktu",
+      "timeInputText": "Beralih ke input teks",
+      "timeInputDial": "Beralih ke jam",
       "date": "Tanggal",
       "done": "Selesai",
       "startDate": "Mulai",
@@ -4083,9 +4083,10 @@
       "error": "エラーが発生しました",
       "dragHint": "ドラッグして並び替え",
       "drawerTitle": "タスクリスト",
+      "sidebarHide": "サイドバーを隠す",
+      "sidebarShow": "サイドバーを表示",
       "taskListLocator": {
-        "label": "タスクリストの位置",
-        "goTo": "タスクリスト{{index}}（全{{total}}）へ移動"
+        "label": "タスクリストの位置"
       },
       "joinList": "リストに参加",
       "joinListTitle": "共有リストに参加",
@@ -4384,11 +4385,8 @@
       "tasklist": {
         "addTaskPlaceholder": "タスクを入力...",
         "setDate": "期限を設定",
-        "markComplete": "未完了、タップで完了にする",
-        "markIncomplete": "完了済み、タップで未完了にする",
         "noTasks": "タスクがありません",
         "allCompleted": "すべて完了しました",
-        "dragHint": "ドラッグして並び替え",
         "sort": "並べ直す",
         "deleteCompleted": "完了タスクを削除",
         "deleteCompletedConfirm": "{{count}}件の完了タスクを削除しますか？",
@@ -4538,6 +4536,8 @@
         "unitYear": "年ごと"
       },
       "time": "時刻",
+      "timeInputText": "キーボードで入力",
+      "timeInputDial": "時計で選択",
       "date": "日付",
       "done": "完了",
       "startDate": "開始日",
@@ -4643,9 +4643,10 @@
       "error": "오류가 발생했습니다",
       "dragHint": "드래그해서 순서 변경",
       "drawerTitle": "작업 목록",
+      "sidebarHide": "사이드바 숨기기",
+      "sidebarShow": "사이드바 표시",
       "taskListLocator": {
-        "label": "작업 목록 위치",
-        "goTo": "{{total}}개 중 {{index}}번째 목록으로 이동"
+        "label": "작업 목록 위치"
       },
       "joinList": "목록 참가",
       "joinListTitle": "공유 목록 참가",
@@ -4951,11 +4952,8 @@
       "tasklist": {
         "addTaskPlaceholder": "작업 입력...",
         "setDate": "날짜 설정",
-        "markComplete": "미완료, 탭하여 완료로 표시",
-        "markIncomplete": "완료됨, 탭하여 미완료로 표시",
         "noTasks": "작업 없음",
         "allCompleted": "모두 완료했어요",
-        "dragHint": "드래그해서 순서 변경",
         "sort": "정렬",
         "deleteCompleted": "완료한 작업 삭제",
         "deleteCompletedConfirm": "완료한 작업 {{count}}개를 삭제할까요?",
@@ -5105,6 +5103,8 @@
         "unitYear": "년마다"
       },
       "time": "시간",
+      "timeInputText": "텍스트 입력으로 전환",
+      "timeInputDial": "시계로 전환",
       "date": "날짜",
       "done": "완료",
       "startDate": "시작일",
@@ -5210,9 +5210,10 @@
       "error": "Ocorreu um erro",
       "dragHint": "Arraste para reordenar",
       "drawerTitle": "Listas de tarefas",
+      "sidebarHide": "Ocultar barra lateral",
+      "sidebarShow": "Mostrar barra lateral",
       "taskListLocator": {
-        "label": "Posição da lista de tarefas",
-        "goTo": "Ir para a lista {{index}} de {{total}}"
+        "label": "Posição da lista de tarefas"
       },
       "joinList": "Entrar na lista",
       "joinListTitle": "Entrar em lista compartilhada",
@@ -5532,11 +5533,8 @@
       "tasklist": {
         "addTaskPlaceholder": "Digite uma tarefa...",
         "setDate": "Definir data",
-        "markComplete": "Não concluída, toque para marcar como concluída",
-        "markIncomplete": "Concluída, toque para marcar como não concluída",
         "noTasks": "Sem tarefas",
         "allCompleted": "Tudo concluído",
-        "dragHint": "Arraste para reordenar",
         "sort": "Ordenar",
         "deleteCompleted": "Excluir tarefas concluídas",
         "deleteCompletedConfirm": "Excluir {{count}} tarefas concluídas?",
@@ -5686,6 +5684,8 @@
         "unitYear": "anos"
       },
       "time": "Horário",
+      "timeInputText": "Mudar para entrada de texto",
+      "timeInputDial": "Mudar para o relógio",
       "date": "Data",
       "done": "Concluído",
       "startDate": "Início",
@@ -5791,9 +5791,10 @@
       "error": "发生错误",
       "dragHint": "拖动以重新排序",
       "drawerTitle": "任务列表",
+      "sidebarHide": "隐藏侧边栏",
+      "sidebarShow": "显示侧边栏",
       "taskListLocator": {
-        "label": "任务列表位置",
-        "goTo": "跳转到第 {{index}} / {{total}} 个列表"
+        "label": "任务列表位置"
       },
       "joinList": "加入列表",
       "joinListTitle": "加入共享列表",
@@ -6101,11 +6102,8 @@
       "tasklist": {
         "addTaskPlaceholder": "输入任务...",
         "setDate": "设置日期",
-        "markComplete": "未完成，点按标记为已完成",
-        "markIncomplete": "已完成，点按标记为未完成",
         "noTasks": "暂无任务",
         "allCompleted": "全部完成",
-        "dragHint": "拖动以重新排序",
         "sort": "排序",
         "deleteCompleted": "删除已完成任务",
         "deleteCompletedConfirm": "删除 {{count}} 个已完成任务？",
@@ -6255,6 +6253,8 @@
         "unitYear": "年"
       },
       "time": "时间",
+      "timeInputText": "切换到文本输入",
+      "timeInputDial": "切换到时钟",
       "date": "日期",
       "done": "完成",
       "startDate": "开始日期",

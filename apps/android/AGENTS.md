@@ -11,7 +11,7 @@
 - release は `isMinifyEnabled = true`・`allowBackup = false`。Firestore の読み取りは map から手で record へ変換し（`taskListRecordFromMap` / `settingsRecordFromMap`）、`toObject()` のリフレクション変換を使わない。そのため R8 の keep（`proguard-rules.pro`）は Firebase component registrar の no-arg constructor だけでよい。
 - ライセンス表示は従来版 Activity を含む `play-services-oss-licenses:17.2.2` に固定する（17.4.0 以降は Compose 依存が本体の Compose BOM と競合する）。従来版の古い AppCompat を置き換えるため `androidx.appcompat:appcompat:1.8.0` を直接依存に含め、OSS licenses plugin は全 variant に適用する。
 - Crashlytics Gradle plugin は SDK の初期化に必要な build ID を注入するため全 variant に適用し、mapping の upload だけを upload key で署名する build で有効にする。
-- `androidx.profileinstaller` で library baseline profile を適用する。独自の Baseline Profile は未導入（導入する場合、instrumentation がアプリをアンインストールするためログイン後画面の計測には自動ログインが必要）。
+- `androidx.profileinstaller` で library baseline profile を適用し、アプリ独自の Baseline Profile は `:baselineprofile`（`BaselineProfileGenerator`）で生成して `app/src/release/generated/baselineProfiles/` に commit する。生成は `ANDROID_SERIAL=<端末> just android baseline-profile`（instrumentation がアプリを入れ直してログインを消すため、ログイン済みのデモ端末を対象にしない）。ログイン後の画面は `.env.local` の `LIGHTLIST_BASELINE_EMAIL` / `LIGHTLIST_BASELINE_PASSWORD`（dev のテスト用アカウント）があるときだけ辿る。release の署名は生成時だけ `lightlistAllowDebugReleaseSigning` で debug 鍵にする。画面構成や起動経路を大きく変えたら生成し直す。
 - `settings.gradle.kts` を変えたら configuration cache を消してから build する。
 - 版数は `gradle.properties` の `LIGHTLIST_VERSION_CODE` / `LIGHTLIST_VERSION_NAME`。Play Console のアップロード済みの値より大きくしてから（`just android bump`）`just android bundle` する。upload key はリポジトリ外（`just android keystore-create`）に置き、パスワードは環境変数か login Keychain から渡してファイルに書かない。
 - launcher icon は `shared/assets/brand/maskable-512.png` を 70% に縮小した素材から生成する（themed icon は単色 vector）。
@@ -19,7 +19,7 @@
 ## UI 部品・テーマ
 
 - dynamic color を使わず、`UI.kt` の `LightColorScheme` / `DarkColorScheme` を明示定義する（`surfaceContainer*` も指定する）。起動 window theme は `values/themes.xml` / `values-night/themes.xml`。`res/values/colors.xml` のテンプレート色を復活させない。
-- 共通部品は `UI.kt` にあり、画面ごとに独自スタイルを作らない: `AppButton` / `AppIconButton` / `AppTextField` / `AppSelectField` / `AppFieldLabel` / `AppAlert` / `AppSwitch` / `AppListDot` / `AppColorPicker` / `AppDialog` / `AppConfirmDialog` / `AppOptionDialog` / `AppSheet` / `AppSheetHeader` / `AppMonthCalendar` / `DetailScreenScaffold`。押下表現は Material の ripple に任せて独自の scale を重ねない。Material の `DatePicker` は使わない。
+- 共通部品は `UI.kt` にあり、画面ごとに独自スタイルを作らない: `AppButton` / `AppIconButton` / `AppTextField` / `AppSelectField` / `AppFieldLabel` / `AppAlert` / `AppSwitch` / `AppListDot` / `AppColorPicker` / `AppDialog` / `AppConfirmDialog` / `AppOptionDialog`（単一選択は `RadioButton` + `selectable(role = Role.RadioButton)` + `selectableGroup()`）/ `AppSheet` / `AppSheetHeader` / `AppMonthCalendar` / `DetailScreenScaffold`。押下表現は Material の ripple に任せて独自の scale を重ねない。Material の `DatePicker` は使わない。
 - シートは `AppSheet` だけで出す（640dp 未満は `ModalBottomSheet`、以上は中央の `Dialog`。リスト作成・参加・編集・共有・タスク・リマインダー編集もすべて `AppSheet` + `AppSheetHeader` + スクロール可能本文 + 下部固定プライマリボタンに統一）。`ModalBottomSheet` は既定の `contentWindowInsets`（status bar を含む）だと背の高い content が全画面へ広がるため、`contentWindowInsets = { WindowInsets(0) }` を渡し、content 側で `navigationBarsPadding()` + `imePadding()` と最大高を指定する。`AppDialog` は確認ダイアログと時刻選択・選択肢・API トークンのみに限定する。
 - `AppDialog` は `usePlatformDefaultWidth = false` + 最大幅で組む（既定の幅だと `footerStart` の文言が切れる）。
 - 背景色付きの詳細と共有プレビューは `TaskListColorScope`（`LightColorScheme` の `MaterialTheme`）で包み、そこから開く `AppDialog` / `AppSheet` / `DropdownMenu` などの popup は `AppThemeScope` でアプリのテーマに戻す。compact は `ColoredSystemBarsEffect` でシステムバーのアイコンを暗色にする。`DetailScreenScaffold` に配色外の `containerColor` を渡すときは `contentColor` を `onBackground` で明示する（省略すると黒になり dark で読めない）。
@@ -40,7 +40,8 @@
 ## 状態・Firebase
 
 - `MainActivity.onCreate` の `configureFirestore()` で `PersistentCacheSettings`（`CACHE_SIZE_UNLIMITED`）を設定する。設定は Firestore の初回利用前に 1 回だけ（Activity の再生成で再設定すると例外になる）。
-- 起動: `warmUpStartupData()` が background thread で `Translations.preload()` と cache の先読みを行う。設定値は `StartupSettingsCache`（SharedPreferences `lightlist.startup`、uid 付き）から初回フレームで使い、起動時の分岐は `isStartupPending` だけを待つ。起動時の自動遷移（`isInitialAutoNavigation()`）にはスライドアニメーションを付けない。`Translations` は初回描画前にロード済みのインスタンスを `CompositionLocal` で渡す（翻訳 key の生表示を避ける）。
+- 画面遷移: compact の `NavHost` と tablet のペイン選択は `AppNavigationState`（`RootScreen` の `rememberSaveable`）を共有する。compact は back stack の変化を `syncFromCompact` で書き込み、tablet から compact へ戻るときは起動時の自動遷移の代わりに `navigateCompact` で back stack を組み直す（tablet 中は `NavHost` が composition にないため、`navController` の back stack からは復元しない）。tablet のペイン履歴の戻る操作と共有コードプレビューの戻る操作は `BackHandler` で受ける。アニメーションを付けない遷移は route の `instant=true`（`isInstantNavigation()`）で表し、遷移は `sharedAxisEnter` / `sharedAxisExit` を使う。フェード中は前後の画面が半透明になるため、`NavHost` の親にアプリの背景色を敷く（ないとシステムのテーマで決まる window の背景が透け、dark で白くちらつく）。
+- 起動: `warmUpStartupData()` が background thread で `Translations.preload()` と cache の先読みを行う。設定値は `StartupSettingsCache`（SharedPreferences `lightlist.startup`、uid 付き）から初回フレームで使い、起動時の分岐は `isStartupPending` だけを待つ。起動時の自動遷移は `instant=true` で積み、アニメーションを付けない。`Translations` は初回描画前にロード済みのインスタンスを `CompositionLocal` で渡す（翻訳 key の生表示を避ける）。
 - `subscribeToOrderedTaskLists` は order の snapshot で taskLists の購読を張り直さない。tablet ではルートの settings と一覧の購読を子へ渡し、二重に購読しない。
 - task の mutation queue は Composition の `rememberCoroutineScope` ではなく `TaskListMutationQueues`（プロセス内の taskListId 登録）で保持する（画面移動で待機中の書き込みをキャンセルしない）。書き込みの `Task` を Composition の scope で `await` して UI を待たせない。
 - カレンダーの pending は `taskListId` ごとの全タスク配列と履歴を保持し、連続操作の差分を listener の旧配列から計算しない。日付計算は `currentGregorianCalendar()` を使い、`Calendar.getInstance()` に戻さない。
@@ -57,7 +58,8 @@
 - `just android lint` / `just android build` / `just android check`（lint + build）/ `just android audit`
 - `just android build-release`（内部確認用 APK。署名情報がなければ明示的な開発用 flag で debug keystore。直接の Release ビルドは署名情報がなければ失敗する）
 - `just android bundle`（Play 提出用 AAB を upload key で署名し `just android verify` で検証）
-- `just android upload [track] [status]`（`just android bundle` の AAB を Play Developer API で送る。既定は internal / completed、service account は `.env.local` の `LIGHTLIST_PLAY_SERVICE_ACCOUNT`）
+- `just android upload [track] [status]`（`just android bundle` の AAB を Play Developer API で送る。既定は closed testing の `alpha` / completed、service account は `.env.local` の `LIGHTLIST_PLAY_SERVICE_ACCOUNT`）
 - `just android run`（build して上書きインストール、ログインを保持）/ `just android run-clean`（アプリデータを消して入れ直す）
 - `just android emulator <AVD名>` / `just android emulator-list`、`just android screenshot`
 - `just android keystore-create` / `just android signing-report`
+- `ANDROID_SERIAL=<端末> just android baseline-profile`（Baseline Profile の生成）

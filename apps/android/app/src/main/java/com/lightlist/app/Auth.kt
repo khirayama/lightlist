@@ -16,7 +16,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -461,6 +465,7 @@ private fun rememberSharedTaskListPreviewState(
     return uiState
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AuthView(
     initialScreen: AuthScreen,
@@ -543,42 +548,30 @@ fun AuthView(
             }
         }
         if (selectedScreen != AuthScreen.Reset) {
-            Row(
+            val tabs = listOf(
+                AuthScreen.SignIn to t.t("auth.tabs.signin"),
+                AuthScreen.SignUp to t.t("auth.tabs.signup")
+            )
+            SingleChoiceSegmentedButtonRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 24.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (isAppDarkTheme()) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surfaceDim)
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                listOf(
-                    AuthScreen.SignIn to t.t("auth.tabs.signin"),
-                    AuthScreen.SignUp to t.t("auth.tabs.signup")
-                ).forEach { (screen, label) ->
-                    val isSelected = selectedScreen == screen
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 40.dp)
-                            .then(
-                                if (isSelected) {
-                                    Modifier.shadow(1.dp, RoundedCornerShape(8.dp))
-                                } else {
-                                    Modifier
-                                }
-                            )
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (isSelected) MaterialTheme.colorScheme.surfaceContainer else Color.Transparent)
-                            .clickable(role = Role.Tab) { showScreen(screen) }
-                            .semantics { selected = isSelected },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            label,
-                            style = AppButtonTextStyle,
-                            color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                tabs.forEachIndexed { index, (screen, label) ->
+                    SegmentedButton(
+                        selected = selectedScreen == screen,
+                        onClick = { showScreen(screen) },
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = tabs.size),
+                        colors = SegmentedButtonDefaults.colors(
+                            activeContainerColor = if (isAppDarkTheme()) AppGray.g700 else MaterialTheme.colorScheme.surfaceDim,
+                            activeContentColor = MaterialTheme.colorScheme.onSurface,
+                            activeBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                            inactiveContainerColor = Color.Transparent,
+                            inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            inactiveBorderColor = MaterialTheme.colorScheme.outlineVariant
                         )
+                    ) {
+                        Text(label, style = AppButtonTextStyle)
                     }
                 }
             }

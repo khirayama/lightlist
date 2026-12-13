@@ -62,6 +62,8 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
@@ -85,6 +87,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -880,7 +884,7 @@ fun <T> AppOptionDialog(
             AppButton(t.t("common.cancel"), onDismiss, style = AppButtonStyle.Secondary)
         }
     ) {
-        Column(modifier = Modifier.padding(top = 8.dp)) {
+        Column(modifier = Modifier.padding(top = 8.dp).selectableGroup()) {
             options.forEachIndexed { index, (option, label) ->
                 if (index > 0) SettingsDivider()
                 val isSelected = selected == option
@@ -889,14 +893,22 @@ fun <T> AppOptionDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 52.dp)
-                        .clickable(role = Role.Button) {
+                        .selectable(selected = isSelected, role = Role.RadioButton) {
                             onSelect(option)
                             onDismiss()
                         }
-                        .padding(vertical = 10.dp),
+                        .padding(vertical = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    RadioButton(
+                        selected = isSelected,
+                        onClick = null,
+                        colors = RadioButtonDefaults.colors(
+                            selectedColor = MaterialTheme.colorScheme.onSurface,
+                            unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    )
                     if (showOptionDot) {
                         AppListDot(dotColor.invoke(option))
                     }
@@ -908,14 +920,6 @@ fun <T> AppOptionDialog(
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f)
                     )
-                    if (isSelected) {
-                        Icon(
-                            Icons.Default.Check,
-                            contentDescription = t.t("common.selected"),
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(AppIconMetrics.compactActionIconSize)
-                        )
-                    }
                 }
             }
         }

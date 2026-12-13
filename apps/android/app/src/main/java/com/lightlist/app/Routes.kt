@@ -3,24 +3,38 @@ package com.lightlist.app
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import kotlin.math.sign
+import androidx.navigation.NamedNavArgument
 import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
 import java.util.Calendar
 import androidx.compose.material.icons.outlined.Settings
 
+const val INSTANT_NAVIGATION_ARGUMENT = "instant"
+
 sealed class AppRoute(val route: String) {
     data object TaskLists : AppRoute("TaskLists")
-    data object Settings : AppRoute("Settings")
-    data object Reminders : AppRoute("Reminders")
-    data object Calendar : AppRoute("Calendar?initial={initial}") {
-        const val argumentName = "initial"
-
-        fun createRoute(initial: Boolean = false): String = "Calendar?initial=$initial"
+    data object Settings : AppRoute("Settings?$INSTANT_NAVIGATION_ARGUMENT={$INSTANT_NAVIGATION_ARGUMENT}") {
+        fun createRoute(instant: Boolean = false): String = "Settings?$INSTANT_NAVIGATION_ARGUMENT=$instant"
     }
-    data object TaskList : AppRoute("TaskList/{taskListId}") {
+    data object Reminders : AppRoute("Reminders?$INSTANT_NAVIGATION_ARGUMENT={$INSTANT_NAVIGATION_ARGUMENT}") {
+        fun createRoute(instant: Boolean = false): String = "Reminders?$INSTANT_NAVIGATION_ARGUMENT=$instant"
+    }
+    data object Calendar : AppRoute("Calendar?$INSTANT_NAVIGATION_ARGUMENT={$INSTANT_NAVIGATION_ARGUMENT}") {
+        fun createRoute(instant: Boolean = false): String = "Calendar?$INSTANT_NAVIGATION_ARGUMENT=$instant"
+    }
+    data object TaskList : AppRoute("TaskList/{taskListId}?$INSTANT_NAVIGATION_ARGUMENT={$INSTANT_NAVIGATION_ARGUMENT}") {
         const val argumentName = "taskListId"
 
-        fun createRoute(taskListId: String): String = "TaskList/$taskListId"
+        fun createRoute(taskListId: String, instant: Boolean = false): String =
+            "TaskList/$taskListId?$INSTANT_NAVIGATION_ARGUMENT=$instant"
     }
 }
 
@@ -30,21 +44,50 @@ sealed class PendingDeepLink {
     data object Reminders : PendingDeepLink()
 }
 
-fun isInitialAutoNavigation(entry: NavBackStackEntry): Boolean {
-    return (entry.destination.route == AppRoute.TaskList.route &&
-        entry.arguments?.getString(AppRoute.TaskList.argumentName) == "__initial__") ||
-        (entry.destination.route == AppRoute.Calendar.route &&
-            entry.arguments?.getString(AppRoute.Calendar.argumentName) == "true")
+fun instantNavigationArgument(): NamedNavArgument = navArgument(INSTANT_NAVIGATION_ARGUMENT) {
+    type = NavType.BoolType
+    defaultValue = false
 }
 
-fun AnimatedContentTransitionScope<NavBackStackEntry>.slideIn(
-    direction: AnimatedContentTransitionScope.SlideDirection,
-    animate: Boolean
-): EnterTransition = if (animate) slideIntoContainer(direction, tween(300)) else EnterTransition.None
+fun isInstantNavigation(entry: NavBackStackEntry): Boolean =
+    entry.arguments?.getBoolean(INSTANT_NAVIGATION_ARGUMENT) == true
 
-fun AnimatedContentTransitionScope<NavBackStackEntry>.slideOut(
+private const val SHARED_AXIS_DURATION_MS = 300
+private const val SHARED_AXIS_FADE_OUT_MS = 90
+
+// Material の shared axis X: 近距離のスライドとフェードを重ねる
+fun AnimatedContentTransitionScope<NavBackStackEntry>.sharedAxisEnter(
     direction: AnimatedContentTransitionScope.SlideDirection,
+    distancePx: Int,
     animate: Boolean
-): ExitTransition = if (animate) slideOutOfContainer(direction, tween(300)) else ExitTransition.None
+): EnterTransition = if (animate) {
+    slideIntoContainer(
+        direction,
+        tween(SHARED_AXIS_DURATION_MS, easing = FastOutSlowInEasing),
+        initialOffset = { it.sign * distancePx }
+    ) + fadeIn(
+        tween(
+            SHARED_AXIS_DURATION_MS - SHARED_AXIS_FADE_OUT_MS,
+            delayMillis = SHARED_AXIS_FADE_OUT_MS,
+            easing = LinearOutSlowInEasing
+        )
+    )
+} else {
+    EnterTransition.None
+}
+
+fun AnimatedContentTransitionScope<NavBackStackEntry>.sharedAxisExit(
+    direction: AnimatedContentTransitionScope.SlideDirection,
+    distancePx: Int,
+    animate: Boolean
+): ExitTransition = if (animate) {
+    slideOutOfContainer(
+        direction,
+        tween(SHARED_AXIS_DURATION_MS, easing = FastOutSlowInEasing),
+        targetOffset = { it.sign * distancePx }
+    ) + fadeOut(tween(SHARED_AXIS_FADE_OUT_MS, easing = FastOutLinearInEasing))
+} else {
+    ExitTransition.None
+}
 
 fun normalizeStartupView(value: String?): String = value?.takeIf { it in settingsStartupViews } ?: "taskList"

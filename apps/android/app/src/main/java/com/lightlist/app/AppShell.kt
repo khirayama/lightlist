@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.background
@@ -34,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -111,6 +113,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.material.icons.automirrored.filled.MenuOpen
 import androidx.compose.foundation.layout.windowInsetsPadding
 import com.google.firebase.crashlytics.FirebaseCrashlytics
 import androidx.compose.foundation.Image
@@ -126,6 +131,92 @@ private enum class TabletPane {
     Settings,
     Calendar,
     Reminders
+}
+
+// compact の back stack と tablet のペイン選択を同じ状態に保ち、画面幅が変わっても表示中の画面を引き継ぐ
+private class AppNavigationState(
+    paneState: MutableState<String>,
+    val selectedTaskListState: MutableState<String?>,
+    historyState: MutableState<List<String>>,
+    startupAppliedState: MutableState<Boolean>
+) {
+    private var paneName by paneState
+    private var historyNames by historyState
+    var startupApplied by startupAppliedState
+
+    val pane: TabletPane get() = TabletPane.valueOf(paneName)
+    val canGoBack: Boolean get() = historyNames.isNotEmpty()
+
+    fun open(pane: TabletPane) {
+        historyNames = if (pane == TabletPane.TaskList) emptyList() else listOf(TabletPane.TaskList.name)
+        paneName = pane.name
+    }
+
+    fun openTaskList(taskListId: String?) {
+        if (taskListId != null) selectedTaskListState.value = taskListId
+        open(TabletPane.TaskList)
+    }
+
+    fun openTaskListFromCalendar() {
+        historyNames = historyNames + paneName
+        paneName = TabletPane.TaskList.name
+    }
+
+    fun back() {
+        paneName = historyNames.last()
+        historyNames = historyNames.dropLast(1)
+    }
+
+    fun reset() {
+        selectedTaskListState.value = null
+        historyNames = emptyList()
+        paneName = TabletPane.TaskList.name
+        startupApplied = false
+    }
+
+    fun syncFromCompact(navController: NavController) {
+        when (navController.currentBackStackEntry?.destination?.route) {
+            AppRoute.Settings.route -> open(TabletPane.Settings)
+            AppRoute.Reminders.route -> open(TabletPane.Reminders)
+            AppRoute.Calendar.route -> open(TabletPane.Calendar)
+            AppRoute.TaskList.route -> {
+                val fromCalendar = navController.previousBackStackEntry?.destination?.route == AppRoute.Calendar.route
+                open(if (fromCalendar) TabletPane.Calendar else TabletPane.TaskList)
+                if (fromCalendar) openTaskListFromCalendar()
+            }
+            AppRoute.TaskLists.route -> open(TabletPane.TaskList)
+            else -> Unit
+        }
+    }
+
+    fun navigateCompact(navController: NavController) {
+        navController.navigate(AppRoute.TaskLists.route) {
+            popUpTo(navController.graph.startDestinationId)
+            launchSingleTop = true
+        }
+        when (pane) {
+            TabletPane.Settings -> navController.navigate(AppRoute.Settings.createRoute(instant = true))
+            TabletPane.Reminders -> navController.navigate(AppRoute.Reminders.createRoute(instant = true))
+            TabletPane.Calendar -> navController.navigate(AppRoute.Calendar.createRoute(instant = true))
+            TabletPane.TaskList -> {
+                if (historyNames.lastOrNull() == TabletPane.Calendar.name) {
+                    navController.navigate(AppRoute.Calendar.createRoute(instant = true))
+                }
+                navController.navigate(
+                    AppRoute.TaskList.createRoute(selectedTaskListState.value ?: "__initial__", instant = true)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberAppNavigationState(): AppNavigationState {
+    val paneState = rememberSaveable { mutableStateOf(TabletPane.TaskList.name) }
+    val selectedTaskListState = rememberSaveable { mutableStateOf<String?>(null) }
+    val historyState = rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    val startupAppliedState = rememberSaveable { mutableStateOf(false) }
+    return remember { AppNavigationState(paneState, selectedTaskListState, historyState, startupAppliedState) }
 }
 
 @Composable
@@ -205,9 +296,14 @@ fun RootScreen(
         else -> isSystemInDarkTheme()
     }
     var startupNavigationUserId by rememberSaveable { mutableStateOf<String?>(null) }
+    val appNavigation = rememberAppNavigationState()
+    var lastLayoutWasTablet by rememberSaveable { mutableStateOf(false) }
+    val sharedAxisDistance = with(LocalDensity.current) { 30.dp.roundToPx() }
     LaunchedEffect(authStateResolved, isLoggedIn) {
         if (authStateResolved && !isLoggedIn) {
             startupNavigationUserId = null
+            appNavigation.reset()
+            lastLayoutWasTablet = false
         }
     }
     val coloredSystemBars = remember { mutableStateOf(false) }
@@ -256,6 +352,7 @@ fun RootScreen(
     ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         if (pendingSharePreviewCode != null) {
+            BackHandler { pendingSharePreviewCode = null }
             SharedTaskListPreviewScreen(
                 shareCode = pendingSharePreviewCode!!,
                 userId = currentUserId,
@@ -288,7 +385,9 @@ fun RootScreen(
                     )
                 }
             } else if (isTabletLayout) {
+                LaunchedEffect(Unit) { lastLayoutWasTablet = true }
                 TabletRootScreen(
+                    navigation = appNavigation,
                     userId = currentUserId,
                     settingsState = settingsState,
                     initialSelectedTaskListId = requestedTaskListId,
@@ -297,20 +396,41 @@ fun RootScreen(
                     onRemindersRequestHandled = { requestedReminders = false }
                 )
             } else {
-                Box(Modifier.fillMaxSize()) {
+                // shared axis のフェード中は前後の画面が半透明になるため、window の背景（システムのテーマ）が透けないようアプリの背景を敷く
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.background)
+                ) {
                     NavHost(
                         navController,
                         startDestination = AppRoute.TaskLists.route,
                         enterTransition = {
-                            slideIn(AnimatedContentTransitionScope.SlideDirection.Start, animate = !reduceMotion && !isInitialAutoNavigation(targetState))
+                            sharedAxisEnter(
+                                AnimatedContentTransitionScope.SlideDirection.Start,
+                                sharedAxisDistance,
+                                animate = !reduceMotion && !isInstantNavigation(targetState)
+                            )
                         },
                         exitTransition = {
-                            slideOut(AnimatedContentTransitionScope.SlideDirection.Start, animate = !reduceMotion && !isInitialAutoNavigation(targetState))
+                            sharedAxisExit(
+                                AnimatedContentTransitionScope.SlideDirection.Start,
+                                sharedAxisDistance,
+                                animate = !reduceMotion && !isInstantNavigation(targetState)
+                            )
                         },
-                        popEnterTransition = { slideIn(AnimatedContentTransitionScope.SlideDirection.End, animate = !reduceMotion) },
-                        popExitTransition = { slideOut(AnimatedContentTransitionScope.SlideDirection.End, animate = !reduceMotion) },
-                        predictivePopEnterTransition = { _ -> slideIn(AnimatedContentTransitionScope.SlideDirection.End, animate = !reduceMotion) },
-                        predictivePopExitTransition = { _ -> slideOut(AnimatedContentTransitionScope.SlideDirection.End, animate = !reduceMotion) }
+                        popEnterTransition = {
+                            sharedAxisEnter(AnimatedContentTransitionScope.SlideDirection.End, sharedAxisDistance, animate = !reduceMotion)
+                        },
+                        popExitTransition = {
+                            sharedAxisExit(AnimatedContentTransitionScope.SlideDirection.End, sharedAxisDistance, animate = !reduceMotion)
+                        },
+                        predictivePopEnterTransition = { _ ->
+                            sharedAxisEnter(AnimatedContentTransitionScope.SlideDirection.End, sharedAxisDistance, animate = !reduceMotion)
+                        },
+                        predictivePopExitTransition = { _ ->
+                            sharedAxisExit(AnimatedContentTransitionScope.SlideDirection.End, sharedAxisDistance, animate = !reduceMotion)
+                        }
                     ) {
                         composable(AppRoute.TaskLists.route) {
                             TaskListsScreen(
@@ -319,15 +439,7 @@ fun RootScreen(
                                 hapticsEnabled = settingsState.hapticsEnabled
                             )
                         }
-                        composable(
-                            route = AppRoute.Calendar.route,
-                            arguments = listOf(
-                                navArgument(AppRoute.Calendar.argumentName) {
-                                    type = NavType.StringType
-                                    defaultValue = "false"
-                                }
-                            )
-                        ) {
+                        composable(route = AppRoute.Calendar.route, arguments = listOf(instantNavigationArgument())) {
                             CalendarScreen(
                                 navController = navController,
                                 userId = currentUserId,
@@ -336,19 +448,28 @@ fun RootScreen(
                         }
                         composable(
                             route = AppRoute.TaskList.route,
-                            arguments = listOf(navArgument(AppRoute.TaskList.argumentName) { type = NavType.StringType })
+                            arguments = listOf(
+                                navArgument(AppRoute.TaskList.argumentName) { type = NavType.StringType },
+                                instantNavigationArgument()
+                            )
                         ) { backStackEntry ->
                             val initialTaskListId =
                                 backStackEntry.arguments?.getString(AppRoute.TaskList.argumentName).orEmpty()
-                            TaskListDetailPagerScreen(navController, currentUserId, initialTaskListId, externalSettingsState = settingsState)
+                            TaskListDetailPagerScreen(
+                                navController,
+                                currentUserId,
+                                initialTaskListId,
+                                externalSettingsState = settingsState,
+                                onSelectedTaskListChange = { appNavigation.selectedTaskListState.value = it }
+                            )
                         }
-                        composable(AppRoute.Settings.route) {
+                        composable(route = AppRoute.Settings.route, arguments = listOf(instantNavigationArgument())) {
                             SettingsView(
                                 navController = navController,
                                 externalSettingsState = settingsState
                             )
                         }
-                        composable(AppRoute.Reminders.route) {
+                        composable(route = AppRoute.Reminders.route, arguments = listOf(instantNavigationArgument())) {
                             RemindersScreen(
                                 navController = navController,
                                 userId = currentUserId,
@@ -362,11 +483,17 @@ fun RootScreen(
                             startupNavigationUserId = null
                             return@LaunchedEffect
                         }
-                        if (settingsState.isStartupPending || startupNavigationUserId == currentUserId) {
+                        if (settingsState.isStartupPending) return@LaunchedEffect
+                        if (lastLayoutWasTablet) {
+                            startupNavigationUserId = currentUserId
+                            appNavigation.navigateCompact(navController)
+                            lastLayoutWasTablet = false
                             return@LaunchedEffect
                         }
+                        if (startupNavigationUserId == currentUserId) return@LaunchedEffect
 
                         startupNavigationUserId = currentUserId
+                        appNavigation.startupApplied = true
                         navController.navigate(AppRoute.TaskLists.route) {
                             popUpTo(navController.graph.startDestinationId)
                             launchSingleTop = true
@@ -377,9 +504,9 @@ fun RootScreen(
                             pendingDeepLink is PendingDeepLink.Reminders
                         if (!hasDeepLink) {
                             when (settingsState.startupView) {
-                                "calendar" -> navController.navigate(AppRoute.Calendar.createRoute(initial = true))
+                                "calendar" -> navController.navigate(AppRoute.Calendar.createRoute(instant = true))
                                 "taskLists" -> Unit
-                                else -> navController.navigate(AppRoute.TaskList.createRoute("__initial__"))
+                                else -> navController.navigate(AppRoute.TaskList.createRoute("__initial__", instant = true))
                             }
                         }
                     }
@@ -402,11 +529,17 @@ fun RootScreen(
 
                     LaunchedEffect(requestedReminders, isLoggedIn, settingsState.isStartupPending) {
                         if (!requestedReminders || !isLoggedIn || settingsState.isStartupPending) return@LaunchedEffect
-                        navController.navigate(AppRoute.Reminders.route) {
+                        navController.navigate(AppRoute.Reminders.createRoute()) {
                             popUpTo(navController.graph.startDestinationId)
                             launchSingleTop = true
                         }
                         requestedReminders = false
+                    }
+
+                    LaunchedEffect(navController) {
+                        navController.currentBackStackEntryFlow.collect {
+                            if (!lastLayoutWasTablet) appNavigation.syncFromCompact(navController)
+                        }
                     }
                 }
             }
@@ -469,7 +602,8 @@ private fun TaskListsScreen(
     remindersActive: Boolean = false,
     settingsActive: Boolean = false,
     hapticsEnabled: Boolean = false,
-    externalTaskListsState: OrderedTaskListsUiState<TaskListSummary>? = null
+    externalTaskListsState: OrderedTaskListsUiState<TaskListSummary>? = null,
+    onHideSidebar: (() -> Unit)? = null
 ) {
     val isOnline = rememberIsOnline()
     val t = LocalTranslations.current
@@ -650,10 +784,19 @@ private fun TaskListsScreen(
                     modifier = Modifier.semantics { heading() }
                 )
             }
+            if (onHideSidebar != null) {
+                AppIconButton(
+                    icon = Icons.AutoMirrored.Filled.MenuOpen,
+                    contentDescription = t.t("app.sidebarHide"),
+                    onClick = onHideSidebar,
+                    iconSize = AppIconMetrics.headerActionIconSize,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             AppIconButton(
                 icon = Icons.Outlined.Settings,
                 contentDescription = t.t("settings.title"),
-                onClick = { navigate(AppRoute.Settings.route, onOpenSettings) },
+                onClick = { navigate(AppRoute.Settings.createRoute(), onOpenSettings) },
                 iconSize = AppIconMetrics.headerActionIconSize,
                 tint = if (settingsActive) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
@@ -675,7 +818,7 @@ private fun TaskListsScreen(
                 icon = Icons.Outlined.Notifications,
                 label = t.t("reminders.title"),
                 active = remindersActive,
-                onClick = { navigate(AppRoute.Reminders.route, onOpenReminders) }
+                onClick = { navigate(AppRoute.Reminders.createRoute(), onOpenReminders) }
             )
         }
 
@@ -1089,6 +1232,7 @@ private fun TaskListsScreen(
 
 @Composable
 private fun TabletRootScreen(
+    navigation: AppNavigationState,
     userId: String?,
     settingsState: SettingsState,
     initialSelectedTaskListId: String?,
@@ -1096,9 +1240,8 @@ private fun TabletRootScreen(
     remindersRequested: Boolean,
     onRemindersRequestHandled: () -> Unit
 ) {
-    val selectedTaskListState = rememberSaveable { mutableStateOf<String?>(null) }
-    var selectedPane by rememberSaveable { mutableStateOf(TabletPane.TaskList) }
-    var hasAppliedStartupPane by rememberSaveable { mutableStateOf(false) }
+    val selectedTaskListState = navigation.selectedTaskListState
+    val selectedPane = navigation.pane
     val sharedTaskListsState = rememberOrderedTaskListsState(userId, ::parseTaskListDetail)
     val sharedSummariesState = remember(sharedTaskListsState) {
         OrderedTaskListsUiState(
@@ -1109,34 +1252,36 @@ private fun TabletRootScreen(
     }
 
     LaunchedEffect(settingsState.isStartupPending) {
-        if (hasAppliedStartupPane || settingsState.isStartupPending) return@LaunchedEffect
-        hasAppliedStartupPane = true
+        if (navigation.startupApplied || settingsState.isStartupPending) return@LaunchedEffect
+        navigation.startupApplied = true
         if (settingsState.startupView == "calendar") {
-            selectedPane = TabletPane.Calendar
+            navigation.open(TabletPane.Calendar)
         }
     }
 
     LaunchedEffect(initialSelectedTaskListId) {
         val taskListId = initialSelectedTaskListId ?: return@LaunchedEffect
-        selectedTaskListState.value = taskListId
-        selectedPane = TabletPane.TaskList
-        hasAppliedStartupPane = true
+        navigation.openTaskList(taskListId)
+        navigation.startupApplied = true
         onSelectedTaskListHandled()
     }
 
     LaunchedEffect(remindersRequested) {
         if (!remindersRequested) return@LaunchedEffect
-        selectedPane = TabletPane.Reminders
-        hasAppliedStartupPane = true
+        navigation.open(TabletPane.Reminders)
+        navigation.startupApplied = true
         onRemindersRequestHandled()
     }
+
+    BackHandler(enabled = navigation.canGoBack) { navigation.back() }
+    var isSidebarHidden by rememberSaveable { mutableStateOf(false) }
 
     Row(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        Box(
+        if (!isSidebarHidden) Box(
             modifier = Modifier
                 .fillMaxHeight()
                 .width(360.dp)
@@ -1148,21 +1293,13 @@ private fun TabletRootScreen(
                 calendarActive = selectedPane == TabletPane.Calendar,
                 remindersActive = selectedPane == TabletPane.Reminders,
                 settingsActive = selectedPane == TabletPane.Settings,
-                onTaskListSelected = { taskListId ->
-                    selectedTaskListState.value = taskListId
-                    selectedPane = TabletPane.TaskList
-                },
-                onOpenSettings = {
-                    selectedPane = TabletPane.Settings
-                },
-                onOpenCalendar = {
-                    selectedPane = TabletPane.Calendar
-                },
-                onOpenReminders = {
-                    selectedPane = TabletPane.Reminders
-                },
+                onTaskListSelected = { taskListId -> navigation.openTaskList(taskListId) },
+                onOpenSettings = { navigation.open(TabletPane.Settings) },
+                onOpenCalendar = { navigation.open(TabletPane.Calendar) },
+                onOpenReminders = { navigation.open(TabletPane.Reminders) },
                 hapticsEnabled = settingsState.hapticsEnabled,
-                externalTaskListsState = sharedSummariesState
+                externalTaskListsState = sharedSummariesState,
+                onHideSidebar = { isSidebarHidden = true }
             )
         }
 
@@ -1187,9 +1324,7 @@ private fun TabletRootScreen(
                 CalendarScreen(
                     userId = userId,
                     selectedTaskListIdState = selectedTaskListState,
-                    onOpenTaskList = {
-                        selectedPane = TabletPane.TaskList
-                    },
+                    onOpenTaskList = { navigation.openTaskListFromCalendar() },
                     showTopBar = false,
                     externalTaskListsState = sharedTaskListsState,
                     externalSettingsState = settingsState
@@ -1204,6 +1339,26 @@ private fun TabletRootScreen(
                     externalTaskListsState = sharedTaskListsState,
                     externalSettingsState = settingsState
                 )
+            }
+            if (isSidebarHidden) {
+                val taskLists = sharedTaskListsState.taskLists
+                val background = if (selectedPane == TabletPane.TaskList) {
+                    (taskLists.firstOrNull { it.id == selectedTaskListState.value } ?: taskLists.firstOrNull())?.background
+                } else {
+                    null
+                }
+                TaskListColorScope(background) {
+                    AppIconButton(
+                        icon = Icons.Filled.Menu,
+                        contentDescription = LocalTranslations.current.t("app.sidebarShow"),
+                        onClick = { isSidebarHidden = false },
+                        iconSize = AppIconMetrics.headerActionIconSize,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Start))
+                            .padding(8.dp)
+                    )
+                }
             }
         }
     }

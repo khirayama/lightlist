@@ -178,7 +178,8 @@ fun TaskListDetailPagerScreen(
     showTopBar: Boolean = true,
     onEmpty: (() -> Unit)? = if (navController != null) ({ navController.navigateUp() }) else null,
     externalTaskListsState: OrderedTaskListsUiState<TaskListDetail>? = null,
-    externalSettingsState: SettingsState? = null
+    externalSettingsState: SettingsState? = null,
+    onSelectedTaskListChange: ((String) -> Unit)? = null
 ) {
     val t = LocalTranslations.current
     val uiState = externalTaskListsState ?: rememberOrderedTaskListsState(userId, ::parseTaskListDetail)
@@ -227,6 +228,10 @@ fun TaskListDetailPagerScreen(
     }
 
     val resolvedTaskListId = resolveSelectedTaskListId(uiState.taskLists)
+    val currentOnSelectedTaskListChange by rememberUpdatedState(onSelectedTaskListChange)
+    LaunchedEffect(resolvedTaskListId) {
+        resolvedTaskListId?.let { currentOnSelectedTaskListChange?.invoke(it) }
+    }
     val selectedTaskListIndex = uiState.taskLists.indexOfFirst { it.id == resolvedTaskListId }
         .takeIf { it >= 0 }
         ?: 0

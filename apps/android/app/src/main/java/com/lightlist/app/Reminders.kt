@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Button
 import androidx.compose.material3.Switch
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.TimeInput
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.material3.Icon
@@ -32,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
@@ -65,7 +67,9 @@ import java.util.Locale
 import java.util.Date
 import java.util.TimeZone
 import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import java.text.DateFormatSymbols
@@ -821,9 +825,17 @@ private fun ReminderTimePickerDialog(time: String, onDismiss: () -> Unit, onConf
         initialMinute = parts.getOrNull(1) ?: 0,
         is24Hour = DateFormat.is24HourFormat(context)
     )
+    var showTextInput by rememberSaveable { mutableStateOf(false) }
     AppDialog(
         onDismissRequest = onDismiss,
         title = t.t("reminders.time"),
+        footerStart = {
+            AppIconButton(
+                icon = if (showTextInput) Icons.Outlined.Schedule else Icons.Outlined.Keyboard,
+                contentDescription = t.t(if (showTextInput) "reminders.timeInputDial" else "reminders.timeInputText"),
+                onClick = { showTextInput = !showTextInput }
+            )
+        },
         footer = {
             AppButton(t.t("common.cancel"), onDismiss, style = AppButtonStyle.Secondary)
             AppButton(
@@ -832,7 +844,11 @@ private fun ReminderTimePickerDialog(time: String, onDismiss: () -> Unit, onConf
             )
         }
     ) {
-        TimePicker(state = state, modifier = Modifier.align(Alignment.CenterHorizontally))
+        if (showTextInput) {
+            TimeInput(state = state, modifier = Modifier.align(Alignment.CenterHorizontally))
+        } else {
+            TimePicker(state = state, modifier = Modifier.align(Alignment.CenterHorizontally))
+        }
     }
 }
 

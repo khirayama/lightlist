@@ -38,7 +38,7 @@
 
 - automatic signing（`CODE_SIGN_STYLE=Automatic` + `-allowProvisioningUpdates`）を使い、Apple Distribution 証明書と App Store 用 provisioning profile は Xcode に作成・更新させる。証明書や profile の手動作成・リポジトリ保存はしない（`*.p12` / `*.cer` / `*.mobileprovision` / `*.p8` は gitignore 対象）。
 - Team ID と App Store Connect API key の識別子は gitignore 対象の `apps/ios/.env.local` に書く（`apps/ios/.env.sample` をコピーして作る）。シェルの環境変数は `.env.local` より優先する。Team ID は Apple Developer の Account > Membership details で確認でき、秘密情報ではない。
-- API key を使う場合は App Store Connect の Users and Access > Integrations で Team key（署名資産を作成できる Admin 権限）を発行し、`.p8` をリポジトリ外（既定 `~/.appstoreconnect/private_keys/`）に置く。`.p8` は再ダウンロードできないため別の安全な場所にもバックアップする。`LIGHTLIST_ASC_KEY_ID` を設定すると `just ios archive` / `just ios upload` の `xcodebuild` に `-authenticationKeyPath` / `-authenticationKeyID` / `-authenticationKeyIssuerID` を渡し、Xcode へのログインなしで署名資産を取得する。
+- `just release` / `just ios upload` は TestFlight への配布に App Store Connect API を使うため API key が必須（archive だけなら Xcode の Apple ID ログインでもよい）。App Store Connect の Users and Access > Integrations で Team key（署名資産の作成と TestFlight の管理ができる Admin 権限）を発行し、`.p8` をリポジトリ外（既定 `~/.appstoreconnect/private_keys/`）に置く。`.p8` は再ダウンロードできないため別の安全な場所にもバックアップする。`LIGHTLIST_ASC_KEY_ID` を設定すると `just ios archive` / `just ios upload` の `xcodebuild` に `-authenticationKeyPath` / `-authenticationKeyID` / `-authenticationKeyIssuerID` を渡し、Xcode へのログインなしで署名資産を取得する。
 - API key を使わない場合は、App Store Connect へアクセスできる Apple ID を Xcode の Accounts へログインしておく。
 - `just ios signing-report` で Team ID・API key のパス・手元の code signing identity・`app.lightlist.ios` の provisioning profile と有効期限を確認する。
 
@@ -66,7 +66,8 @@ just ios upload
 
 - `just ios archive` は `build-archive/` を作り直し、`ExportOptions.plist` に Team ID を入れた export 設定で archive と IPA export を行う。出力 IPA は `apps/ios/build-archive/export/Lightlist.ipa`。
 - `just ios archive` は最後に `just ios verify` を実行し、Apple Distribution 証明書での署名・TeamIdentifier・`get-task-allow` が無効・`aps-environment` が `production`（entitlements は `development` を書き、配布用 export で Xcode が置き換える）・`applinks:lightlist.app` の entitlement・App Store 用 profile（登録端末なし）・同梱 `GoogleService-Info.plist` の `BUNDLE_ID` を検証する。profile の有効期限、版数、Firebase project ID も表示する。
-- `just ios upload` は同じ archive を `destination=upload` で export し、App Store Connect へ直接アップロードする。Xcode Organizer や Transporter で `Lightlist.ipa` をアップロードしてもよい。
+- `just ios upload` は同じ archive を `destination=upload` で export して App Store Connect へ直接アップロードし、続けて `just ios testflight` を実行する。
+- `just ios testflight` は `apps/ios/scripts/testflight.mjs`（Node.js 標準モジュールのみ）で App Store Connect API を呼び、archive の版数・ビルド番号のビルドが `VALID` になるまで最大 90 分待ってから、`apps/ios/.env.local` の `LIGHTLIST_TESTFLIGHT_GROUPS`（グループ名のカンマ区切り）の各グループへ追加する。自動配布（全ビルドへのアクセス）が有効な内部グループは追加を省く。外部グループを含む場合は、What to Test が空なら既定文を入れ（ローカライズがなければ `ja` を作る）、Beta App Review へ提出する（提出済みなら状態の表示だけ）。アップロード済みで配布だけが失敗したときは単独で再実行できる。
 - export 設定の正本は `apps/ios/ExportOptions.plist`（method `app-store-connect`、automatic signing、dSYM upload あり）。
 - Debug / Release の build は `Copy Firebase Config` script で `GoogleService-Info.plist` の存在と `BUNDLE_ID` が `PRODUCT_BUNDLE_IDENTIFIER` と一致することを確認し、不一致なら失敗する。
 
@@ -86,7 +87,9 @@ just ios upload
 
 ### 8. TestFlight → 公開
 
-- 開発中の実機確認もケーブル接続（`just ios device <UDID>`）ではなく TestFlight 内部テストで配る。App Store Connect の TestFlight > Internal Testing でグループを作って自分を追加し、自動配布を有効にしておくと、`just ios archive` → `just ios upload` の処理完了後（審査なし）に端末の TestFlight アプリから入れられる。Ad Hoc 配布は端末 UDID の登録と IPA の HTTPS 配信が必要になるため使わない。TestFlight のビルドは Release 構成のため本番の Firebase project に接続する。
+- 開発中の実機確認もケーブル接続（`just ios device <UDID>`）ではなく TestFlight 内部テストで配る。App Store Connect の TestFlight > Internal Testing でグループを作って自分を追加し、`LIGHTLIST_TESTFLIGHT_GROUPS` に含めると、`just ios upload` の処理完了後（審査なし）に端末の TestFlight アプリから入れられる。
+- 外部テスター向けには TestFlight > External Testing でグループを作ってテスターを招待し、`LIGHTLIST_TESTFLIGHT_GROUPS` に含める。初回だけ App Store Connect の TestFlight > Test Information（ベータ版の説明・フィードバック用メール・連絡先・審査用のサインイン情報）を入力しておく（未入力だと Beta App Review への提出が失敗する）。外部配布は Beta App Review の承認後にテスターへ届き、同じ版数の 2 回目以降のビルドは審査が省略されることがある。
+- 外部グループは「外部テスター」で、公開リンクを有効にしている。TestFlight の招待は 1 通を 1 人の Apple ID が受ける前提のため、Google グループ（`lightlistapp@googlegroups.com`。Android の closed testing と同じ）のアドレスはテスターに登録せず、公開リンクをグループへ投稿して各自に参加してもらう。審査用のデモアカウントは用意せず（アプリ内でメール認証なしに登録できる）、Review Notes に登録方法を書いている。Ad Hoc 配布は端末 UDID の登録と IPA の HTTPS 配信が必要になるため使わない。TestFlight のビルドは Release 構成のため本番の Firebase project に接続する。
 - まず TestFlight 内部テストに配布し、Firebase Auth / Firestore / Crashlytics / Analytics、deep link、パスワードリセット、主要言語、RTL、iPad 幅を確認する。
 - 問題がなければ審査へ提出し、公開方法（自動 / 手動 / 段階的リリース）を選ぶ。
 

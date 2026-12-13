@@ -43,13 +43,21 @@ archive: && verify
   xcodebuild -skipPackagePluginValidation -showBuildTimingSummary -project Lightlist.xcodeproj -scheme Lightlist -configuration Release -destination 'generic/platform=iOS' -archivePath build-archive/Lightlist.xcarchive -allowProvisioningUpdates "${auth[@]}" DEVELOPMENT_TEAM="$LIGHTLIST_IOS_TEAM_ID" CODE_SIGN_STYLE=Automatic COMPILER_INDEX_STORE_ENABLE=NO archive
   xcodebuild -showBuildTimingSummary -exportArchive -archivePath build-archive/Lightlist.xcarchive -exportOptionsPlist build-archive/ExportOptions.plist -exportPath build-archive/export -allowProvisioningUpdates "${auth[@]}"
 
-upload:
+upload: && testflight
   #!/usr/bin/env zsh
   set -euo pipefail
   auth=(${(f)"$(just _asc-auth)"})
   cp build-archive/ExportOptions.plist build-archive/ExportOptions.upload.plist
   plutil -replace destination -string upload build-archive/ExportOptions.upload.plist
   xcodebuild -exportArchive -archivePath build-archive/Lightlist.xcarchive -exportOptionsPlist build-archive/ExportOptions.upload.plist -exportPath build-archive/upload -allowProvisioningUpdates "${auth[@]}"
+
+testflight:
+  #!/usr/bin/env zsh
+  set -euo pipefail
+  info=build-archive/Lightlist.xcarchive/Info.plist
+  version="$(/usr/libexec/PlistBuddy -c 'Print :ApplicationProperties:CFBundleShortVersionString' "$info")"
+  build="$(/usr/libexec/PlistBuddy -c 'Print :ApplicationProperties:CFBundleVersion' "$info")"
+  node scripts/testflight.mjs "$version" "$build"
 
 verify:
   #!/usr/bin/env zsh
@@ -118,7 +126,11 @@ _asc-auth:
   print -l -- -authenticationKeyPath "$key_path" -authenticationKeyID "$LIGHTLIST_ASC_KEY_ID" -authenticationKeyIssuerID "$LIGHTLIST_ASC_ISSUER_ID"
 
 preflight:
-  @just _asc-auth >/dev/null
+  #!/usr/bin/env zsh
+  set -eu
+  [[ -n "${LIGHTLIST_ASC_KEY_ID:-}" ]] || { echo "TestFlight への配布に App Store Connect API key が必要です。apps/ios/.env.local に LIGHTLIST_ASC_KEY_ID / LIGHTLIST_ASC_ISSUER_ID を設定してください" >&2; exit 1; }
+  just _asc-auth >/dev/null
+  [[ -n "${LIGHTLIST_TESTFLIGHT_GROUPS:-}" ]] || { echo "apps/ios/.env.local に LIGHTLIST_TESTFLIGHT_GROUPS（配布先の TestFlight グループ名）を設定してください" >&2; exit 1; }
 
 audit:
   node ../../scripts/audit-osv.mjs ios

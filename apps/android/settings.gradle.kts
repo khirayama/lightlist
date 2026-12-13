@@ -31,3 +31,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Lightlist"
 include(":app")
+include(":baselineprofile")

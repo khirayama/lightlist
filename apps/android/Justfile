@@ -26,6 +26,21 @@ build-release:
 
 check: lint build
 
+# 生成はアプリを入れ直してログインを消すため、対象端末を ANDROID_SERIAL で 1 台に絞る。
+# LIGHTLIST_BASELINE_EMAIL / LIGHTLIST_BASELINE_PASSWORD（dev のテスト用アカウント）があればログイン後の画面も辿る。
+baseline-profile:
+  #!/usr/bin/env zsh
+  set -euo pipefail
+  : "${ANDROID_SERIAL:?対象端末を ANDROID_SERIAL で指定してください（例: ANDROID_SERIAL=emulator-5556 just android baseline-profile）}"
+  args=(-PlightlistAllowDebugReleaseSigning=true)
+  if [[ -n "${LIGHTLIST_BASELINE_EMAIL:-}" && -n "${LIGHTLIST_BASELINE_PASSWORD:-}" ]]; then
+    args+=(
+      "-Pandroid.testInstrumentationRunnerArguments.lightlistEmail=$LIGHTLIST_BASELINE_EMAIL"
+      "-Pandroid.testInstrumentationRunnerArguments.lightlistPassword=$LIGHTLIST_BASELINE_PASSWORD"
+    )
+  fi
+  ./gradlew :app:generateBaselineProfile "${args[@]}"
+
 bump:
   perl -pi -e 's/^(LIGHTLIST_VERSION_CODE=)(\d+)/$1.($2 + 1)/e' gradle.properties
   grep '^LIGHTLIST_VERSION_CODE=' gradle.properties

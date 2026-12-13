@@ -63,13 +63,13 @@ Web は `apps/web` をアプリケーション実装の正とし、Cloudflare Wo
 ## リリース
 
 - リポジトリルートで `just release [track]` を実行する。`main` ブランチであることを確認し（未コミット・未 push の変更があっても作業ツリーの内容をそのまま配信する）、次の順に実行して、途中で失敗したら以降を実行しない。
-  1. 事前チェック（`just web preflight`: `.env.production.local` が本番 project、`just ios preflight`: ASC API key を使う場合の設定とファイル、`just android preflight`: upload key・alias・Play service account の設定とファイル）と依存監査（`just audit`）。署名そのものは 3 の archive / bundle が検証する
+  1. 事前チェック（`just web preflight`: `.env.production.local` が本番 project、`just ios preflight`: ASC API key の設定とファイル・TestFlight の配布先グループ、`just android preflight`: upload key・alias・Play service account の設定とファイル）と依存監査（`just audit`）。署名そのものは 3 の archive / bundle が検証する
   2. 版数を 1 つ上げる（`just ios bump`: `CURRENT_PROJECT_VERSION`、`just android bump`: `LIGHTLIST_VERSION_CODE`。失敗して再実行しても飛び番になるだけで問題ない）
   3. 全成果物の作成と検証（`just firebase build`、`just web check`、`just ios archive`、`just android bundle`）。ここまでは本番に何も出さない
-  4. 配信（`just firebase deploy dev` → `just firebase deploy prod` → `just web deploy` → `just verify-release` → `just ios upload` → `just android upload <track>`）。Rules を app の配布より先に出す順序を保つ
+  4. 配信（`just firebase deploy dev` → `just firebase deploy prod` → `just web deploy` → `just verify-release` → `just android upload <track>` → `just ios upload`（続けて `just ios testflight`））。Rules を app の配布より先に出す順序を保つ。iOS を最後にするのは、同じ版数の前のビルドが Beta App Review 中だと提出が `ANOTHER_BUILD_IN_REVIEW` で拒否されるため（その場合は審査完了後に `just ios testflight` を実行する）
 - 終了後、版数の更新（`apps/ios/project.yml`・`apps/android/gradle.properties`）を commit する。
 - `just verify-release` は `https://lightlist.app/mcp` がトークンなしで `401` を返すことを最大 60 秒確認する。Worker と Functions の `MCP_PROXY_SECRET` が食い違うと `403` になるため、中継の秘密の不一致もここで検出する。Python urllib の既定 User-Agent で送り、Browser Integrity Check で弾かれないことも確かめる。
-- iOS は App Store Connect（TestFlight）へ、Android は `track`（既定 `internal`）へアップロードするところまでを行う。審査への提出・公開（App Store の審査提出、Play の production 公開や staged rollout）は各ストアの画面で行う（[release-ios.md](./release-ios.md) / [release-android.md](./release-android.md)）。途中で失敗した場合は、失敗した段から個別の recipe（`just ios upload` など）を実行し直せる。
+- iOS は TestFlight のテスターへ、Android は `track`（既定 `alpha` = closed testing）のテスターへ配布するところまでを行う。iOS はアップロード後に App Store Connect のビルド処理（数分〜数十分）を待ち、`LIGHTLIST_TESTFLIGHT_GROUPS` のグループへ追加する。外部グループがあれば Beta App Review へ提出し、承認後に外部テスターへ届く。Android の closed testing は Google の審査を経て tester へ届く。App Store の審査提出と Play の production 公開・staged rollout は各ストアの画面で行う（[release-ios.md](./release-ios.md) / [release-android.md](./release-android.md)）。途中で失敗した場合は、失敗した段から個別の recipe（`just ios upload` など）を実行し直せる。アップロード済みでグループへの配布だけが失敗した場合は `just ios testflight` を実行する。
 
 ## Firebase デプロイ
 

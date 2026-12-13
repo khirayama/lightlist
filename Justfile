@@ -34,7 +34,7 @@ audit:
   done
   exit "$audit_status"
 
-release track='internal':
+release track='alpha':
   #!/usr/bin/env zsh
   set -eu
   [[ "$(git branch --show-current)" == main ]] || { echo "main ブランチで実行してください" >&2; exit 1; }
@@ -52,8 +52,8 @@ release track='internal':
   just firebase deploy prod
   just web deploy
   just verify-release
-  just ios upload
   just android upload "{{track}}"
+  just ios upload
   echo "配信しました。版数の更新（apps/ios/project.yml・apps/android/gradle.properties）を commit してください"
 
 verify-release:

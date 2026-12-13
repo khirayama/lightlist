@@ -112,7 +112,7 @@ Web（`apps/web/src/`）をアプリ仕様の正とし、iOS / Android は同じ
 | --- | --- |
 | `just dev` | dev へ Firebase を配信した後、`just firebase dev` と `just web dev` を同時に起動 |
 | `just check` / `just audit` | 全 module の `check` / `audit` |
-| `just release [track]` | 事前チェック（各 `preflight`）・依存監査 → iOS / Android の版数 +1 → 全成果物の作成と検証 → Firebase dev → prod → Web → `/mcp` の 401 確認 → App Store Connect と Play（既定 `internal`）へアップロード。審査提出・公開は含まない（`docs/deployment.md`） |
+| `just release [track]` | 事前チェック（各 `preflight`）・依存監査 → iOS / Android の版数 +1 → 全成果物の作成と検証 → Firebase dev → prod → Web → `/mcp` の 401 確認 → iOS は TestFlight のグループへ配布（外部グループは Beta App Review へ提出）、Android は Play の closed testing（既定 track `alpha`）へ公開。App Store 審査提出と Play の production 公開は含まない（`docs/deployment.md`） |
 | `just screenshots <target>` | 配信用スクリーンショットの生成（`docs/screenshots.md`） |
 
 - web / firebase の recipe は fnm があれば各ディレクトリの `.node-version` に切り替える（既定の Node.js のままだと `EBADDEVENGINES`）。`scripts/` の Node.js スクリプトは標準モジュールだけなので PATH の `node` で実行する。Node.js / npm の版と install script の承認手順は `docs/development.md`。

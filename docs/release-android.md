@@ -52,7 +52,7 @@
 
 - `just android upload` は Google Play Developer API で AAB を track へ送る（`apps/android/scripts/upload-play.mjs`、Node.js 標準モジュールのみ）。認証は service account の JSON key で行う。
 - Google Cloud の任意の project で Google Play Android Developer API を有効にし、service account を作って JSON key を発行する。key はリポジトリ外（例 `~/.lightlist/android/play-service-account.json`、`chmod 600`）に置き、パスを `apps/android/.env.local` の `LIGHTLIST_PLAY_SERVICE_ACCOUNT` に書く。
-- Play Console の Users and permissions で service account のメールアドレスを招待し、Lightlist に「テストトラックへのリリース」相当の権限を付ける。
+- Play Console の Users and permissions で service account のメールアドレスを招待し、Lightlist に「テストトラックへのリリース」相当の権限を付ける（closed testing の `alpha` track を含む）。
 - 新規アプリの最初の AAB は Play Console から手動でアップロードする（API はアプリの初回アップロードを受け付けない）。
 
 ### 3. Firebase 設定
@@ -117,7 +117,7 @@ just android bundle
 
 ### 9. Test track → Production rollout
 
-- 最初は internal testing track に AAB をアップロードする。2 回目以降は `just release`（版数の更新・bundle・upload を含む）か、`just android bump` → `just android bundle` → `just android upload` で internal track へ送る（`just android upload <track> <status>` で track と `completed` / `draft` を指定できる）。一度も公開していない draft 状態のアプリは `completed` を受け付けないため `just android upload internal draft` で送り、Play Console で公開する。新規個人デベロッパーアカウントで production access が未解放の場合は、closed testing で 12 人以上の tester に 14 日間連続 opt-in してもらってから production access を申請する。
+- 最初は internal testing track に AAB をアップロードする。2 回目以降は `just release`（版数の更新・bundle・upload を含む）か、`just android bump` → `just android bundle` → `just android upload` で closed testing track へ送る。Play Developer API での closed testing（既定の「クローズド テスト」）の track 名は `alpha`（`beta` は open testing、internal testing は `internal`）で、`just android upload <track> <status>` で track と `completed` / `draft` を指定できる。closed testing への `completed` は Google の審査後に tester へ届く。closed testing の tester は Google グループ `lightlistapp@googlegroups.com` で管理する。Play Console の公開の概要で「公開の管理」を有効にしている場合は、審査後に Play Console で公開操作が必要になる。一度も公開していない draft 状態のアプリは `completed` を受け付けないため `just android upload internal draft` で送り、Play Console で公開する。新規個人デベロッパーアカウントで production access が未解放の場合は、closed testing で 12 人以上の tester に 14 日間連続 opt-in してもらってから production access を申請する。
 - Firebase Auth / Firestore / Crashlytics / Analytics、deep link、パスワードリセット、共有コードの未認証プレビューとログイン済み参加導線、主要言語、RTL、端末テーマ、tablet 幅を確認する。
   - `https://lightlist.app/sharecodes/?code=CODE`
 - 問題がなければ production release を staged rollout で小さく公開する。Crashlytics、Play Console Android vitals、Firebase Analytics を確認し、段階的に rollout 率を上げる。

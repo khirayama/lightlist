@@ -66,7 +66,7 @@ verify:
   echo "AAB は upload key で署名済み: {{aab}}"
   echo "versionCode $(awk -F= '/^LIGHTLIST_VERSION_CODE=/ { print $2 }' gradle.properties) が Play Console のアップロード済みの値より大きいことを確認してください。"
 
-upload track='internal' status='completed':
+upload track='alpha' status='completed':
   #!/usr/bin/env zsh
   set -euo pipefail
   : "${LIGHTLIST_PLAY_SERVICE_ACCOUNT:?LIGHTLIST_PLAY_SERVICE_ACCOUNT を環境変数または apps/android/.env.local に設定してください}"

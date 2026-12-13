@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 const packageName = "com.lightlist.app";
 const api = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${packageName}`;
 const uploadApi = `https://androidpublisher.googleapis.com/upload/androidpublisher/v3/applications/${packageName}`;
-const [bundleArg, track = "internal", status = "completed"] = process.argv.slice(2);
+const [bundleArg, track = "alpha", status = "completed"] = process.argv.slice(2);
 const credentialsPath = process.env.LIGHTLIST_PLAY_SERVICE_ACCOUNT?.trim();
 
 if (!bundleArg) {

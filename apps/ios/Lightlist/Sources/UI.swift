@@ -177,7 +177,7 @@ struct TaskStateNotice: View {
     var body: some View {
         VStack(spacing: 8) {
             Image(systemName: icon)
-                .font(.system(size: 24, weight: .regular))
+                .appIconFont(size: 24, weight: .regular)
                 .frame(width: 48, height: 48)
                 .background(color.opacity(0.08), in: Circle())
                 .padding(.bottom, 4)
@@ -293,6 +293,34 @@ struct AppButtonStyle: ButtonStyle {
         case .tonal: return isPressed ? AppPalette.rowActive.opacity(1.6) : AppPalette.rowActive
         case .ghost, .danger: return isPressed ? AppPalette.rowHover : .clear
         }
+    }
+}
+
+// iPad のサイドバー開閉は標準の Control-Command-S でも操作できるようにする
+struct SidebarToggleButton: View {
+    let isSidebarVisible: Bool
+    let action: () -> Void
+    @EnvironmentObject private var translations: Translations
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "sidebar.leading")
+                .appIconFont(size: AppIconMetrics.standardActionIconSize, weight: .medium)
+                .foregroundStyle(AppPalette.mutedText)
+        }
+        .buttonStyle(AppIconButtonStyle(size: 48))
+        .accessibilityLabel(translations.t(isSidebarVisible ? "app.sidebarHide" : "app.sidebarShow"))
+        .keyboardShortcut("s", modifiers: [.control, .command])
+    }
+}
+
+struct SidebarShowButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        SidebarToggleButton(isSidebarVisible: false, action: action)
+            .padding(.leading, 8)
+            .padding(.top, 8)
     }
 }
 
@@ -720,6 +748,28 @@ extension VerticalAlignment {
     }
 
     static let taskRowContentCenter = VerticalAlignment(TaskRowContentCenter.self)
+}
+
+// SF Symbols を本文と一緒に Dynamic Type で拡大する（固定サイズの操作領域からはみ出さないよう xxxLarge で頭打ちにする）
+struct AppIconFontModifier: ViewModifier {
+    @ScaledMetric private var size: CGFloat
+    let weight: Font.Weight
+
+    init(size: CGFloat, weight: Font.Weight) {
+        _size = ScaledMetric(wrappedValue: size, relativeTo: .body)
+        self.weight = weight
+    }
+
+    func body(content: Content) -> some View {
+        content.font(.system(size: size, weight: weight))
+    }
+}
+
+extension View {
+    func appIconFont(size: CGFloat, weight: Font.Weight) -> some View {
+        modifier(AppIconFontModifier(size: size, weight: weight))
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
 }
 
 enum AppIconMetrics {
@@ -1159,7 +1209,7 @@ struct MonthCalendarView: View {
     private func monthNavButton(systemName: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: 17, weight: .semibold))
+                .appIconFont(size: 17, weight: .semibold)
                 .flipsForRightToLeftLayoutDirection(true)
                 .foregroundStyle(AppPalette.mutedText)
         }

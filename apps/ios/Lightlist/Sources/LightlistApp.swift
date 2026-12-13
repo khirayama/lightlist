@@ -89,6 +89,10 @@ struct LightlistApp: App {
                 .font: UIFontMetrics(forTextStyle: .headline).scaledFont(for: titleFont)
             ]
         }
+        if let segmentFont = UIFont(name: "GenInterfaceJP-SemiBold", size: 15) {
+            UISegmentedControl.appearance().setTitleTextAttributes(
+                [.font: UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: segmentFont)], for: .normal)
+        }
         _ = Auth.auth().addStateDidChangeListener { _, user in
             Crashlytics.crashlytics().setUserID(user?.uid ?? "")
         }

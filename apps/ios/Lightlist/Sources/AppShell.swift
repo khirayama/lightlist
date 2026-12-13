@@ -12,6 +12,7 @@ struct RootView: View {
     }
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var path = AppRoute.startupPath(
         startupView: UserDefaults.standard.string(forKey: cachedStartupViewKey)
     )
@@ -300,7 +301,8 @@ struct RootView: View {
                 },
                 onOpenReminders: {
                     selectedRegularPane = .reminders
-                }
+                },
+                onHideSidebar: { setSidebarVisible(false) }
             )
             .id(currentUserId)
             .navigationSplitViewColumnWidth(360)
@@ -329,14 +331,30 @@ struct RootView: View {
                 } else {
                     RegularTaskListDetailPagerView(
                         selectedTaskListId: $selectedTaskListId,
-                        currentUserId: currentUserId
+                        currentUserId: currentUserId,
+                        onShowSidebar: isSidebarHidden ? { setSidebarVisible(true) } : nil
                     )
+                }
+            }
+            .overlay(alignment: .topLeading) {
+                if isSidebarHidden && selectedRegularPane != .taskList {
+                    SidebarShowButton { setSidebarVisible(true) }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .toolbar(.hidden, for: .navigationBar)
         }
         .navigationSplitViewStyle(.balanced)
+    }
+
+    private var isSidebarHidden: Bool {
+        splitViewVisibility == .detailOnly
+    }
+
+    private func setSidebarVisible(_ visible: Bool) {
+        withAnimation(reduceMotion ? nil : .default) {
+            splitViewVisibility = visible ? .all : .detailOnly
+        }
     }
 
     private func startListening() {
@@ -409,6 +427,7 @@ private struct TaskListsView: View {
     let onOpenSettings: (() -> Void)?
     let onOpenCalendar: (() -> Void)?
     let onOpenReminders: (() -> Void)?
+    let onHideSidebar: (() -> Void)?
     @EnvironmentObject var translations: Translations
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var viewModel = OrderedTaskListViewModel<TaskListSummary>(mapper: mapTaskListSummary)
@@ -435,7 +454,8 @@ private struct TaskListsView: View {
         onSelectTaskList: ((String) -> Void)? = nil,
         onOpenSettings: (() -> Void)? = nil,
         onOpenCalendar: (() -> Void)? = nil,
-        onOpenReminders: (() -> Void)? = nil
+        onOpenReminders: (() -> Void)? = nil,
+        onHideSidebar: (() -> Void)? = nil
     ) {
         _path = path
         self.currentUserId = currentUserId
@@ -447,6 +467,7 @@ private struct TaskListsView: View {
         self.onOpenSettings = onOpenSettings
         self.onOpenCalendar = onOpenCalendar
         self.onOpenReminders = onOpenReminders
+        self.onHideSidebar = onHideSidebar
     }
 
     private var displayTaskLists: [TaskListSummary] {
@@ -490,9 +511,13 @@ private struct TaskListsView: View {
 
                 Spacer(minLength: 0)
 
+                if let onHideSidebar {
+                    SidebarToggleButton(isSidebarVisible: true, action: onHideSidebar)
+                }
+
                 Button(action: openSettings) {
                     Image(systemName: "gearshape")
-                        .font(.system(size: AppIconMetrics.standardActionIconSize, weight: .medium))
+                        .appIconFont(size: AppIconMetrics.standardActionIconSize, weight: .medium)
                         .foregroundStyle(isSettingsActive ? Color.primary : AppPalette.mutedText)
                 }
                 .buttonStyle(AppIconButtonStyle(size: 48))
@@ -557,7 +582,7 @@ private struct TaskListsView: View {
                     HStack(spacing: 8) {
                         Image(systemName: "plus")
                             .accessibilityHidden(true)
-                            .font(.system(size: 15, weight: .semibold))
+                            .appIconFont(size: 15, weight: .semibold)
                         Text(translations.t("app.createNew"))
                     }
                 }
@@ -571,7 +596,7 @@ private struct TaskListsView: View {
                     HStack(spacing: 8) {
                         Image(systemName: "link")
                             .accessibilityHidden(true)
-                            .font(.system(size: 15, weight: .semibold))
+                            .appIconFont(size: 15, weight: .semibold)
                         Text(translations.t("app.joinList"))
                     }
                 }
@@ -687,7 +712,7 @@ private struct TaskListsView: View {
             HStack(spacing: 12) {
                 Image(systemName: icon)
                     .accessibilityHidden(true)
-                    .font(.system(size: 17, weight: .medium))
+                    .appIconFont(size: 17, weight: .medium)
                     .frame(width: 20)
                 Text(title)
                     .font(isActive ? AppTypography.subheadlineSemibold : AppTypography.subheadlineMedium)

@@ -528,7 +528,7 @@ struct SettingsView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.right")
                     .accessibilityHidden(true)
-                    .font(.system(size: 14, weight: .semibold))
+                    .appIconFont(size: 14, weight: .semibold)
                     .flipsForRightToLeftLayoutDirection(true)
                     .foregroundStyle(AppPalette.subtleIcon)
             }

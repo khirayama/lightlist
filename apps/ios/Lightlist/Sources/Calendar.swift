@@ -415,8 +415,17 @@ struct CalendarTaskRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(CompletionPressStyle())
-            .accessibilityLabel(taskAccessibilityText)
-            .accessibilityValue(translations.t(task.completed ? "pages.tasklist.markIncomplete" : "pages.tasklist.markComplete"))
+            .accessibilityRepresentation {
+                Toggle(
+                    taskAccessibilityText,
+                    isOn: Binding(
+                        get: { task.completed },
+                        set: { _ in
+                            triggerLightImpact()
+                            onToggleComplete()
+                        })
+                )
+            }
 
             VStack(alignment: .leading, spacing: 4) {
                 if task.dateValue != nil {
@@ -470,7 +479,7 @@ struct CalendarTaskRow: View {
 
             Button(action: onOpenActions) {
                 Image(systemName: "pencil")
-                    .font(.system(size: TaskListDetailMetrics.trailingDateIconSize, weight: .medium))
+                    .appIconFont(size: TaskListDetailMetrics.trailingDateIconSize, weight: .medium)
                     .foregroundStyle(AppPalette.subtleIcon)
                     .frame(
                         width: CalendarTaskRowMetrics.sideColumnWidth,
@@ -1002,7 +1011,7 @@ struct CalendarScreenView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "plus")
                         .accessibilityHidden(true)
-                        .font(.system(size: 17, weight: .semibold))
+                        .appIconFont(size: 17, weight: .semibold)
                     if let selectedDate {
                         Text("\(calendarTaskDateLabel(selectedDate, language: translations.language)) · \(translations.t("a11y.addTask"))")
                     } else {

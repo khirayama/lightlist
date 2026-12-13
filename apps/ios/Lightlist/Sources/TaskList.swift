@@ -157,8 +157,24 @@ final class PagerBackSwipeGestureRecognizer: UIPanGestureRecognizer, UIGestureRe
     }
 
     @objc private func handlePan() {
-        guard state == .began else { return }
-        navigationController?.popViewController(animated: true)
+        guard state == .began, let navigationController else { return }
+        // iOS 26 以降はページャーの pan をこの recognizer の成立で失敗させ、指に追従する標準の content pop に戻る操作を任せる
+        if #available(iOS 26.0, *), navigationController.interactiveContentPopGestureRecognizer != nil {
+            DispatchQueue.main.async { [weak navigationController] in
+                guard let navigationController, navigationController.transitionCoordinator == nil else { return }
+                navigationController.popViewController(animated: true)
+            }
+            return
+        }
+        navigationController.popViewController(animated: true)
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        guard #available(iOS 26.0, *) else { return false }
+        return otherGestureRecognizer === navigationController?.interactiveContentPopGestureRecognizer
     }
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -438,6 +454,7 @@ struct TaskListDetailPagerView: View {
 struct RegularTaskListDetailPagerView: View {
     @Binding var selectedTaskListId: String?
     let currentUserId: String?
+    var onShowSidebar: (() -> Void)? = nil
     @StateObject private var viewModel = OrderedTaskListViewModel<TaskListDetail>(mapper: mapTaskListDetail)
 
     var body: some View {
@@ -451,6 +468,12 @@ struct RegularTaskListDetailPagerView: View {
             showsIndicator: false,
             ignoresSafeAreaBackground: false
         )
+        .overlay(alignment: .topLeading) {
+            if let onShowSidebar {
+                SidebarShowButton(action: onShowSidebar)
+                    .taskListColorScheme(viewModel.taskLists.first(where: { $0.id == resolvedTaskListId })?.background)
+            }
+        }
         .onChange(of: viewModel.taskLists) { _, taskLists in
             guard !taskLists.isEmpty else {
                 selectedTaskListId = nil
@@ -809,16 +832,16 @@ struct TaskListDetailPage: View {
     private func completionButton(_ task: TaskSummary) -> some View {
         let strokeWidth = task.completed ? 0.0 : 1.5
         let fillColor = task.completed ? mutedIconColor : Color.clear
-        let accessibilityValue = translations.t(task.completed ? "pages.tasklist.markIncomplete" : "pages.tasklist.markComplete")
-
-        Button {
+        let toggle = {
             if !task.completed && displayTasks.allSatisfy({ $0.id == task.id || $0.completed }) {
                 triggerSuccessFeedback()
             } else {
                 triggerLightImpact()
             }
             toggleCompletion(task)
-        } label: {
+        }
+
+        Button(action: toggle) {
             ZStack {
                 CompletionRipple(completed: task.completed, reduceMotion: reduceMotion)
                     .frame(width: TaskListDetailMetrics.completionDotSize, height: TaskListDetailMetrics.completionDotSize)
@@ -846,8 +869,10 @@ struct TaskListDetailPage: View {
         .alignmentGuide(.taskRowContentCenter) { dimensions in
             dimensions[VerticalAlignment.center]
         }
-        .accessibilityLabel(taskAccessibilityText(task))
-        .accessibilityValue(accessibilityValue)
+        .accessibilityRepresentation {
+            Toggle(taskAccessibilityText(task), isOn: Binding(get: { task.completed }, set: { _ in toggle() }))
+                .disabled(!allowsTaskEditing)
+        }
     }
 
     private func setPendingTasks(_ tasks: [TaskSummary]) {
@@ -1158,7 +1183,7 @@ struct TaskListDetailPage: View {
                 openTaskActionSheet(task)
             } label: {
                 Image(systemName: task.pinned ? "pin.fill" : "calendar")
-                    .font(.system(size: TaskListDetailMetrics.trailingDateIconSize, weight: .medium))
+                    .appIconFont(size: TaskListDetailMetrics.trailingDateIconSize, weight: .medium)
                     .foregroundStyle(task.pinned ? Color.primary : mutedIconColor)
                     .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                     .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: task.pinned)
@@ -1337,7 +1362,7 @@ struct TaskListDetailPage: View {
     private func headerIconButton(_ systemName: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: TaskListDetailMetrics.headerIconSize, weight: .medium))
+                .appIconFont(size: TaskListDetailMetrics.headerIconSize, weight: .medium)
                 .foregroundStyle(.primary)
         }
         .buttonStyle(AppIconButtonStyle(size: TaskListDetailMetrics.headerIconButtonSize))
@@ -1394,7 +1419,7 @@ struct TaskListDetailPage: View {
                 addTask()
             } label: {
                 Image(systemName: "paperplane.fill")
-                    .font(.system(size: TaskListDetailMetrics.addActionIconSize - 2, weight: .medium))
+                    .appIconFont(size: TaskListDetailMetrics.addActionIconSize - 2, weight: .medium)
                     .rotationEffect(.degrees(45))
                     .flipsForRightToLeftLayoutDirection(true)
                     .foregroundStyle(.primary)
@@ -1446,7 +1471,7 @@ struct TaskListDetailPage: View {
                 HStack(spacing: 6) {
                     Image(systemName: "line.3.horizontal.decrease")
                         .accessibilityHidden(true)
-                        .font(.system(size: TaskListDetailMetrics.toolbarIconSize, weight: .medium))
+                        .appIconFont(size: TaskListDetailMetrics.toolbarIconSize, weight: .medium)
                         .frame(width: TaskListDetailMetrics.toolbarIconSlot, height: TaskListDetailMetrics.toolbarIconSlot)
                     Text(translations.t("pages.tasklist.sort"))
                 }
@@ -1463,7 +1488,7 @@ struct TaskListDetailPage: View {
                     Text(translations.t("pages.tasklist.deleteCompleted"))
                     Image(systemName: "trash")
                         .accessibilityHidden(true)
-                        .font(.system(size: TaskListDetailMetrics.toolbarIconSize, weight: .medium))
+                        .appIconFont(size: TaskListDetailMetrics.toolbarIconSize, weight: .medium)
                         .frame(width: TaskListDetailMetrics.toolbarIconSlot, height: TaskListDetailMetrics.toolbarIconSlot)
                 }
             }
@@ -1973,7 +1998,7 @@ struct TaskListMenu: View {
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.down")
                     .accessibilityHidden(true)
-                    .font(.system(size: 14, weight: .semibold))
+                    .appIconFont(size: 14, weight: .semibold)
                     .foregroundStyle(AppPalette.mutedText)
             }
             .appField()
@@ -2025,7 +2050,7 @@ struct PinToggleButton: View {
             HStack(spacing: 8) {
                 Image(systemName: pinned ? "pin.fill" : "pin")
                     .accessibilityHidden(true)
-                    .font(.system(size: AppIconMetrics.inlineActionIconSize, weight: .medium))
+                    .appIconFont(size: AppIconMetrics.inlineActionIconSize, weight: .medium)
                 Text(translations.t(pinned ? "pages.tasklist.unpinTask" : "pages.tasklist.pinTask"))
             }
             .font(AppTypography.subheadlineSemibold)

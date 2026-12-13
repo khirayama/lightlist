@@ -175,7 +175,7 @@ struct AuthView: View {
                             Text(supportedLanguages.first(where: { $0.code == selectedLanguage })?.name ?? selectedLanguage)
                             Image(systemName: "chevron.down")
                                 .accessibilityHidden(true)
-                                .font(.system(size: 12, weight: .semibold))
+                                .appIconFont(size: 12, weight: .semibold)
                                 .foregroundStyle(AppPalette.subtleIcon)
                         }
                         .font(AppTypography.subheadline)
@@ -194,12 +194,12 @@ struct AuthView: View {
                 }
 
                 if selectedScreen != .reset {
-                    HStack(spacing: 8) {
-                        authTab(.signIn, label: translations.t("auth.tabs.signin"))
-                        authTab(.signUp, label: translations.t("auth.tabs.signup"))
+                    Picker(translations.t("title"), selection: $selectedScreen) {
+                        Text(translations.t("auth.tabs.signin")).tag(AuthScreen.signIn)
+                        Text(translations.t("auth.tabs.signup")).tag(AuthScreen.signUp)
                     }
-                    .padding(4)
-                    .background(AppPalette.pageBackground, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
                 }
 
                 switch selectedScreen {
@@ -223,26 +223,6 @@ struct AuthView: View {
         .onChange(of: language) { _, newLanguage in
             selectedLanguage = normalizeLanguageCode(newLanguage)
         }
-    }
-
-    private func authTab(_ screen: AuthScreen, label: String) -> some View {
-        let isActive = selectedScreen == screen
-        return Button {
-            selectedScreen = screen
-        } label: {
-            Text(label)
-                .font(AppTypography.subheadlineSemibold)
-                .foregroundStyle(isActive ? Color.primary : AppPalette.mutedText)
-                .frame(maxWidth: .infinity, minHeight: 40)
-                .background(
-                    isActive ? AppPalette.cardSurface : Color.clear,
-                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-                )
-                .shadow(color: .black.opacity(isActive ? 0.05 : 0), radius: 1, y: 1)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isActive ? [.isSelected] : [])
     }
 }
 

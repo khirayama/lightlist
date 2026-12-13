@@ -447,7 +447,7 @@ struct RemindersView: View {
                     HStack(spacing: 8) {
                         Image(systemName: "plus")
                             .accessibilityHidden(true)
-                            .font(.system(size: 15, weight: .semibold))
+                            .appIconFont(size: 15, weight: .semibold)
                         Text(translations.t("reminders.add"))
                     }
                 }

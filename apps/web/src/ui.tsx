@@ -10,12 +10,7 @@ import {
   isValidElement,
   useLayoutEffect,
 } from "react";
-import type {
-  ReactNode,
-  SVGProps,
-  ComponentProps,
-  HTMLAttributes,
-} from "react";
+import type { ReactNode, SVGProps, ComponentProps } from "react";
 import type { TFunction } from "i18next";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import clsx from "clsx";
@@ -1692,18 +1687,6 @@ export function AppHeader({
       {title ? <h1 className="ll-app-header-title">{title}</h1> : null}
       {center ? <div className="ll-app-header-center">{center}</div> : null}
     </header>
-  );
-}
-
-export function DrawerHeader({
-  className,
-  ...props
-}: HTMLAttributes<HTMLDivElement>) {
-  return (
-    <div
-      className={clsx("ll-flex ll-flex-col ll-gap-3 ll-text-start", className)}
-      {...props}
-    />
   );
 }
 

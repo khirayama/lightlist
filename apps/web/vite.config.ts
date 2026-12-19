@@ -42,6 +42,9 @@ export default defineConfig({
     },
   },
   envDir: import.meta.dirname,
+  server: {
+    host: true,
+  },
   build: {
     outDir: resolve(import.meta.dirname, "dist"),
     emptyOutDir: true,

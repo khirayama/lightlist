@@ -47,7 +47,7 @@ Web（`apps/web/src/`）をアプリ仕様の正とし、iOS / Android は同じ
 
 - 各プラットフォームの標準部品と標準操作（戻る・並び替え・シートのドラッグ）を使い、配色・角丸・書体・余白だけをアプリに寄せる。自前実装は標準では仕様を保てない場合（月カレンダーなど）に限り、その場合も標準操作は残す。
 - 行の横スワイプ操作・タスク行の長押しメニュー・1 件削除の専用操作は持たない（横ページャーと競合するため。個別操作は行末の task action sheet に集約する）。
-- デザインはフラットにする。アクセント色を持たないモノクロ（Tailwind gray 系）とし、枠線・影・囲いは最小限、淡いページ背景 + ボーダーレスの面カードで階層を表す。色・寸法の正本は Web `globals.css` / `compiled-styles.css`、iOS `AppPalette` / `AppMetrics`、Android `LightColorScheme` / `DarkColorScheme` / `TaskListDetailMetrics` / `AppIconMetrics`。
+- デザインはフラットにする。アクセント色を持たないモノクロ（Tailwind gray 系）とし、枠線・影・囲いは最小限、淡いページ背景 + ボーダーレスの面カードで階層を表す。色・寸法の正本は Web `globals.css` / `compiled-styles.css`、iOS `AppPalette` / `AppMetrics` / `SidebarMetrics`、Android `LightColorScheme` / `DarkColorScheme` / `TaskListDetailMetrics` / `AppIconMetrics` / `SidebarMetrics`。
 - タスクリストの背景色付き領域は dark テーマでも light の配色で描き、そこから開く sheet / dialog / メニューはアプリのテーマへ戻す（Web `[data-colored-background]`、iOS `taskListColorScheme`、Android `TaskListColorScope` / `AppThemeScope`）。
 - 文字・アイコンは WCAG 2.2 AA（文字 4.5:1、識別に必要なアイコン・枠線 3:1）を light / dark と全背景色の組み合わせで満たす。状態を行全体の opacity で表して文字のコントラストを下げない。
 - アニメーション・押下フィードバック・触覚は 3 プラットフォームで揃え、reduce motion（Web `prefers-reduced-motion` / iOS `accessibilityReduceMotion` / Android `rememberReduceMotion()`）のときはすべて無効化する。

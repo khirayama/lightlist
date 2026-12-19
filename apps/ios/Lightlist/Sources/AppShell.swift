@@ -497,15 +497,15 @@ private struct TaskListsView: View {
 
     var body: some View {
         List {
-            HStack(spacing: 8) {
-                HStack(spacing: 10) {
-                    BrandLogo(size: 24)
+            HStack(spacing: 0) {
+                HStack(spacing: SidebarMetrics.gap) {
+                    BrandLogo(size: SidebarMetrics.iconSize)
                     Text(translations.t("title"))
                         .font(AppTypography.brand)
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                 }
-                .padding(.leading, 12)
+                .padding(.leading, SidebarMetrics.inset)
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
 
@@ -517,19 +517,19 @@ private struct TaskListsView: View {
 
                 Button(action: openSettings) {
                     Image(systemName: "gearshape")
-                        .appIconFont(size: AppIconMetrics.standardActionIconSize, weight: .medium)
+                        .appIconFont(size: SidebarMetrics.iconSize, weight: .medium)
                         .foregroundStyle(isSettingsActive ? Color.primary : AppPalette.mutedText)
                 }
-                .buttonStyle(AppIconButtonStyle(size: 48))
+                .buttonStyle(AppIconButtonStyle(size: SidebarMetrics.rowHeight))
                 .background(
                     isSettingsActive ? AppPalette.rowActive : Color.clear,
-                    in: RoundedRectangle(cornerRadius: AppMetrics.controlCornerRadius, style: .continuous)
+                    in: RoundedRectangle(cornerRadius: SidebarMetrics.cornerRadius, style: .continuous)
                 )
                 .accessibilityLabel(translations.t("settings.title"))
                 .accessibilityAddTraits(isSettingsActive ? [.isSelected] : [])
             }
-            .frame(minHeight: 48)
-            .plainListRow(top: 16, bottom: 12)
+            .frame(minHeight: SidebarMetrics.rowHeight)
+            .plainListRow(top: SidebarMetrics.padding, bottom: SidebarMetrics.section, horizontal: SidebarMetrics.padding)
 
             sidebarNavRow(
                 icon: "calendar", title: translations.t("app.calendar"), isActive: isCalendarActive,
@@ -537,7 +537,7 @@ private struct TaskListsView: View {
             ) {
                 TodayDateText()
             }
-            .plainListRow(bottom: 2)
+            .plainListRow(horizontal: SidebarMetrics.padding)
 
             sidebarNavRow(
                 icon: "bell", title: translations.t("reminders.title"), isActive: isRemindersActive,
@@ -545,35 +545,35 @@ private struct TaskListsView: View {
             ) {
                 EmptyView()
             }
-            .plainListRow()
+            .plainListRow(horizontal: SidebarMetrics.padding)
 
             Text(translations.t("app.drawerTitle"))
                 .font(AppTypography.captionSemibold)
                 .foregroundStyle(AppPalette.subtleText)
-                .padding(.horizontal, 12)
-                .padding(.top, 16)
-                .padding(.bottom, 4)
+                .padding(.leading, SidebarMetrics.inset + SidebarMetrics.nudge)
+                .padding(.trailing, SidebarMetrics.inset)
+                .frame(maxWidth: .infinity, minHeight: SidebarMetrics.labelHeight, alignment: .leading)
                 .accessibilityAddTraits(.isHeader)
-                .plainListRow()
+                .plainListRow(top: SidebarMetrics.section, horizontal: SidebarMetrics.padding)
 
             if viewModel.status == .loading {
                 TaskLoadingPlaceholder()
-                    .plainListRow()
+                    .plainListRow(horizontal: SidebarMetrics.padding)
             } else if viewModel.status == .error {
                 AppAlert(message: translations.t("app.loadError"))
-                    .plainListRow()
+                    .plainListRow(horizontal: SidebarMetrics.padding)
             } else if viewModel.taskLists.isEmpty {
                 TaskStateNotice(icon: "list.bullet", titleKey: "app.emptyState", hintKey: "app.emptyStateHint")
-                    .plainListRow()
+                    .plainListRow(horizontal: SidebarMetrics.padding)
             } else {
                 ForEach(displayTaskLists) { taskList in
                     taskListRow(taskList)
-                        .plainListRow()
+                        .plainListRow(horizontal: SidebarMetrics.padding)
                 }
                 .onMove(perform: moveTaskLists)
             }
 
-            HStack(spacing: 8) {
+            HStack(spacing: SidebarMetrics.padding) {
                 Button {
                     createName = ""
                     createBackground = nil
@@ -602,7 +602,7 @@ private struct TaskListsView: View {
                 }
                 .buttonStyle(AppButtonStyle(variant: .tonal, fullWidth: true))
             }
-            .plainListRow(top: 12, bottom: 16)
+            .plainListRow(top: SidebarMetrics.section, bottom: SidebarMetrics.padding, horizontal: SidebarMetrics.padding)
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -709,11 +709,11 @@ private struct TaskListsView: View {
         @ViewBuilder trailing: () -> Trailing
     ) -> some View {
         Button(action: action) {
-            HStack(spacing: 12) {
+            HStack(spacing: SidebarMetrics.gap) {
                 Image(systemName: icon)
                     .accessibilityHidden(true)
                     .appIconFont(size: 17, weight: .medium)
-                    .frame(width: 20)
+                    .frame(width: SidebarMetrics.iconSize)
                 Text(title)
                     .font(isActive ? AppTypography.subheadlineSemibold : AppTypography.subheadlineMedium)
                     .lineLimit(1)
@@ -721,13 +721,13 @@ private struct TaskListsView: View {
                 trailing()
             }
             .foregroundStyle(isActive ? Color.primary : AppPalette.fieldLabel)
-            .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity, minHeight: AppMetrics.controlHeight, alignment: .leading)
+            .padding(.horizontal, SidebarMetrics.inset)
+            .frame(maxWidth: .infinity, minHeight: SidebarMetrics.rowHeight, alignment: .leading)
             .background(
                 isActive ? AppPalette.rowActive : Color.clear,
-                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                in: RoundedRectangle(cornerRadius: SidebarMetrics.cornerRadius, style: .continuous)
             )
-            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: SidebarMetrics.cornerRadius, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isActive ? [.isSelected] : [])
@@ -747,9 +747,9 @@ private struct TaskListsView: View {
         return Button {
             openTaskList(taskList.id)
         } label: {
-            HStack(spacing: 12) {
+            HStack(spacing: SidebarMetrics.gap) {
                 ListColorDot(background: taskList.background)
-                    .frame(width: 20)
+                    .frame(width: SidebarMetrics.iconSize)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(taskList.name)
                         .font(isSelected ? AppTypography.subheadlineSemibold : AppTypography.subheadlineMedium)
@@ -764,15 +764,15 @@ private struct TaskListsView: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+            .padding(.horizontal, SidebarMetrics.inset)
+            .padding(.vertical, SidebarMetrics.inset / 2)
+            .frame(maxWidth: .infinity, minHeight: SidebarMetrics.rowHeight, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .background(
             isSelected ? AppPalette.rowActive : Color.clear,
-            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+            in: RoundedRectangle(cornerRadius: SidebarMetrics.cornerRadius, style: .continuous)
         )
         .accessibilityLabel("\(taskList.name), \(countLabel)")
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])

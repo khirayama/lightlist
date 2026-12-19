@@ -305,10 +305,10 @@ struct SidebarToggleButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: "sidebar.leading")
-                .appIconFont(size: AppIconMetrics.standardActionIconSize, weight: .medium)
+                .appIconFont(size: SidebarMetrics.iconSize, weight: .medium)
                 .foregroundStyle(AppPalette.mutedText)
         }
-        .buttonStyle(AppIconButtonStyle(size: 48))
+        .buttonStyle(AppIconButtonStyle(size: SidebarMetrics.rowHeight))
         .accessibilityLabel(translations.t(isSidebarVisible ? "app.sidebarHide" : "app.sidebarShow"))
         .keyboardShortcut("s", modifiers: [.control, .command])
     }
@@ -319,8 +319,8 @@ struct SidebarShowButton: View {
 
     var body: some View {
         SidebarToggleButton(isSidebarVisible: false, action: action)
-            .padding(.leading, 8)
-            .padding(.top, 8)
+            .padding(.leading, SidebarMetrics.padding)
+            .padding(.top, SidebarMetrics.padding)
     }
 }
 
@@ -778,6 +778,19 @@ enum AppIconMetrics {
     static let inlineActionIconSize: CGFloat = 18
     static let dragHandleDotSize: CGFloat = 4
     static let dragHandleDotSpacing: CGFloat = 3
+}
+
+// サイドバーの寸法は 5 つの基準値から導出する（Web `.ll-app-shell` の `--ll-sb-*` と揃える）
+enum SidebarMetrics {
+    static let padding: CGFloat = 8
+    static let iconSize: CGFloat = 20
+    static let gap: CGFloat = 12
+    static let rowHeight: CGFloat = 44
+    static let cornerRadius = AppMetrics.controlCornerRadius
+    static let inset = (rowHeight - iconSize) / 2
+    static let nudge = iconSize / 16
+    static let section = rowHeight / 2
+    static let labelHeight = rowHeight - padding
 }
 
 enum TaskListDetailMetrics {

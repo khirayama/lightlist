@@ -305,6 +305,19 @@ object AppIconMetrics {
     val inlineActionIconSize = 18.dp
 }
 
+// サイドバーの寸法は 5 つの基準値から導出する（Web `.ll-app-shell` の `--ll-sb-*` と揃える）
+object SidebarMetrics {
+    val padding = 8.dp
+    val iconSize = 20.dp
+    val gap = 12.dp
+    val rowHeight = 44.dp
+    val cornerRadius = 12.dp
+    val inset = (rowHeight - iconSize) / 2
+    val nudge = iconSize / 16
+    val section = rowHeight / 2
+    val labelHeight = rowHeight - padding
+}
+
 object TaskListDetailMetrics {
     val topBarHeight = 56.dp
     val indicatorContentInset = 42.dp

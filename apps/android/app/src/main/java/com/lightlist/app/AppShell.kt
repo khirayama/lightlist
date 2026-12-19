@@ -14,11 +14,11 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -567,16 +567,16 @@ private fun SidebarNavRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 44.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .heightIn(min = SidebarMetrics.rowHeight)
+            .clip(RoundedCornerShape(SidebarMetrics.cornerRadius))
             .background(if (active) rowActiveColor() else Color.Transparent)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { if (active) selected = true }
-            .padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = SidebarMetrics.inset),
+        horizontalArrangement = Arrangement.spacedBy(SidebarMetrics.gap),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(AppIconMetrics.compactActionIconSize))
+        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(SidebarMetrics.iconSize))
         Text(
             label,
             style = AppRowTextStyle.copy(fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium),
@@ -749,26 +749,27 @@ private fun TaskListsScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(top = SidebarMetrics.padding),
+        verticalArrangement = Arrangement.spacedBy(SidebarMetrics.section)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .padding(start = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .heightIn(min = SidebarMetrics.rowHeight)
+                .padding(horizontal = SidebarMetrics.padding),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = SidebarMetrics.inset),
+                horizontalArrangement = Arrangement.spacedBy(SidebarMetrics.gap),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Image(
                     painter = painterResource(R.drawable.brand_logo),
                     contentDescription = null,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(SidebarMetrics.iconSize)
                 )
                 Text(
                     t.t("title"),
@@ -781,6 +782,7 @@ private fun TaskListsScreen(
                     ),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.semantics { heading() }
                 )
             }
@@ -789,23 +791,26 @@ private fun TaskListsScreen(
                     icon = Icons.AutoMirrored.Filled.MenuOpen,
                     contentDescription = t.t("app.sidebarHide"),
                     onClick = onHideSidebar,
-                    iconSize = AppIconMetrics.headerActionIconSize,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    iconSize = SidebarMetrics.iconSize,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    size = SidebarMetrics.rowHeight,
+                    modifier = Modifier.clip(RoundedCornerShape(SidebarMetrics.cornerRadius))
                 )
             }
             AppIconButton(
                 icon = Icons.Outlined.Settings,
                 contentDescription = t.t("settings.title"),
                 onClick = { navigate(AppRoute.Settings.createRoute(), onOpenSettings) },
-                iconSize = AppIconMetrics.headerActionIconSize,
+                iconSize = SidebarMetrics.iconSize,
                 tint = if (settingsActive) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                size = SidebarMetrics.rowHeight,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(SidebarMetrics.cornerRadius))
                     .background(if (settingsActive) rowActive else Color.Transparent)
             )
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(modifier = Modifier.padding(horizontal = SidebarMetrics.padding)) {
             SidebarNavRow(
                 icon = Icons.Default.CalendarToday,
                 label = t.t("app.calendar"),
@@ -824,19 +829,30 @@ private fun TaskListsScreen(
 
         LazyColumn(
             state = lazyListState,
+            contentPadding = PaddingValues(
+                start = SidebarMetrics.padding,
+                end = SidebarMetrics.padding,
+                bottom = SidebarMetrics.padding
+            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
         ) {
             item(key = 1, contentType = "label") {
-                Text(
-                    t.t("app.drawerTitle"),
-                    style = AppCaptionTextStyle,
-                    color = mutedText,
+                Box(
                     modifier = Modifier
-                        .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 4.dp)
-                        .semantics { heading() }
-                )
+                        .fillMaxWidth()
+                        .heightIn(min = SidebarMetrics.labelHeight)
+                        .padding(start = SidebarMetrics.inset + SidebarMetrics.nudge, end = SidebarMetrics.inset),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    Text(
+                        t.t("app.drawerTitle"),
+                        style = AppCaptionTextStyle,
+                        color = mutedText,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                }
             }
             if (uiState.hasError && displayTaskLists.isNotEmpty()) {
                 item(key = 2, contentType = "error") {
@@ -887,23 +903,27 @@ private fun TaskListsScreen(
                                     scaleY = if (isDragged && !reduceMotion) 1.03f else 1f
                                 }
                                 .then(if (!isDragged && !reduceMotion) Modifier.animateItem() else Modifier)
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(SidebarMetrics.cornerRadius))
                                 .background(if (isSelected) rowActive else Color.Transparent),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .heightIn(min = 52.dp)
+                                    .heightIn(min = SidebarMetrics.rowHeight)
                                     .clickable(enabled = draggingTaskListId == null, role = Role.Button) {
                                         openTaskList(taskList.id)
                                     }
                                     .semantics { if (isSelected) selected = true }
-                                    .padding(start = 12.dp, top = 6.dp, bottom = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    .padding(
+                                        start = SidebarMetrics.inset,
+                                        top = SidebarMetrics.inset / 2,
+                                        bottom = SidebarMetrics.inset / 2
+                                    ),
+                                horizontalArrangement = Arrangement.spacedBy(SidebarMetrics.gap),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(Modifier.width(20.dp), contentAlignment = Alignment.Center) {
+                                Box(Modifier.width(SidebarMetrics.iconSize), contentAlignment = Alignment.Center) {
                                     AppListDot(taskList.background)
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
@@ -926,8 +946,7 @@ private fun TaskListsScreen(
                             }
                             Box(
                                 modifier = Modifier
-                                    .width(40.dp)
-                                    .height(44.dp)
+                                    .size(SidebarMetrics.rowHeight)
                                     .pointerInput(taskList.id) {
                                         detectDragGestures(
                                             onDragStart = { _ ->
@@ -1020,8 +1039,8 @@ private fun TaskListsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(top = SidebarMetrics.section),
+                    horizontalArrangement = Arrangement.spacedBy(SidebarMetrics.padding)
                 ) {
                     AppButton(
                         t.t("app.createNew"),
@@ -1352,11 +1371,13 @@ private fun TabletRootScreen(
                         icon = Icons.Filled.Menu,
                         contentDescription = LocalTranslations.current.t("app.sidebarShow"),
                         onClick = { isSidebarHidden = false },
-                        iconSize = AppIconMetrics.headerActionIconSize,
+                        iconSize = SidebarMetrics.iconSize,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        size = SidebarMetrics.rowHeight,
                         modifier = Modifier
                             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Start))
-                            .padding(8.dp)
+                            .padding(SidebarMetrics.padding)
+                            .clip(RoundedCornerShape(SidebarMetrics.cornerRadius))
                     )
                 }
             }

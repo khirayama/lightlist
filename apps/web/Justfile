@@ -2,8 +2,14 @@ set shell := ["zsh", "-cu"]
 
 node := if `command -v fnm || true` == "" { "" } else { "fnm exec --using=.node-version --" }
 
+# fnm exec は SIGTERM を子へ転送しないため、終了時は子孫プロセスをすべて止める
 dev:
-  {{node}} npm run dev
+  #!/usr/bin/env zsh
+  set -eu
+  stop() { local child; for child in $(pgrep -P $1); do stop $child; done; kill $1 2>/dev/null || true }
+  trap 'for child in $(pgrep -P $$); do stop $child; done' EXIT INT TERM
+  {{node}} npm run dev &
+  wait $!
 
 format:
   {{node}} npm run format

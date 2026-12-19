@@ -63,7 +63,6 @@ import {
   useIsOnline,
   useOptimisticReorder,
   AppHeader,
-  DrawerHeader,
   TaskListDot,
   TaskSheetHeader,
   TaskStateNotice,
@@ -458,59 +457,57 @@ function TaskListSidebarPanel({
   };
 
   return (
-    <div className="ll-flex ll-h-full ll-flex-col ll-gap-3">
-      <DrawerHeader>
+    <div className="ll-sidebar">
+      <div className="ll-sidebar-header">
         <h2 id="drawer-task-lists-title" className="ll-sr-only">
           {t("app.drawerTitle")}
         </h2>
-        <div className="ll-sidebar-header">
-          <span className="ll-sidebar-brand">
-            <img
-              src="/brand/logo.svg"
-              alt=""
-              aria-hidden="true"
-              className="ll-sidebar-brand-logo"
-            />
-            {t("title")}
-          </span>
-          <div className="ll-sidebar-actions">
-            {onHideSidebar ? (
-              <button
-                type="button"
-                id={SIDEBAR_HIDE_BUTTON_ID}
-                onClick={onHideSidebar}
-                title={t("app.sidebarHide")}
-                aria-label={t("app.sidebarHide")}
-                aria-expanded="true"
-                aria-controls={SIDEBAR_ID}
-                className={clsx(ICON_BUTTON_CLASS, "ll-sidebar-toggle")}
-              >
-                <AppIcon
-                  name="menu-open"
-                  size={22}
-                  aria-hidden="true"
-                  focusable="false"
-                />
-              </button>
-            ) : null}
+        <span className="ll-sidebar-brand">
+          <img
+            src="/brand/logo.svg"
+            alt=""
+            aria-hidden="true"
+            className="ll-sidebar-brand-logo"
+          />
+          <span className="ll-truncate">{t("title")}</span>
+        </span>
+        <div className="ll-sidebar-actions">
+          {onHideSidebar ? (
             <button
               type="button"
-              onClick={onOpenSettings}
-              title={t("settings.title")}
-              aria-label={t("settings.title")}
-              aria-current={settingsActive ? "page" : undefined}
-              className={clsx(ICON_BUTTON_CLASS, "ll-sidebar-settings")}
+              id={SIDEBAR_HIDE_BUTTON_ID}
+              onClick={onHideSidebar}
+              title={t("app.sidebarHide")}
+              aria-label={t("app.sidebarHide")}
+              aria-expanded="true"
+              aria-controls={SIDEBAR_ID}
+              className={clsx(ICON_BUTTON_CLASS, "ll-sidebar-toggle")}
             >
               <AppIcon
-                name="settings"
-                size={22}
+                name="menu-open"
+                size={20}
                 aria-hidden="true"
                 focusable="false"
               />
             </button>
-          </div>
+          ) : null}
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            title={t("settings.title")}
+            aria-label={t("settings.title")}
+            aria-current={settingsActive ? "page" : undefined}
+            className={clsx(ICON_BUTTON_CLASS, "ll-sidebar-settings")}
+          >
+            <AppIcon
+              name="settings"
+              size={20}
+              aria-hidden="true"
+              focusable="false"
+            />
+          </button>
         </div>
-      </DrawerHeader>
+      </div>
 
       <nav aria-label={t("app.drawerTitle")} className="ll-sidebar-nav">
         <SidebarNavRow
@@ -528,7 +525,7 @@ function TaskListSidebarPanel({
         />
       </nav>
 
-      <div className="ll-flex ll-min-h-0 ll-flex-1 ll-flex-col ll-overflow-y-auto">
+      <div className="ll-sidebar-lists">
         <p className="ll-sidebar-section-label">{t("app.drawerTitle")}</p>
         {hasTaskLists ? (
           <DragDropProvider
@@ -569,7 +566,7 @@ function TaskListSidebarPanel({
           />
         )}
 
-        <div className="ll-mt-3 ll-grid ll-grid-cols-2 ll-gap-2">
+        <div className="ll-sidebar-create">
           <Dialog
             open={showCreateListDialog}
             onOpenChange={(open: boolean) => {
@@ -941,7 +938,7 @@ function AppShellContent() {
   const isRtl = carouselDirection === "rtl";
   const taskListsPanelSkeleton = (
     <div
-      className="ll-flex ll-flex-col ll-gap-3 ll-p-2"
+      className="ll-flex ll-flex-col ll-gap-3 ll-p-4"
       role="status"
       aria-label={t("common.loading")}
       aria-busy="true"
@@ -1605,9 +1602,13 @@ function AppShellContent() {
   );
 
   const taskListsRootContent = (
-    <div className="ll-h-full ll-overflow-y-auto ll-bg-white-b ll-p-4 ll-safe-pb-4 ll-dark-bg-gray-900b">
+    <div className="ll-h-full ll-overflow-y-auto ll-bg-white-b ll-dark-bg-gray-900b">
       <h1 className="ll-sr-only">{t("app.drawerTitle")}</h1>
-      {error ? <Alert variant="error">{error}</Alert> : null}
+      {error ? (
+        <Alert variant="error" className="ll-sidebar-alert">
+          {error}
+        </Alert>
+      ) : null}
       {isSessionPending || isTaskListsHydrating
         ? taskListsPanelSkeleton
         : drawerPanel}
@@ -1621,7 +1622,7 @@ function AppShellContent() {
   return (
     <div
       inert={isStartupSnapshotActive}
-      className="ll-h-full ll-min-h-full ll-w-full ll-overflow-hidden ll-text-gray-900 ll-dark-text-gray-50"
+      className="ll-app-shell ll-h-full ll-min-h-full ll-w-full ll-overflow-hidden ll-text-gray-900 ll-dark-text-gray-50"
     >
       <div
         className={clsx(
@@ -1662,9 +1663,9 @@ function AppShellContent() {
             id={SIDEBAR_ID}
             className="ll-sticky ll-top-0 ll-w-360px ll-max-w-420px ll-shrink-0b ll-self-stretch"
           >
-            <div className="ll-flex ll-h-full ll-flex-col ll-overflow-y-auto ll-bg-white-b ll-p-4 ll-safe-pb-4 ll-dark-bg-gray-900b">
+            <div className="ll-flex ll-h-full ll-flex-col ll-overflow-y-auto ll-bg-white-b ll-dark-bg-gray-900b">
               {error ? (
-                <Alert variant="error" className="ll-mb-3">
+                <Alert variant="error" className="ll-sidebar-alert">
                   {error}
                 </Alert>
               ) : null}

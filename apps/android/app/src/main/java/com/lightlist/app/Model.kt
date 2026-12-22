@@ -474,7 +474,7 @@ fun getOrderOrderedTasks(tasks: List<TaskSummary>): List<TaskSummary> {
 }
 
 fun getAutoSortedTasks(tasks: List<TaskSummary>): List<TaskSummary> {
-    return renumberTasks(tasks.filter(::hasTaskContent).sortedWith(
+    return assignTaskOrders(tasks.filter(::hasTaskContent).sortedWith(
         compareBy<TaskSummary> { taskDisplayGroup(it) }
             .thenBy { if (it.date.isBlank()) "9999-12-31" else it.date }
             .thenBy { it.order }
@@ -482,14 +482,59 @@ fun getAutoSortedTasks(tasks: List<TaskSummary>): List<TaskSummary> {
     ))
 }
 
-fun renumberTasks(tasks: List<TaskSummary>): List<TaskSummary> {
+// 並びを保ったまま、書き換える task が最少になるように order を割り当てる。
+// 最長増加部分列の order は変えず、残りへ前後の中間値を入れる。小数の精度が足りないときだけ全件を連番に戻す
+fun assignTaskOrders(tasks: List<TaskSummary>): List<TaskSummary> {
+    val tails = mutableListOf<Int>()
+    val previous = IntArray(tasks.size)
+    tasks.forEachIndexed { index, task ->
+        var low = 0
+        var high = tails.size
+        while (low < high) {
+            val middle = (low + high) / 2
+            if (tasks[tails[middle]].order < task.order) low = middle + 1 else high = middle
+        }
+        previous[index] = if (low > 0) tails[low - 1] else -1
+        if (low == tails.size) tails.add(index) else tails[low] = index
+    }
+    val kept = mutableSetOf<Int>()
+    var keptIndex = tails.lastOrNull() ?: -1
+    while (keptIndex >= 0) {
+        kept.add(keptIndex)
+        keptIndex = previous[keptIndex]
+    }
+
+    val orders = DoubleArray(tasks.size) { tasks[it].order }
+    var start = 0
+    while (start < orders.size) {
+        if (start in kept) {
+            start += 1
+            continue
+        }
+        var end = start
+        while (end < orders.size && end !in kept) end += 1
+        val count = end - start
+        val lower = if (start > 0) orders[start - 1] else null
+        val upper = if (end < orders.size) orders[end] else null
+        for (offset in 1..count) {
+            orders[start + offset - 1] = when {
+                lower == null -> (upper ?: (count + 1.0)) - (count + 1 - offset)
+                upper == null -> lower + offset
+                else -> lower + (upper - lower) * offset / (count + 1)
+            }
+        }
+        start = end
+    }
+    val isIncreasing = orders.indices.all { index ->
+        orders[index].isFinite() && (index == 0 || orders[index - 1] < orders[index])
+    }
     return tasks.mapIndexed { index, task ->
-        task.copy(order = (index + 1).toDouble())
+        task.copy(order = if (isIncreasing) orders[index] else index + 1.0)
     }
 }
 
 fun normalizeTasks(tasks: List<TaskSummary>, autoSort: Boolean): List<TaskSummary> {
-    return if (autoSort) getAutoSortedTasks(tasks) else renumberTasks(tasks.filter(::hasTaskContent))
+    return if (autoSort) getAutoSortedTasks(tasks) else assignTaskOrders(tasks.filter(::hasTaskContent))
 }
 
 fun buildTaskUpdateData(

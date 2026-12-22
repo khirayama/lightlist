@@ -1117,7 +1117,7 @@ fun TaskListDetailContent(
         val orderedTasks = ids.mapNotNull(currentTasksById::get)
         if (orderedTasks.size != currentTasks.size) return
         logAppEvent("task_reorder")
-        commitTasks(currentTasks, renumberTasks(orderedTasks))
+        commitTasks(currentTasks, assignTaskOrders(orderedTasks))
     }
 
     fun moveTaskBy(taskId: String, delta: Int): Boolean {

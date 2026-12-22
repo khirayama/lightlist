@@ -33,6 +33,8 @@ Cloud Firestore に 7 つのトップレベルコレクションを持つ。ル�
 - `memberKeys`: 保持ユーザーごとの membership key（`sha256("lightlist-member:" + uid)` の小文字 hex）の配列。`members` サブコレクションと同一 commit で整合させる派生値で、購読クエリと Rules の保持判定に使う。共有リスト上で他のメンバーへ生の uid を露出しないため、生の uid は置かない
 - `createdAt` / `updatedAt`
 
+`tasks` / `history` と `shareCodes.preview` はクエリに使わないため、`firestore.indexes.json` で単一 field の自動 index から除外する（task ごとに index が増え、書き込みの負荷と 1 document あたりの index 数の上限に響くため）。
+
 ### taskLists/{taskListId}/members/{uid}
 
 タスクリストへの加入証明。表示順とは独立した認可の正本とする。

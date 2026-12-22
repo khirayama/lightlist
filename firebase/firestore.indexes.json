@@ -2,6 +2,21 @@
   "indexes": [],
   "fieldOverrides": [
     {
+      "collectionGroup": "taskLists",
+      "fieldPath": "tasks",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "taskLists",
+      "fieldPath": "history",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "shareCodes",
+      "fieldPath": "preview",
+      "indexes": []
+    },
+    {
       "collectionGroup": "notificationThrottles",
       "fieldPath": "expireAt",
       "ttl": true,

@@ -43,7 +43,7 @@ export const notifySharedTaskListUpdates = onDocumentWrittenWithAuthContext(
 );
 
 export const scheduleReminderOnWrite = onDocumentWritten(
-  { document: "reminders/{reminderId}", memory: "256MiB", timeoutSeconds: 30 },
+  { document: "reminders/{reminderId}", memory: "256MiB", timeoutSeconds: 30, retry: true },
   async (event) => {
     if (!event.data?.after.exists) return;
     await scheduleReminder(event.data.after, event.data.before.data());

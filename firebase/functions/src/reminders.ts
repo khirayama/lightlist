@@ -243,27 +243,39 @@ export const nextFireAtOf = (reminder: Reminder, base: number): number | null =>
   return next === null ? null : epochOf(next);
 };
 
+const MAX_SCHEDULE_ATTEMPTS = 5;
+
 export const scheduleReminder = async (snapshot: DocumentSnapshot, before: RecordValue | undefined) => {
-  const after = snapshot.data();
-  if (!after || (before && scheduleSignature(before) === scheduleSignature(after))) return;
-  const now = Date.now();
-  const updatedAt = typeof after.updatedAt === "number" ? after.updatedAt : now;
-  const reminder = readReminder(after);
-  const nextFireAt =
-    after.enabled === true && reminder
-      ? nextFireAtOf(reminder, Math.min(now, Math.max(updatedAt, now - HOUR_MS)))
-      : null;
-  const precondition = { lastUpdateTime: snapshot.updateTime };
-  try {
-    if (after.enabled === true && nextFireAt === null) {
-      await snapshot.ref.update({ enabled: false, nextFireAt: null }, precondition);
+  const written = snapshot.data();
+  if (!written || (before && scheduleSignature(before) === scheduleSignature(written))) return;
+  let current = snapshot;
+  for (let attempt = 0; attempt < MAX_SCHEDULE_ATTEMPTS; attempt += 1) {
+    const reminderData = current.data();
+    // nextFireAt が変わっていれば、この書き込み以降の内容で別の実行が計算済み
+    if (!reminderData || reminderData.nextFireAt !== written.nextFireAt) return;
+    const now = Date.now();
+    const updatedAt = typeof reminderData.updatedAt === "number" ? reminderData.updatedAt : now;
+    const enabled = reminderData.enabled === true;
+    const reminder = readReminder(reminderData);
+    const nextFireAt =
+      enabled && reminder
+        ? nextFireAtOf(reminder, Math.min(now, Math.max(updatedAt, now - HOUR_MS)))
+        : null;
+    if (reminderData.nextFireAt === nextFireAt && !(enabled && nextFireAt === null)) return;
+    try {
+      await current.ref.update(
+        enabled && nextFireAt === null ? { enabled: false, nextFireAt } : { nextFireAt },
+        { lastUpdateTime: current.updateTime },
+      );
       return;
+    } catch (error) {
+      if (isNotFound(error)) return;
+      if (!isFailedPrecondition(error)) throw error;
     }
-    if (after.nextFireAt === nextFireAt) return;
-    await snapshot.ref.update({ nextFireAt }, precondition);
-  } catch (error) {
-    if (!isIgnorableUpdateFailure(error)) throw error;
+    // 本文だけの編集などが先に入った場合、その trigger は計算しないため、最新の内容でここで計算し直す
+    current = await snapshot.ref.get();
   }
+  throw new Error("Reminder schedule conflicted too many times");
 };
 
 const dateKeyAt = (timeZone: string, epoch: number): string | null => {

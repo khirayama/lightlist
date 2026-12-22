@@ -77,12 +77,12 @@
 
 ## 配信処理（Functions）
 
-- `reminders/{reminderId}` の書き込み trigger が、`date` / `time` / `repeat` / `timeZone` / `enabled` の変更時と作成時に `nextFireAt` を計算する。基準時刻は `updatedAt` を「現在 − 1 時間」〜「現在」に丸めた値とし、基準時刻以降の最初の該当時刻を書く（オフラインで作成・編集した内容が遅れて同期されても、配信期限内の回は送るため）。`enabled: false` なら `null`。`enabled: true` で該当時刻がない（過去の繰り返さないリマインダーなど）場合は `enabled: false` / `nextFireAt: null` にする。値が変わらないときは書き込まない。
+- `reminders/{reminderId}` の書き込み trigger が、`date` / `time` / `repeat` / `timeZone` / `enabled` の変更時と作成時に `nextFireAt` を計算する。基準時刻は `updatedAt` を「現在 − 1 時間」〜「現在」に丸めた値とし、基準時刻以降の最初の該当時刻を書く（オフラインで作成・編集した内容が遅れて同期されても、配信期限内の回は送るため）。`enabled: false` なら `null`。`enabled: true` で該当時刻がない（過去の繰り返さないリマインダーなど）場合は `enabled: false` / `nextFireAt: null` にする。値が変わらないときは書き込まない。計算中に文書が更新されて書き込みが競合したときは、最新の内容を読み直して計算し直す（本文だけの編集の trigger は計算しないため、競合を無視すると `nextFireAt` が書かれない）。読み直した `nextFireAt` が既に変わっていれば、別の実行が計算済みとして終了する。
 - 毎分の scheduled Function（`* * * * *`）が `nextFireAt <= 現在 + 10 秒` のリマインダーを `nextFireAt` 昇順で最大 500 件取得し、所有者ごとに `settings` を 1 回だけ読む。`notifyReminders` がオンなら、`taskListId` があればタスクを追加してから、端末登録があれば配信する。その後（`notifyReminders` がオフで配信・追加を行わなかった場合も含め）、`nextFireAt` を処理した回より後の最初の該当時刻へ進め、次の回がない（繰り返さない）ものは `enabled: false` / `nextFireAt: null` にする。取りきれなかった分と、実行開始から 40 秒を過ぎて着手しなかった分（次の毎分実行と重ならないため）は、`nextFireAt` を進めずに次回の実行で処理する。
 - 処理時点で `nextFireAt` が 1 時間以上過去のもの（Functions の停止明けなど）は配信せず、同じ手順で次の回へ進める。
 - 配信してから `nextFireAt` を進める順にする（途中で失敗した場合に取りこぼすより重複配信を選ぶ。重複は `reminderId` の上書きで 1 件になる）。重複抑止用の document は持たない。
 - 無効 token を示した端末登録は共有リスト更新通知と同じく削除する。
-- scheduled Function は `maxInstances: 1`、retry は有効にしない。trigger は共有リスト更新通知と同じ設定とする。
+- scheduled Function は `maxInstances: 1`、retry は有効にしない。書き込み trigger は一時的な失敗で `nextFireAt` が書かれないままにならないよう retry を有効にし、それ以外は共有リスト更新通知と同じ設定とする。
 - 配信・タスクの追加・次回への持ち越しをした実行だけ `reminder notification` として件数・成功件数・追加したタスク数・持ち越した件数・失敗した端末の error code を Cloud Logging に記録する。uid・token・本文・taskListId は記録しない。タスクの追加に失敗した場合は `reminder task failed` として error code だけを記録する。
 - Auth ユーザーの削除時に、そのユーザーの `reminders` を削除する。
 

@@ -66,9 +66,14 @@
 
 - `tasks` は `id` / `text` / `completed` / `date` / `order` / `pinned` を持つ。`pinned` 未設定の既存 task は `false` として扱う。
 - 順序の唯一の正本は `order`。`pinOrder` のような別フィールドは持たない。
-- `addTask()`: 入力先頭を解析して `text` / `date` / `pinned` に分離する。解析後の `text` が空でも `date` がある、または `pinned == true` なら追加する。3 項目すべてが空相当なら追加しない。`order` は top で「先頭 `order` - 1」、bottom で「末尾 `order` + 1」。`taskInsertPosition` の既定（settings 未取得・欠損時）は `top`。
-- `updateTask()`: 対象 task の変更だけを反映する。`autoSort` 有効時はソート結果に合わせて再採番し、無効時は既存順を維持する。
-- `deleteCompletedTasks()`: 完了済みを削除し、残りを再採番する。
+- `order` は小数・負数を含む有限の数値で、連番とは限らない。追加・更新・並び替えでは、操作後の並びに対して書き換える task が最少になるように割り当てる（`assignTaskOrders`。3 プラットフォームと Functions で同じ規則にする）。
+  - 操作後の並びの中で `order` が既に昇順になっている最長の部分列は値を変えない。
+  - 残りの task は、前後の値の間を等分した値にする。先頭側は次の値から 1 ずつ引き、末尾側は前の値へ 1 ずつ足す。
+  - 同じ位置への挿入の繰り返しなどで小数の精度が足りず、厳密な昇順にできないときだけ、全件を 1 からの連番に戻す。
+  - 複数の端末が同時に同じ位置へ挿入して `order` が等しくなった場合は `id` 昇順で表示する。
+- `addTask()`: 入力先頭を解析して `text` / `date` / `pinned` に分離する。解析後の `text` が空でも `date` がある、または `pinned == true` なら追加する。3 項目すべてが空相当なら追加しない。挿入位置は top で先頭、bottom で末尾とし、`autoSort` 有効時は続けて整列する。`taskInsertPosition` の既定（settings 未取得・欠損時）は `top`。
+- `updateTask()`: 対象 task の変更だけを反映する。`autoSort` 有効時はソート結果に合わせて `order` を割り当て、無効時は既存順を維持する。
+- `deleteCompletedTasks()`: 完了済みを削除する。残りは並びが変わらない限り `order` を書き換えない。
 - Firestore へは差分だけ書き込む。新規 task は full object、削除 task は `tasks.<id>` delete、既存 task は変化した field と `order` だけ。
 
 ## タスク action
@@ -99,7 +104,7 @@
 
 ## 表示順
 
-- `autoSort` 有効時は `未完了 pinned -> 未完了 unpinned -> 完了` の順。各グループ内の表示順は `order -> id` 昇順とし、タスクの追加・更新・並び替え時の正規化で各グループ内を `date -> order -> id` 昇順に整列して採番する。
+- `autoSort` 有効時は `未完了 pinned -> 未完了 unpinned -> 完了` の順。各グループ内の表示順は `order -> id` 昇順とし、タスクの追加・更新・並び替え時の正規化で各グループ内を `date -> order -> id` 昇順に整列して `order` を割り当てる。
 - `autoSort` 無効時は pinned / unpinned / completed のグループ分けをせず、全 task を `order -> id` 昇順で表示する。日付・完了状態・ピン状態の変更だけでは表示位置を変更しない。設定切替だけで既存 task の順序を変更しない。
 - 入力欄下の「並べ直す」と「完了タスクを削除」は編集可能でタスクが 1 件以上あるときに表示し、「並べ直す」は `autoSort` 無効かつタスクが 2 件以上のときに有効になり、明示操作として `未完了 pinned -> 未完了 unpinned -> 完了` の各グループ内を日付順へ整列する。
 - D&D / キーボード操作は、`autoSort` 有効時は同じグループかつ同じ `date` の task 間だけ、無効時は全 task 間で許可する。
@@ -185,7 +190,7 @@ Web の parser を正本とし、iOS / Android も対応言語・数字正規化
 - カレンダーの連続操作では、保存反映前の追加・完了・削除・表示順を後続の追加・編集・移動に引き継ぎ、削除済みタスクや古い順序を復活させない。入力履歴も直前の追加・本文変更を引き継ぎ、タスクリスト詳細の入力候補へ反映する。
 - 表示優先順は `ドラッグ overlay -> local pending -> listener`。ドラッグは開始時の表示順を基準にし、overlay はキャンセルだけでなく正常終了でも必ず解放する。最新書き込み完了後は pending も必ず解放し、別端末の listener 更新を覆い続けない。
 - Web のドロップ確定位置は sortable operation の開始 index と最終 index を正とする。collision target の ID から位置を再計算せず、dnd feedback が示した位置と楽観表示を一致させてドロップ直後の旧位置への戻りを発生させない。
-- task 並び替えは pending を含む操作終了時の全 ID 順を同じ task 群へ再採番して保存する。連続操作でも listener の旧順から再計算せず、各 queue 操作は直前の pending 順との差分だけを書き込む。
+- task 並び替えは pending を含む操作終了時の全 ID 順に合わせて同じ task 群へ `order` を割り当てて保存する。連続操作でも listener の旧順から再計算せず、各 queue 操作は直前の pending 順との差分だけを書き込む。
 - 空本文 task から最後の日付またはピンを外して本文・日付・ピンがすべて空相当になった場合は、pending から除外し、同じ差分保存で `tasks.<id>` を削除する。
 - 他端末削除と古い端末のfield更新が競合して `tasks.<id>` に必須field不足の部分mapが再生成された場合、readerはそのmapを表示・件数計上しない。metadata changeを含むlistenerのserver確定snapshotで同じ部分mapを確認した端末が、taskList単位mutation queueからfield deleteを行う。
 - 完了・ピン切替はイベント発生時に描画されていた値ではなく、pending を含む現在表示中 task の値から反転する。

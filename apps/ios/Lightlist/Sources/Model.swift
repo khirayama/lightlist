@@ -311,7 +311,7 @@ func getOrderOrderedTasks(_ tasks: [TaskSummary]) -> [TaskSummary] {
 }
 
 func getAutoSortedTasks(_ tasks: [TaskSummary]) -> [TaskSummary] {
-    renumberTasks(
+    assignTaskOrders(
         tasks.filter(hasTaskContent).sorted { lhs, rhs in
             let lhsGroup = taskDisplayGroup(lhs)
             let rhsGroup = taskDisplayGroup(rhs)
@@ -330,14 +330,61 @@ func insertTask(_ task: TaskSummary, into tasks: [TaskSummary], position: String
     return [task.updating(order: (tasks.first?.order ?? 1) - 1)] + tasks
 }
 
-func renumberTasks(_ tasks: [TaskSummary]) -> [TaskSummary] {
-    tasks.enumerated().map { index, task in
-        task.updating(order: Double(index + 1))
+// 並びを保ったまま、書き換える task が最少になるように order を割り当てる。
+// 最長増加部分列の order は変えず、残りへ前後の中間値を入れる。小数の精度が足りないときだけ全件を連番に戻す
+func assignTaskOrders(_ tasks: [TaskSummary]) -> [TaskSummary] {
+    var tails: [Int] = []
+    var previous: [Int?] = []
+    for (index, task) in tasks.enumerated() {
+        var low = 0
+        var high = tails.count
+        while low < high {
+            let middle = (low + high) / 2
+            if tasks[tails[middle]].order < task.order { low = middle + 1 } else { high = middle }
+        }
+        previous.append(low > 0 ? tails[low - 1] : nil)
+        if low == tails.count { tails.append(index) } else { tails[low] = index }
+    }
+    var kept = Set<Int>()
+    var keptIndex = tails.last
+    while let index = keptIndex {
+        kept.insert(index)
+        keptIndex = previous[index]
+    }
+
+    var orders = tasks.map(\.order)
+    var start = 0
+    while start < orders.count {
+        if kept.contains(start) {
+            start += 1
+            continue
+        }
+        var end = start
+        while end < orders.count && !kept.contains(end) { end += 1 }
+        let count = end - start
+        let lower = start > 0 ? orders[start - 1] : nil
+        let upper = end < orders.count ? orders[end] : nil
+        for offset in 1...count {
+            if let lower, let upper {
+                orders[start + offset - 1] = lower + (upper - lower) * Double(offset) / Double(count + 1)
+            } else if let lower {
+                orders[start + offset - 1] = lower + Double(offset)
+            } else {
+                orders[start + offset - 1] = (upper ?? Double(count + 1)) - Double(count + 1 - offset)
+            }
+        }
+        start = end
+    }
+    let isIncreasing = orders.indices.allSatisfy { index in
+        orders[index].isFinite && (index == 0 || orders[index - 1] < orders[index])
+    }
+    return tasks.enumerated().map { index, task in
+        task.updating(order: isIncreasing ? orders[index] : Double(index + 1))
     }
 }
 
 func normalizeTasks(_ tasks: [TaskSummary], autoSort: Bool) -> [TaskSummary] {
-    autoSort ? getAutoSortedTasks(tasks) : renumberTasks(tasks.filter(hasTaskContent))
+    autoSort ? getAutoSortedTasks(tasks) : assignTaskOrders(tasks.filter(hasTaskContent))
 }
 
 func buildTaskUpdateData(

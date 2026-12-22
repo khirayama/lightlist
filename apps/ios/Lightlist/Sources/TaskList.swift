@@ -1924,7 +1924,7 @@ struct TaskListDetailPage: View {
         let orderedTasks = ids.compactMap { currentTasksById[$0] }
         guard orderedTasks.count == currentTasks.count else { return }
         logAppEvent("task_reorder")
-        let normalizedTasks = renumberTasks(orderedTasks)
+        let normalizedTasks = assignTaskOrders(orderedTasks)
         setPendingTasks(normalizedTasks)
         updateTaskList(buildTaskUpdateData(previousTasks: currentTasks, tasks: normalizedTasks))
     }

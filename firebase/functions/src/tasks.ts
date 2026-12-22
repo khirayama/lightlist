@@ -79,11 +79,65 @@ export const getOrderedTasks = (tasks: Task[], displayOrder = false): Task[] =>
     return groupDifference || a.order - b.order || compareStrings(a.id, b.id);
   });
 
-const renumberTasks = (tasks: Task[]): Task[] =>
-  tasks.map((task, index) => ({ ...task, order: index + 1 }));
+// 並びを保ったまま、書き換える task が最少になるように order を割り当てる。
+// 最長増加部分列の order は変えず、残りへ前後の中間値を入れる。小数の精度が足りないときだけ全件を連番に戻す
+const assignTaskOrders = (tasks: Task[]): Task[] => {
+  const tails: number[] = [];
+  const previous: number[] = [];
+  tasks.forEach((task, index) => {
+    let low = 0;
+    let high = tails.length;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (tasks[tails[middle]].order < task.order) low = middle + 1;
+      else high = middle;
+    }
+    previous.push(low > 0 ? tails[low - 1] : -1);
+    tails[low] = index;
+  });
+  const kept = new Set<number>();
+  for (
+    let index = tails[tails.length - 1] ?? -1;
+    index >= 0;
+    index = previous[index]
+  ) {
+    kept.add(index);
+  }
+
+  const orders = tasks.map((task) => task.order);
+  let start = 0;
+  while (start < orders.length) {
+    if (kept.has(start)) {
+      start += 1;
+      continue;
+    }
+    let end = start;
+    while (end < orders.length && !kept.has(end)) end += 1;
+    const count = end - start;
+    const lower = start > 0 ? orders[start - 1] : null;
+    const upper = end < orders.length ? orders[end] : null;
+    for (let offset = 1; offset <= count; offset += 1) {
+      orders[start + offset - 1] =
+        lower === null
+          ? (upper ?? count + 1) - (count + 1 - offset)
+          : upper === null
+            ? lower + offset
+            : lower + ((upper - lower) * offset) / (count + 1);
+    }
+    start = end;
+  }
+  const isIncreasing = orders.every(
+    (order, index) =>
+      Number.isFinite(order) && (index === 0 || orders[index - 1] < order),
+  );
+  return tasks.map((task, index) => ({
+    ...task,
+    order: isIncreasing ? orders[index] : index + 1,
+  }));
+};
 
 const getAutoSortedTasks = (tasks: Task[]): Task[] =>
-  renumberTasks(
+  assignTaskOrders(
     [...tasks].sort(
       (a, b) =>
         getTaskDisplayGroup(a) - getTaskDisplayGroup(b) ||
@@ -94,7 +148,7 @@ const getAutoSortedTasks = (tasks: Task[]): Task[] =>
   );
 
 export const getSortedTasks = (tasks: Task[], settings: TaskSettings): Task[] =>
-  settings.autoSort ? getAutoSortedTasks(tasks) : renumberTasks(tasks);
+  settings.autoSort ? getAutoSortedTasks(tasks) : assignTaskOrders(tasks);
 
 export const insertTask = (
   orderedTasks: Task[],
@@ -135,7 +189,7 @@ export const reorderTasksByIds = (
   ) {
     return null;
   }
-  return renumberTasks(nextTasks);
+  return assignTaskOrders(nextTasks);
 };
 
 const TASK_FIELDS = ["text", "completed", "date", "order", "pinned"] as const;

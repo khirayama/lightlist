@@ -179,13 +179,13 @@ struct AuthView: View {
                                 .foregroundStyle(AppPalette.subtleIcon)
                         }
                         .font(AppTypography.subheadline)
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Color.primary)
                         .padding(.horizontal, 12)
                         .frame(minHeight: 36)
                         .background(AppPalette.cardSurface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .strokeBorder(AppPalette.border, lineWidth: 1)
+                                .strokeBorder(AppPalette.inputBorder, lineWidth: 1)
                         )
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())

@@ -268,7 +268,7 @@ struct AppButtonStyle: ButtonStyle {
             .background(backgroundColor(isPressed: configuration.isPressed), in: shape)
             .overlay {
                 if variant == .secondary {
-                    shape.strokeBorder(AppPalette.border, lineWidth: 1)
+                    shape.strokeBorder(AppPalette.inputBorder, lineWidth: 1)
                 }
             }
             .contentShape(shape)
@@ -351,7 +351,7 @@ struct AppFieldModifier: ViewModifier {
             .background(AppPalette.fieldBackground, in: RoundedRectangle(cornerRadius: AppMetrics.controlCornerRadius, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: AppMetrics.controlCornerRadius, style: .continuous)
-                    .strokeBorder(AppPalette.border, lineWidth: 1)
+                    .strokeBorder(AppPalette.inputBorder, lineWidth: 1)
             }
     }
 }

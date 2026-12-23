@@ -320,7 +320,6 @@ type SidebarProps = {
   ) => void | Promise<void>;
   selectedTaskListId: string | null;
   onSelectTaskList: (taskListId: string) => void;
-  onCloseDrawer: () => void;
   onOpenSettings: () => void;
   onHideSidebar?: () => void;
   onCreateList: (name: string, background: string | null) => Promise<string>;
@@ -366,7 +365,6 @@ function TaskListSidebarPanel({
   onReorderTaskList,
   selectedTaskListId,
   onSelectTaskList,
-  onCloseDrawer,
   onOpenSettings,
   onHideSidebar,
   onCreateList,
@@ -544,10 +542,7 @@ function TaskListSidebarPanel({
                   key={taskList.id}
                   taskList={taskList}
                   index={index}
-                  onSelect={(taskListId) => {
-                    onSelectTaskList(taskListId);
-                    onCloseDrawer();
-                  }}
+                  onSelect={onSelectTaskList}
                   dragHintLabel={t("app.dragHint")}
                   taskCount={remainingTaskCount}
                   taskCountLabel={t("taskList.remainingCount", {
@@ -902,7 +897,6 @@ function AppShellContent() {
     if (!initializedState.pendingInitialTaskListRoute) {
       setSelectedTaskListId(initializedState.selectedTaskListId);
     }
-    setActiveTaskAction(initializedState.activeTaskAction);
     setPendingInitialTaskListRoute(
       initializedState.pendingInitialTaskListRoute,
     );
@@ -1308,7 +1302,6 @@ function AppShellContent() {
         !isWideLayout || currentView === "detail" ? selectedTaskListId : null
       }
       onSelectTaskList={(taskListId) => openTaskList(taskListId, "push")}
-      onCloseDrawer={() => {}}
       onOpenSettings={() => openView("settings", "push")}
       onHideSidebar={
         isWideLayout

@@ -159,7 +159,6 @@ export const initializeAppHistory = (
 ): {
   currentView: AppView;
   selectedTaskListId: string | null;
-  activeTaskAction: { taskListId: string; taskId: string } | null;
   pendingInitialTaskListRoute: boolean;
 } => {
   const stack = getHistoryStackForRoute(route);
@@ -170,10 +169,6 @@ export const initializeAppHistory = (
     currentView: pendingInitialTaskListRoute ? "detail" : currentRoute.view,
     selectedTaskListId:
       currentRoute.view === "detail" ? currentRoute.taskListId : null,
-    activeTaskAction:
-      currentRoute.view === "detail"
-        ? readTaskActionHistoryState(window.history.state)
-        : null,
     pendingInitialTaskListRoute,
   };
 };

@@ -481,9 +481,6 @@
   .ll-bottom-1 {
     bottom: calc(var(--spacing) * 1);
   }
-  .ll-bottom-4 {
-    bottom: calc(var(--spacing) * 4);
-  }
   .ll-left-0 {
     left: calc(var(--spacing) * 0);
   }
@@ -534,9 +531,6 @@
   }
   .ll-mb-1 {
     margin-bottom: calc(var(--spacing) * 1);
-  }
-  .ll-mb-2 {
-    margin-bottom: calc(var(--spacing) * 2);
   }
   .ll-mb-6 {
     margin-bottom: calc(var(--spacing) * 6);

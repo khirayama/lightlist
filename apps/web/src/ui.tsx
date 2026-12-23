@@ -154,7 +154,6 @@ export const applyTheme = (theme: Theme) => {
 
 interface ErrorBoundaryProps extends WithTranslation {
   children?: ReactNode;
-  fallback?: ReactNode;
 }
 
 interface ErrorBoundaryState {
@@ -251,13 +250,9 @@ class ErrorBoundaryBase extends Component<
   }
 
   public render() {
-    const { t, children, fallback } = this.props;
+    const { t, children } = this.props;
 
     if (this.state.hasError) {
-      if (fallback) {
-        return fallback;
-      }
-
       return (
         <ErrorPageContent
           title={t("pages.error.title")}
@@ -363,7 +358,7 @@ export type AppIconName =
   | "chevron-right"
   | "notifications";
 
-const ICON_PATHS: Record<AppIconName, string | string[]> = {
+const ICON_PATHS: Record<AppIconName, string> = {
   menu: "M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z",
   "menu-open":
     "M3 18h13v-2H3v2zm0-5h10v-2H3v2zm0-7v2h13V6H3zm18 9.59L17.42 12 21 8.41 19.59 7l-5 5 5 5L21 15.59z",
@@ -437,8 +432,6 @@ export const AppIcon = ({
   size?: string | number;
   color?: string;
 }) => {
-  const paths = ICON_PATHS[name];
-  const isArray = Array.isArray(paths);
   const isRtl = document.documentElement.dir.toLowerCase() === "rtl";
   const shouldMirrorArrow =
     (name === "arrow-back" ||
@@ -461,11 +454,7 @@ export const AppIcon = ({
         ...style,
       }}
     >
-      {isArray ? (
-        paths.map((path, index) => <path key={index} d={path} />)
-      ) : (
-        <path d={paths} />
-      )}
+      <path d={ICON_PATHS[name]} />
     </svg>
   );
 };
@@ -510,8 +499,6 @@ export function Spinner({
 
 type ColorOption = {
   value: string | null;
-  label?: string;
-  shortLabel?: string;
   preview?: string;
 };
 
@@ -535,11 +522,9 @@ function ColorPicker({
           color.value === null
             ? "taskList.backgroundNoneShort"
             : COLOR_NAME_KEYS[color.value];
-        const ariaLabel =
-          color.label ??
-          (colorNameKey
-            ? `${ariaLabelPrefix}: ${t(colorNameKey)}`
-            : `${ariaLabelPrefix} ${color.value ?? ""}`.trim());
+        const ariaLabel = colorNameKey
+          ? `${ariaLabelPrefix}: ${t(colorNameKey)}`
+          : `${ariaLabelPrefix} ${color.value ?? ""}`.trim();
         const previewColor =
           color.preview ?? color.value ?? "var(--tasklist-theme-bg)";
 
@@ -549,7 +534,6 @@ function ColorPicker({
             type="button"
             aria-pressed={isSelected}
             aria-label={ariaLabel}
-            title={color.label}
             onClick={() => onSelect(color.value)}
             className="ll-color-swatch"
           >
@@ -558,9 +542,7 @@ function ColorPicker({
               className="ll-color-swatch-dot"
               data-empty={color.value === null ? "true" : undefined}
               style={{ backgroundColor: previewColor }}
-            >
-              {color.shortLabel ?? ""}
-            </span>
+            />
           </button>
         );
       })}
@@ -1049,11 +1031,9 @@ export function Carousel({
   direction = "ltr",
   className,
   showIndicators = true,
-  indicatorPosition = "bottom",
   ariaLabel,
   getIndicatorLabel,
   scrollEnabled = true,
-  indicatorInFlow = false,
   fitContent = false,
   indicatorBackground,
   indicatorOnColoredBackground = false,
@@ -1066,11 +1046,9 @@ export function Carousel({
   direction?: CarouselDirection;
   className?: string;
   showIndicators?: boolean;
-  indicatorPosition?: "top" | "bottom";
   ariaLabel?: string;
   getIndicatorLabel?: (index: number, total: number) => string;
   scrollEnabled?: boolean;
-  indicatorInFlow?: boolean;
   fitContent?: boolean;
   indicatorBackground?: string | null;
   indicatorOnColoredBackground?: boolean;
@@ -1225,18 +1203,10 @@ export function Carousel({
             indicatorOnColoredBackground ? "true" : undefined
           }
           className={clsx(
-            indicatorInFlow
-              ? "ll-flex ll-justify-center ll-gap-0x5"
-              : fitContent
-                ? "ll-carousel-indicator-sticky"
-                : "ll-pointer-events-none ll-absolute ll-left-0 ll-right-0 ll-z-30 ll-flex ll-justify-center ll-gap-0x5",
-            indicatorInFlow
-              ? indicatorPosition === "top"
-                ? "ll-mb-2"
-                : "ll-mt-2"
-              : indicatorPosition === "top"
-                ? "ll-top-14"
-                : "ll-bottom-4",
+            "ll-top-14",
+            fitContent
+              ? "ll-carousel-indicator-sticky"
+              : "ll-pointer-events-none ll-absolute ll-left-0 ll-right-0 ll-z-30 ll-flex ll-justify-center ll-gap-0x5",
           )}
           style={
             fitContent
@@ -1257,8 +1227,7 @@ export function Carousel({
                 }}
                 className={clsx(
                   "ll-carousel-indicator ll-inline-flex ll-items-center ll-justify-center ll-rounded-full ll-p-2",
-                  !indicatorInFlow && "ll-pointer-events-auto",
-                  "ll-hover-bg-gray-900-10 ll-dark-hover-bg-gray-50-10",
+                  "ll-pointer-events-auto ll-hover-bg-gray-900-10 ll-dark-hover-bg-gray-50-10",
                 )}
                 aria-label={getIndicatorLabel?.(idx, count) ?? `${idx + 1}`}
                 aria-current={idx === currentIndex ? "true" : undefined}

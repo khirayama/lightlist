@@ -1516,7 +1516,6 @@ function AppShellContent() {
             }
           }}
           showIndicators={!isWideLayout}
-          indicatorPosition="top"
           ariaLabel={t("app.taskListLocator.label")}
           getIndicatorLabel={(index, total) => {
             const taskList = taskLists[index];

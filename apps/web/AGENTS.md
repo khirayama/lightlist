@@ -7,17 +7,17 @@
 - アプリの runtime は `src/entry.tsx`（root の描画・ページの切り替え・起動時の先読み）を entry とし、ドメイン別のモジュールに分ける。HTML entry は Vite root の `html/` に置き、`body[data-page]`（`login` / `app` / `sharecodes` / `404` / `500`）で描画するページを切り替える。import alias は `@/*`。
 - モジュールは下の表の上から下へだけ import し、循環させない（下位が上位や `entry.tsx` を import しない）。新しいコードは責務の合うモジュールに置き、複数の機能が使う部品は `ui.tsx` へ下ろす。モジュール変数へ代入する関数は同じモジュールに置く（ES module の import は読み取り専用）。
 
-| モジュール                                                                       | 責務                                                                                                                                      |
-| -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `model.ts`                                                                       | データ型、ID・store の検証、言語の正規化、入力の日付・ピン解析、task の並び順・`order` 採番・差分の生成（UI と SDK の呼び出しを持たない） |
-| `i18n.ts`                                                                        | i18next の初期化、翻訳の読み込み、言語変更、`LocalizedError`・エラーメッセージの解決                                                      |
-| `firebase.ts`                                                                    | Firebase の初期化（Auth / Firestore / Analytics）、ログ、通知端末の登録、listener の再試行、memberKey                                     |
-| `sync.ts`                                                                        | mutation queue、認証操作、taskList / task / 共有コード / API token / settings の読み書き                                                  |
-| `state.tsx`                                                                      | `AppStateProvider` と 3 つの context、起動時のスナップショット、haptics                                                                   |
-| `ui.tsx`                                                                         | 共通部品（アイコン・Dialog と sheet の history・ボタン class・ConfirmDialog・Carousel・Calendar・dnd-kit の sensor）、エラーページ        |
-| `routes.ts`                                                                      | hash route と history state                                                                                                               |
-| `reminders.tsx` / `task-list.tsx` / `calendar.tsx` / `auth.tsx` / `settings.tsx` | 各機能の画面と、その機能だけが使うロジック（この順に下位）                                                                                |
-| `app-shell.tsx`                                                                  | 認証後のシェル（サイドバー・compact パネル・`AppShellPage`）                                                                              |
+| モジュール                                                                       | 責務                                                                                                                                                                                    |
+| -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `model.ts`                                                                       | データ型、ID・store の検証、言語の正規化、入力の日付・ピン解析、task の並び順・`order` 採番・差分の生成（UI と Firebase への読み書きを持たない。差分の生成で `deleteField` だけを使う） |
+| `i18n.ts`                                                                        | i18next の初期化、翻訳の読み込み、言語変更、`LocalizedError`・エラーメッセージの解決                                                                                                    |
+| `firebase.ts`                                                                    | Firebase の初期化（Auth / Firestore / Analytics）、ログ、通知端末の登録、listener の再試行、memberKey                                                                                   |
+| `sync.ts`                                                                        | mutation queue、認証操作、taskList / task / 共有コード / API token / settings の読み書き                                                                                                |
+| `state.tsx`                                                                      | `AppStateProvider` と 3 つの context、起動時のスナップショット、haptics                                                                                                                 |
+| `ui.tsx`                                                                         | 共通部品（アイコン・Dialog と sheet の history・ボタン class・ConfirmDialog・Carousel・Calendar・dnd-kit の sensor）、エラーページ                                                      |
+| `routes.ts`                                                                      | hash route と history state                                                                                                                                                             |
+| `reminders.tsx` / `task-list.tsx` / `calendar.tsx` / `auth.tsx` / `settings.tsx` | 各機能の画面と、その機能だけが使うロジック（この順に下位）                                                                                                                              |
+| `app-shell.tsx`                                                                  | 認証後のシェル（サイドバー・compact パネル・`AppShellPage`）                                                                                                                            |
 
 - LP は `html/index.html` + `src/lp.ts`（React / Firebase / i18next に依存しない）。法的ページは `html/legal/index.html` を唯一のテンプレートとし、`scripts/pages.ts` の `staticPages` plugin が LP・使い方・法的ページを言語別に書き出す（文言は `shared/locales/locales.json` を直接読む）。
 - 言語正規化は `model.ts` / `lp.ts` / `public/theme.js` に意図的に複製しているため、変えるときは 3 つを揃える。
@@ -75,7 +75,7 @@
 
 ## ルーティング・アクセシビリティ
 
-- 認証後シェルは hash route（`/app/#/task-lists`・`#/task-lists/:taskListId`・`#/settings`・`#/calendar`）。`/app/` は mount 後に `#/task-lists` を積み、settings 読み込み後に `startupView` で初期遷移する。compact の横スライドは初期 route の確定後に有効化する（起動時のちらつき防止）。`/settings` の独立 route は持たない。
+- 認証後シェルは hash route（`/app/#/task-lists`・`#/task-lists/:taskListId`・`#/settings`・`#/settings/licenses`・`#/calendar`・`#/reminders`）。`/app/` は mount 後に `#/task-lists` を積み、settings 読み込み後に `startupView` で初期遷移する。compact の横スライドは初期 route の確定後に有効化する（起動時のちらつき防止）。`/settings` の独立 route は持たない。
 - task action は狭幅で bottom sheet、広幅で dialog。task ID を載せた `history.state` を 1 段積み、戻る操作と `Esc` のどちらでも閉じて起点のボタンへフォーカスを戻す（汎用の `Dialog` を通さず `DialogPrimitive.Root` を直接使う）。
 - それ以外の sheet / dialog は必ず `open` を渡す controlled な `Dialog` ラッパーを使う。リスト作成・編集・共有・参加やタスク／リマインダー編集は `ActionSheetContent`（compact は bottom sheet、wide は中央シート。ヘッダーにタイトル + 閉じる、確定は下部固定フル幅ボタン）を使い、`DialogContent` は確認ダイアログと `ApiTokensDialog` に限定する。開いている数だけ `lightlistSheetDepth` 付きの history を積み、戻る操作で最前面だけを閉じ、UI から閉じたら `history.go` で段を戻す。route の push は `buildAppHistoryState` で depth を 0 に戻す。dev では React Refresh がモジュールを `/@fs/...` で再 import して 2 重に評価することがあるため、モジュールレベルの listener（`ui.tsx` の popstate）は「自分が開いた dialog がないときは history を動かさない」形を保つ。
 - compact layout と carousel は表示中の画面・スライドだけを Tab 順と accessibility tree に含める。画面切替時は main へフォーカスを移す（初回表示では奪わない）。

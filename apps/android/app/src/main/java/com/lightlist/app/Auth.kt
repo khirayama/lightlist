@@ -136,6 +136,8 @@ private suspend fun runAuthRequest(
     } catch (e: TimeoutCancellationException) {
         timeoutOperation?.let { recordNonFatalException(it) }
         translations.t("auth.error.general")
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         resolveAuthErrorMessage(translations, e)
     }

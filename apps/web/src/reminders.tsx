@@ -1119,9 +1119,9 @@ export function RemindersView({ onBack }: { onBack?: () => void }) {
           <AppIcon name="add" size={20} aria-hidden="true" focusable="false" />
           {t("reminders.add")}
         </button>
-        {status === "error" ? (
+        {status === "error" && reminders.length === 0 ? (
           <Alert variant="error">{t("auth.error.general")}</Alert>
-        ) : status !== "ready" ? (
+        ) : status === "loading" || status === "idle" ? (
           <Spinner />
         ) : reminders.length === 0 ? (
           <TaskStateNotice

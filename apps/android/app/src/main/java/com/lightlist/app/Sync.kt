@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.google.firebase.Firebase
+import com.google.firebase.analytics.FirebaseAnalytics
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentReference
@@ -220,6 +221,8 @@ suspend fun signUpWithInitialData(
 ) {
     val userCredential = Firebase.auth.createUserWithEmailAndPassword(email, password).await()
     val uid = userCredential.user?.uid ?: throw IllegalStateException("Missing user ID")
+    // 認証状態の変化で呼び出し元の画面が消えるため、画面側ではなくここで記録する
+    log(FirebaseAnalytics.Event.SIGN_UP) { putString(FirebaseAnalytics.Param.METHOD, "email") }
     ensureInitialUserData(uid, language, initialTaskListName)
 }
 

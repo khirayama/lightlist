@@ -803,7 +803,6 @@ private fun SignUpView(
                     errorMessage = runAuthRequest(t) {
                         signUpWithInitialData(trimmedEmail, password, language, t.t("app.initialTaskListName"))
                     }
-                    if (errorMessage == null) log(FirebaseAnalytics.Event.SIGN_UP) { putString(FirebaseAnalytics.Param.METHOD, "email") }
                     isLoading = false
                 }
             },

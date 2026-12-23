@@ -491,11 +491,11 @@ struct RemindersView: View {
     @ViewBuilder
     private var reminderContent: some View {
         switch viewModel.status {
-        case .error:
+        case .error where viewModel.reminders.isEmpty:
             AppAlert(message: translations.t("auth.error.general"))
         case .ready where viewModel.reminders.isEmpty:
             TaskStateNotice(icon: "bell", titleKey: "reminders.empty", hintKey: "reminders.emptyHint")
-        case .ready:
+        case .ready, .error:
             let activeReminders = viewModel.reminders.filter { !$0.isPast }
             let endedReminders = viewModel.reminders.filter { $0.isPast }
             VStack(alignment: .leading, spacing: 16) {

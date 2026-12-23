@@ -264,6 +264,8 @@ struct RootView: View {
                 switch route {
                 case .taskList(let taskListId):
                     TaskListDetailPagerView(initialTaskListId: taskListId, currentUserId: currentUserId)
+                        // 表示中に通知から別のリストへ path を差し替えたとき、前のリストの選択状態を引き継がない
+                        .id(taskListId)
                 case .settings:
                     SettingsView(currentUserId: currentUserId)
                 case .calendar:

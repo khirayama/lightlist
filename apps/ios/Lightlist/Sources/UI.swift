@@ -406,7 +406,10 @@ struct AppAlert: View {
                 RoundedRectangle(cornerRadius: AppMetrics.controlCornerRadius, style: .continuous)
                     .strokeBorder(borderColor, lineWidth: 1)
             }
-            .accessibilityAddTraits(.updatesFrequently)
+            .onAppear { AccessibilityNotification.Announcement(message).post() }
+            .onChange(of: message) { _, message in
+                AccessibilityNotification.Announcement(message).post()
+            }
     }
 
     private var foregroundColor: Color {

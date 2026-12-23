@@ -174,10 +174,10 @@ function ApiTokensDialog({
       setApiTokens(
         (current) => current?.filter((item) => item.id !== target.id) ?? null,
       );
-      setDeleteTarget(null);
     } catch (err) {
       setError(resolveErrorMessage(err, t, "auth.error.general"));
     } finally {
+      setDeleteTarget(null);
       setPendingAction(null);
     }
   };

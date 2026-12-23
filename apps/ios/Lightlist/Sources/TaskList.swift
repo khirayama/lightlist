@@ -400,11 +400,31 @@ struct TaskListDetailPagerBody: View {
     }
 }
 
+// 選択したリストが無ければ最初に開いたリスト、それも無ければ先頭を返す。参加直後などで一覧へまだ届いていないリストは missingTaskListId に残し、届いたら開く
+private func resolveSelectedTaskListId(
+    _ selectedTaskListId: String?,
+    initialTaskListId: String? = nil,
+    missingTaskListId: inout String?,
+    taskLists: [TaskListDetail]
+) -> String {
+    let firstTaskListId = taskLists[0].id
+    guard let selectedTaskListId, taskLists.contains(where: { $0.id == selectedTaskListId }) else {
+        missingTaskListId = selectedTaskListId
+        return taskLists.first(where: { $0.id == initialTaskListId })?.id ?? firstTaskListId
+    }
+    guard let arrivedTaskListId = missingTaskListId, taskLists.contains(where: { $0.id == arrivedTaskListId }) else {
+        return selectedTaskListId
+    }
+    missingTaskListId = nil
+    return selectedTaskListId == firstTaskListId ? arrivedTaskListId : selectedTaskListId
+}
+
 struct TaskListDetailPagerView: View {
     let initialTaskListId: String
     let currentUserId: String?
     @Environment(\.dismiss) private var dismiss
     @State private var selectedTaskListId: String
+    @State private var missingTaskListId: String? = nil
     @StateObject private var viewModel = OrderedTaskListViewModel<TaskListDetail>(mapper: mapTaskListDetail)
 
     private var navigationBarBackground: String? {
@@ -439,11 +459,12 @@ struct TaskListDetailPagerView: View {
                 return
             }
 
-            if taskLists.contains(where: { $0.id == selectedTaskListId }) {
-                return
-            }
-
-            selectedTaskListId = taskLists.first(where: { $0.id == initialTaskListId })?.id ?? taskLists[0].id
+            selectedTaskListId = resolveSelectedTaskListId(
+                selectedTaskListId,
+                initialTaskListId: initialTaskListId,
+                missingTaskListId: &missingTaskListId,
+                taskLists: taskLists
+            )
         }
         .onChange(of: viewModel.status) { _, status in
             if status == .ready && viewModel.taskLists.isEmpty { dismiss() }
@@ -455,6 +476,7 @@ struct RegularTaskListDetailPagerView: View {
     @Binding var selectedTaskListId: String?
     let currentUserId: String?
     var onShowSidebar: (() -> Void)? = nil
+    @State private var missingTaskListId: String? = nil
     @StateObject private var viewModel = OrderedTaskListViewModel<TaskListDetail>(mapper: mapTaskListDetail)
 
     var body: some View {
@@ -480,11 +502,11 @@ struct RegularTaskListDetailPagerView: View {
                 return
             }
 
-            if let selectedTaskListId, taskLists.contains(where: { $0.id == selectedTaskListId }) {
-                return
-            }
-
-            selectedTaskListId = taskLists[0].id
+            selectedTaskListId = resolveSelectedTaskListId(
+                selectedTaskListId,
+                missingTaskListId: &missingTaskListId,
+                taskLists: taskLists
+            )
         }
     }
 

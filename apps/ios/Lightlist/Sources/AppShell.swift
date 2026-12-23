@@ -618,25 +618,6 @@ private struct TaskListsView: View {
         .onChange(of: currentUserId) { _, nextUid in
             viewModel.bind(uid: nextUid)
         }
-        .onChange(of: viewModel.taskLists) { _, taskLists in
-            guard let onSelectTaskList else {
-                return
-            }
-
-            guard !taskLists.isEmpty else {
-                return
-            }
-
-            if let selectedTaskListId, taskLists.contains(where: { $0.id == selectedTaskListId }) {
-                return
-            }
-
-            if isCalendarActive || isRemindersActive || isSettingsActive {
-                return
-            }
-
-            onSelectTaskList(taskLists[0].id)
-        }
         .sheet(isPresented: $showCreateSheet) {
             AppDialog(
                 title: translations.t("app.createTaskList"),

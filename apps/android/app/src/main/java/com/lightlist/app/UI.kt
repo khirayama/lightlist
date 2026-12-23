@@ -2002,6 +2002,7 @@ fun AppAlert(message: String, isError: Boolean) {
         color = content,
         modifier = Modifier
             .fillMaxWidth()
+            .semantics { liveRegion = if (isError) LiveRegionMode.Assertive else LiveRegionMode.Polite }
             .clip(RoundedCornerShape(12.dp))
             .background(background)
             .border(1.dp, border, RoundedCornerShape(12.dp))

@@ -515,7 +515,7 @@ fun AuthView(
                     .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                    .border(1.dp, fieldBorderColor(), RoundedCornerShape(12.dp))
                     .clickable(role = Role.DropdownList) { showLanguageMenu = true }
                     .semantics { contentDescription = t.t("settings.language.title") }
                     .padding(horizontal = 14.dp),

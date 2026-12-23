@@ -438,8 +438,7 @@ private fun subtleOutlineColor(): Color = AppGray.g500
 
 @Composable
 @ReadOnlyComposable
-fun fieldBorderColor(): Color =
-    if (isAppDarkTheme()) AppGray.g400 else AppGray.g500
+fun fieldBorderColor(): Color = AppGray.g500
 
 val AppButtonTextStyle = TextStyle(
     fontFamily = GenInterfaceJPBodyFontFamily,

@@ -50,7 +50,7 @@
   }
 
   .ll-btn-secondary {
-    border-color: #d1d5db;
+    border-color: #6b7280;
     background-color: #ffffff;
     color: #111827;
   }
@@ -60,7 +60,7 @@
   }
 
   .dark .ll-btn-secondary:not([data-colored-background] *) {
-    border-color: #374151;
+    border-color: #6b7280;
     background-color: #111827;
     color: #f9fafb;
   }
@@ -151,7 +151,7 @@
     width: 100%;
     min-height: 2.75rem;
     padding: 0.5rem 0.875rem;
-    border: 1px solid #d1d5db;
+    border: 1px solid #6b7280;
     border-radius: 0.75rem;
     background-color: #ffffff;
     color: #111827;
@@ -171,7 +171,7 @@
   }
 
   .dark .ll-field:not([data-colored-background] *) {
-    border-color: #374151;
+    border-color: #6b7280;
     background-color: #030712;
     color: #f9fafb;
   }

@@ -598,7 +598,13 @@ function HistoryBackButton() {
   return (
     <button
       type="button"
-      onClick={() => window.history.back()}
+      onClick={() => {
+        if (window.history.length > 1) {
+          window.history.back();
+        } else {
+          window.location.assign("/app/");
+        }
+      }}
       className="ll-pressable ll-rounded-full ll-p-2 ll-text-gray-600 ll-hover-bg-gray-50 ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-dark-text-gray-300 ll-dark-hover-bg-gray-900 ll-dark-focus-visible-outline-gray-300"
       aria-label={t("common.back")}
     >

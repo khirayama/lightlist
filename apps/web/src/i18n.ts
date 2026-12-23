@@ -60,11 +60,15 @@ const loadLocaleResources = (language: Language): Promise<void> => {
   return promise;
 };
 
+let requestedLanguage: Language | null = null;
+
 export const changeAppLanguage = async (value: string): Promise<void> => {
   const language = normalizeLanguage(value);
+  requestedLanguage = language;
   document.documentElement.lang = language;
   document.documentElement.dir = getLanguageDirection(language);
   await loadLocaleResources(language).catch(() => {});
+  if (requestedLanguage !== language) return;
   await i18next.changeLanguage(language);
 };
 

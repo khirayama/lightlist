@@ -93,7 +93,7 @@ export default defineConfig({
             },
             {
               name: "app-ui",
-              test: /node_modules\/(?:@dnd-kit|@preact\/signals-core|@radix-ui|aria-hidden|cmdk|detect-node-es|get-nonce|react-remove-scroll|react-remove-scroll-bar|react-style-singleton|tslib|use-callback-ref|use-sidecar)\//,
+              test: /node_modules\/(?:@dnd-kit|@preact\/signals-core|@radix-ui|aria-hidden|detect-node-es|get-nonce|react-remove-scroll|react-remove-scroll-bar|react-style-singleton|tslib|use-callback-ref|use-sidecar)\//,
             },
             {
               name: "react-vendor",

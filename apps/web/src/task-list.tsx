@@ -15,7 +15,6 @@ import type { MouseEvent } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import clsx from "clsx";
 import { useTranslation } from "react-i18next";
-import { Command as CommandPrimitive } from "cmdk";
 import { DragDropProvider } from "@dnd-kit/react";
 import type { DragEndEvent, DragStartEvent } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
@@ -1302,119 +1301,114 @@ function TaskListCardComponent({
                   }}
                 >
                   <div className="ll-relative ll-min-w-0 ll-flex-1">
-                    <CommandPrimitive
-                      shouldFilter={false}
-                      value={historyOptions[historyHighlightIndex] ?? ""}
-                      className="ll-bg-transparent"
-                    >
-                      <input
-                        ref={newTaskInputRef}
-                        type="text"
-                        aria-label={t("pages.tasklist.addTaskPlaceholder")}
-                        role="combobox"
-                        aria-autocomplete="list"
-                        aria-haspopup="listbox"
-                        aria-controls={
-                          historyOptions.length > 0 ? historyListId : undefined
+                    <input
+                      ref={newTaskInputRef}
+                      type="text"
+                      aria-label={t("pages.tasklist.addTaskPlaceholder")}
+                      role="combobox"
+                      aria-autocomplete="list"
+                      aria-haspopup="listbox"
+                      aria-controls={
+                        historyOpen && historyOptions.length > 0
+                          ? historyListId
+                          : undefined
+                      }
+                      aria-activedescendant={
+                        historyOpen && historyOptions[historyHighlightIndex]
+                          ? `${historyListId}-${historyHighlightIndex}`
+                          : undefined
+                      }
+                      aria-expanded={historyOpen && historyOptions.length > 0}
+                      value={newTaskText}
+                      onChange={(event) => {
+                        setNewTaskText(event.target.value);
+                        setAddTaskError(null);
+                        setHistoryHighlightIndex(-1);
+                        setHistoryOpen(true);
+                      }}
+                      onFocus={() => {
+                        setHistoryHighlightIndex(-1);
+                        setHistoryOpen(true);
+                        setIsInputFocused(true);
+                        onNewTaskInputFocusChange(taskList.id, true);
+                      }}
+                      onBlur={() => {
+                        setHistoryOpen(false);
+                        setIsInputFocused(false);
+                        onNewTaskInputFocusChange(taskList.id, false);
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.nativeEvent.isComposing) return;
+                        if (
+                          event.key === "ArrowDown" &&
+                          historyOpen &&
+                          historyOptions.length > 0
+                        ) {
+                          event.preventDefault();
+                          setHistoryHighlightIndex((current) =>
+                            Math.min(current + 1, historyOptions.length - 1),
+                          );
+                          return;
                         }
-                        aria-expanded={historyOpen && historyOptions.length > 0}
-                        value={newTaskText}
-                        onChange={(event) => {
-                          setNewTaskText(event.target.value);
-                          setAddTaskError(null);
-                          setHistoryHighlightIndex(-1);
-                          setHistoryOpen(true);
-                        }}
-                        onFocus={() => {
-                          setHistoryHighlightIndex(-1);
-                          setHistoryOpen(true);
-                          setIsInputFocused(true);
-                          onNewTaskInputFocusChange(taskList.id, true);
-                        }}
-                        onBlur={() => {
+                        if (
+                          event.key === "ArrowUp" &&
+                          historyOpen &&
+                          historyOptions.length > 0
+                        ) {
+                          event.preventDefault();
+                          setHistoryHighlightIndex((current) =>
+                            Math.max(current - 1, -1),
+                          );
+                          return;
+                        }
+                        if (
+                          event.key === "Enter" &&
+                          newTaskText.trim() !== ""
+                        ) {
+                          event.preventDefault();
+                          const selectedHistoryText =
+                            historyOptions[historyHighlightIndex];
+                          if (selectedHistoryText) {
+                            const previousText = newTaskText;
+                            addNewTask(selectedHistoryText, previousText);
+                            return;
+                          }
+                          event.currentTarget.form?.requestSubmit();
+                        }
+                        if (event.key === "Escape") {
                           setHistoryOpen(false);
-                          setIsInputFocused(false);
-                          onNewTaskInputFocusChange(taskList.id, false);
-                        }}
-                        onKeyDown={(event) => {
-                          if (event.nativeEvent.isComposing) return;
-                          if (
-                            event.key === "ArrowDown" &&
-                            historyOpen &&
-                            historyOptions.length > 0
-                          ) {
-                            event.preventDefault();
-                            setHistoryHighlightIndex((current) =>
-                              Math.min(current + 1, historyOptions.length - 1),
-                            );
-                            return;
-                          }
-                          if (
-                            event.key === "ArrowUp" &&
-                            historyOpen &&
-                            historyOptions.length > 0
-                          ) {
-                            event.preventDefault();
-                            setHistoryHighlightIndex((current) =>
-                              Math.max(current - 1, -1),
-                            );
-                            return;
-                          }
-                          if (
-                            event.key === "Enter" &&
-                            newTaskText.trim() !== ""
-                          ) {
-                            event.preventDefault();
-                            const selectedHistoryText =
-                              historyOptions[historyHighlightIndex];
-                            if (selectedHistoryText) {
-                              const previousText = newTaskText;
-                              addNewTask(selectedHistoryText, previousText);
-                              return;
-                            }
-                            event.currentTarget.form?.requestSubmit();
-                          }
-                          if (event.key === "Escape") {
-                            setHistoryOpen(false);
-                            setHistoryHighlightIndex(-1);
-                          }
-                        }}
-                        placeholder={t("pages.tasklist.addTaskPlaceholder")}
-                        className="ll-add-task-input ll-w-full ll-rounded-14px ll-px-3x5 ll-py-2x5 ll-disabled-cursor-not-allowed ll-disabled-opacity-60"
-                      />
-                      {historyOpen && historyOptions.length > 0 ? (
-                        <CommandPrimitive.List
-                          id={historyListId}
-                          label={t("a11y.suggestions")}
-                          className="ll-anim-pop ll-absolute ll-left-0 ll-right-0 ll-top-full ll-z-50 ll-mt-1 ll-rounded-xl ll-border ll-border-gray-300 ll-bg-white-b ll-p-1 ll-shadow-lg ll-dark-border-gray-700 ll-dark-bg-gray-900b"
-                        >
-                          {historyOptions.map((text, index) => (
-                            <CommandPrimitive.Item
-                              key={text}
-                              value={text}
-                              aria-selected={index === historyHighlightIndex}
-                              data-selected={
-                                index === historyHighlightIndex ? "" : undefined
-                              }
-                              onMouseDown={(
-                                event: MouseEvent<HTMLDivElement>,
-                              ) => event.preventDefault()}
-                              onSelect={() => {
-                                const previousText = newTaskText;
-                                addNewTask(text, previousText);
-                              }}
-                              className={clsx(
-                                "ll-cursor-pointer ll-rounded-lg ll-px-3 ll-py-2 ll-text-sm ll-outline-none",
-                                index === historyHighlightIndex &&
-                                  "ll-bg-gray-50 ll-dark-bg-gray-950",
-                              )}
-                            >
-                              {text}
-                            </CommandPrimitive.Item>
-                          ))}
-                        </CommandPrimitive.List>
-                      ) : null}
-                    </CommandPrimitive>
+                          setHistoryHighlightIndex(-1);
+                        }
+                      }}
+                      placeholder={t("pages.tasklist.addTaskPlaceholder")}
+                      className="ll-add-task-input ll-w-full ll-rounded-14px ll-px-3x5 ll-py-2x5 ll-disabled-cursor-not-allowed ll-disabled-opacity-60"
+                    />
+                    {historyOpen && historyOptions.length > 0 ? (
+                      <div
+                        id={historyListId}
+                        role="listbox"
+                        aria-label={t("a11y.suggestions")}
+                        className="ll-anim-pop ll-absolute ll-left-0 ll-right-0 ll-top-full ll-z-50 ll-mt-1 ll-rounded-xl ll-border ll-border-gray-300 ll-bg-white-b ll-p-1 ll-shadow-lg ll-dark-border-gray-700 ll-dark-bg-gray-900b"
+                      >
+                        {historyOptions.map((text, index) => (
+                          <div
+                            key={text}
+                            id={`${historyListId}-${index}`}
+                            role="option"
+                            aria-selected={index === historyHighlightIndex}
+                            onMouseDown={(event) => event.preventDefault()}
+                            onClick={() => addNewTask(text, newTaskText)}
+                            className={clsx(
+                              "ll-cursor-pointer ll-rounded-lg ll-px-3 ll-py-2 ll-text-sm ll-outline-none",
+                              index === historyHighlightIndex &&
+                                "ll-bg-gray-50 ll-dark-bg-gray-950",
+                            )}
+                          >
+                            {text}
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
                     <button
                       type="submit"
                       onMouseDown={(event) => event.preventDefault()}

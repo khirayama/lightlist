@@ -1539,7 +1539,7 @@
         }
       },
       "sharecode": {
-        "notFound": "This task list not found",
+        "notFound": "This task list was not found",
         "error": "Failed to load task list",
         "addToOrderError": "Failed to add this task list",
         "addToOrder": "Add to My Lists"

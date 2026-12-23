@@ -2,18 +2,15 @@ package com.lightlist.app
 
 import android.content.Context
 import android.text.format.DateFormat
-import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.input.key.key
 import java.util.Calendar
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.Date
 import java.util.TimeZone
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.key
 import org.json.JSONObject
 
 class Translations {

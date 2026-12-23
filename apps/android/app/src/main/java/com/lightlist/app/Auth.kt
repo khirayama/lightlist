@@ -74,7 +74,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import com.google.firebase.analytics.FirebaseAnalytics
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.ui.draw.shadow
 
 enum class AuthScreen {
     SignIn,

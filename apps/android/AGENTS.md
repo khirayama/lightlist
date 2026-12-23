@@ -24,6 +24,7 @@
 - `AppDialog` は `usePlatformDefaultWidth = false` + 最大幅で組む（既定の幅だと `footerStart` の文言が切れる）。
 - 背景色付きの詳細と共有プレビューは `TaskListColorScope`（`LightColorScheme` の `MaterialTheme`）で包み、そこから開く `AppDialog` / `AppSheet` / `DropdownMenu` などの popup は `AppThemeScope` でアプリのテーマに戻す。compact は `ColoredSystemBarsEffect` でシステムバーのアイコンを暗色にする。`DetailScreenScaffold` に配色外の `containerColor` を渡すときは `contentColor` を `onBackground` で明示する（省略すると黒になり dark で読めない）。
 - 詳細の `HorizontalPager` は `DetailScreenScaffold(contentBehindTopBar = true)` で画面全体に広げ、各ページが自分の背景色を描く。各ページは `safeDrawing` 上端 + ヘッダー高 + インジケータ行（`indicatorContentInset`）を自分で確保し、タスクがインジケータの下へスクロールしないようにする。インジケータは `currentPage + currentPageOffsetFraction` を draw phase で読み、再コンポーズを起こさない。
+- `HorizontalPager` の件数・`key`・ページ本文は同じ `rememberUpdatedState` から読む。`key` ラムダが値を捕捉していると、表示中にリストが増えたとき新しい件数で古い配列を引いて `IndexOutOfBoundsException` で落ちる。
 - 上部クロームは `WindowInsets.safeDrawing` を外側コンテナで確保し、戻るボタンやタイトルの固定高さと inset を共有しない。
 - task row の幾何は `TaskListDetailMetrics` に集約し、個別の `offset` で位置を合わせない。本文系テキストは共通の `TextStyle`（`includeFontPadding = false` + 固定 line height）で言語・font fallback による高さの揺れを吸収する。
 - 取り消し線は `StrikethroughText`（`drawWithContent` + `TextLayoutResult` の行ごと描画）、件数は `RollingCountText`、行の追加・削除・配置は `Modifier.animateItem`、アイコン切替は `Crossfade`。

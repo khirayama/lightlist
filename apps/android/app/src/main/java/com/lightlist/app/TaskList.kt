@@ -190,6 +190,8 @@ fun TaskListDetailPagerScreen(
     var internalSelectedTaskListId by rememberSaveable(initialTaskListId) {
         mutableStateOf(initialTaskListId)
     }
+    // 参加直後など、選択したリストが一覧へまだ届いていない間だけ覚えておき、届いたら開く
+    var missingTaskListId by rememberSaveable { mutableStateOf<String?>(null) }
     var reminderDraft by remember { mutableStateOf<ReminderDraft?>(null) }
     val reminderNotifications = rememberReminderNotificationState(userId)
 
@@ -208,12 +210,13 @@ fun TaskListDetailPagerScreen(
             return null
         }
         if (taskLists.any { it.id == selectedTaskListId }) {
-            return selectedTaskListId
+            val arrivedTaskListId = missingTaskListId?.takeIf { id -> taskLists.any { it.id == id } }
+            return arrivedTaskListId?.takeIf { selectedTaskListId == taskLists.first().id } ?: selectedTaskListId
         }
         return taskLists.firstOrNull { it.id == initialTaskListId }?.id ?: taskLists.first().id
     }
 
-    LaunchedEffect(uiState.taskLists, uiState.isLoading, uiState.hasError) {
+    LaunchedEffect(uiState.taskLists, uiState.isLoading, uiState.hasError, selectedTaskListId) {
         if (uiState.isLoading) {
             return@LaunchedEffect
         }
@@ -222,6 +225,11 @@ fun TaskListDetailPagerScreen(
             return@LaunchedEffect
         }
         val resolvedTaskListId = resolveSelectedTaskListId(uiState.taskLists)
+        if (uiState.taskLists.none { it.id == selectedTaskListId }) {
+            missingTaskListId = selectedTaskListId
+        } else if (uiState.taskLists.any { it.id == missingTaskListId }) {
+            missingTaskListId = null
+        }
         if (resolvedTaskListId != null && resolvedTaskListId != selectedTaskListId) {
             updateSelectedTaskListId(resolvedTaskListId)
         }
@@ -235,8 +243,10 @@ fun TaskListDetailPagerScreen(
     val selectedTaskListIndex = uiState.taskLists.indexOfFirst { it.id == resolvedTaskListId }
         .takeIf { it >= 0 }
         ?: 0
+    // pager は表示中の増減時に古い key ラムダを新しい件数で呼ぶため、件数・key・ページを同じ State から読む
+    val pagerTaskLists by rememberUpdatedState(uiState.taskLists)
     val pagerState = rememberPagerState(initialPage = selectedTaskListIndex) {
-        uiState.taskLists.size
+        pagerTaskLists.size
     }
     val currentSelectedTaskListId by rememberUpdatedState(selectedTaskListId)
     var isSyncingPage by remember { mutableStateOf(false) }
@@ -319,10 +329,10 @@ fun TaskListDetailPagerScreen(
                     Box(modifier = Modifier.fillMaxSize()) {
                         HorizontalPager(
                             state = pagerState,
-                            key = { uiState.taskLists[it].id },
+                            key = { pagerTaskLists[it].id },
                             modifier = Modifier.fillMaxSize()
                         ) { page ->
-                            val taskList = uiState.taskLists[page]
+                            val taskList = pagerTaskLists.getOrNull(page) ?: return@HorizontalPager
                             TaskListColorScope(taskList.background) {
                                 Box(
                                     modifier = Modifier

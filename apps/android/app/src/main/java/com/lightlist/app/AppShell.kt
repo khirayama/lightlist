@@ -1069,20 +1069,6 @@ private fun TaskListsScreen(
         }
     }
 
-    LaunchedEffect(uiState.taskLists, calendarActive, remindersActive, settingsActive) {
-        if (onTaskListSelected == null || uiState.taskLists.isEmpty() ||
-            calendarActive || remindersActive || settingsActive
-        ) {
-            return@LaunchedEffect
-        }
-
-        if (selectedTaskListId != null && uiState.taskLists.any { it.id == selectedTaskListId }) {
-            return@LaunchedEffect
-        }
-
-        onTaskListSelected(uiState.taskLists.first().id)
-    }
-
     fun createTaskList() {
         val trimmed = createName.trim()
         if (trimmed.isNotEmpty()) {

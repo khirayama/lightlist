@@ -443,7 +443,6 @@ function useReminders(uid: string | null): {
     setState({ status: "loading", reminders: [] });
     const listener = listenWithRetry({
       source: "reminders",
-      isAuthLoading: () => false,
       onFailure: () => setState((current) => ({ ...current, status: "error" })),
       subscribe: (onError) => {
         let hasSnapshot = false;

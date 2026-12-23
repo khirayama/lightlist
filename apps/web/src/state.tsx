@@ -387,8 +387,6 @@ export function AppStateProvider({
   loadAppData?: boolean;
 }) {
   const [session, setSession] = useState<SessionState>(initialSessionState);
-  const sessionRef = useRef(session);
-  sessionRef.current = session;
   const [storedLastUid] = useState(readLastUid);
   const [startupSnapshot] = useState(() =>
     loadAppData && document.body.dataset.page === "app"
@@ -424,10 +422,6 @@ export function AppStateProvider({
   );
   const taskListOrderStateRef = useRef(taskListsState.taskListOrder);
   taskListOrderStateRef.current = taskListsState.taskListOrder;
-  const isAuthLoading = useCallback(
-    () => sessionRef.current.authStatus === "loading",
-    [],
-  );
 
   useEffect(() => {
     if (isAuthFreePage()) {
@@ -486,7 +480,6 @@ export function AppStateProvider({
     let settingsExisted = false;
     const listener = listenWithRetry({
       source: "settings",
-      isAuthLoading,
       onFailure: () => {
         markStartupLive("settings");
         setSettingsState((current) => ({
@@ -554,7 +547,7 @@ export function AppStateProvider({
         ),
     });
     return listener.dispose;
-  }, [activeUid, isAuthLoading, loadAppData, markStartupLive, startupSnapshot]);
+  }, [activeUid, loadAppData, markStartupLive, startupSnapshot]);
 
   useEffect(() => {
     if (!loadAppData || !activeUid) {
@@ -581,7 +574,6 @@ export function AppStateProvider({
       });
     const listener = listenWithRetry({
       source: "task_list_order",
-      isAuthLoading,
       onFailure: () => {
         markStartupLive("taskListOrder");
         markOrderError();
@@ -612,7 +604,7 @@ export function AppStateProvider({
         ),
     });
     return listener.dispose;
-  }, [activeUid, isAuthLoading, loadAppData, markStartupLive, startupSnapshot]);
+  }, [activeUid, loadAppData, markStartupLive, startupSnapshot]);
 
   const orderedTaskListIds = useMemo(
     () => getOrderedTaskListIds(taskListsState.taskListOrder),
@@ -669,7 +661,6 @@ export function AppStateProvider({
         if (disposed) return;
         const taskListsListener = listenWithRetry({
           source: "task_lists",
-          isAuthLoading,
           onFailure: () => {
             markStartupLive("taskLists");
             failed = true;
@@ -715,7 +706,7 @@ export function AppStateProvider({
       disposed = true;
       listener?.dispose();
     };
-  }, [activeUid, isAuthLoading, loadAppData, markStartupLive]);
+  }, [activeUid, loadAppData, markStartupLive]);
 
   const previousTaskListsRef = useRef<TaskList[]>([]);
   const taskLists = useMemo(() => {
@@ -868,7 +859,7 @@ export function useSharePreview(shareCode: string | null): SharePreviewState {
     setState({ status: "loading" });
     const listener = listenWithRetry({
       source: "share_preview",
-      isAuthLoading: () => false,
+      shouldRetry: (error) => error.code !== "permission-denied",
       onFailure: (error) => {
         setState(
           error.code === "permission-denied"

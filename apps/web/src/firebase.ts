@@ -459,27 +459,18 @@ const logSyncListenerError = (
 ) =>
   logAppEvent("sync_listener_error", { source, error_category: errorCategory });
 
-const isRetryableFirestoreListenerError = (
-  error: FirestoreError,
-  authIsLoading = false,
-): boolean =>
-  ["aborted", "deadline-exceeded", "internal", "unavailable"].includes(
-    error.code,
-  ) ||
-  (authIsLoading && error.code === "permission-denied");
-
 export type RetryingListener = { markHealthy: () => void; dispose: () => void };
 
 export function listenWithRetry({
   source,
   subscribe,
   onFailure,
-  isAuthLoading,
+  shouldRetry = () => true,
 }: {
   source: SyncListenerSource;
   subscribe: (onError: (error: FirestoreError) => void) => () => void;
   onFailure: (error: FirestoreError) => void;
-  isAuthLoading: () => boolean;
+  shouldRetry?: (error: FirestoreError) => boolean;
 }): RetryingListener {
   let disposed = false;
   let retryTimer: number | null = null;
@@ -501,7 +492,7 @@ export function listenWithRetry({
       }
       onFailure(error);
       clearListener();
-      if (!isRetryableFirestoreListenerError(error, isAuthLoading())) return;
+      if (!shouldRetry(error)) return;
       const delayMs = retryDelayMs;
       retryDelayMs = Math.min(retryDelayMs * 2, 30000);
       retryTimer = window.setTimeout(() => {

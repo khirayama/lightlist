@@ -304,7 +304,6 @@
           }
         },
         "preview": {
-          "title": "شاهده أثناء العمل",
           "desktopAlt": "لقطة شاشة لسطح المكتب",
           "mobileAlt": "لقطة شاشة للهاتف",
           "calendarAlt": "لقطة شاشة للتقويم"
@@ -876,7 +875,6 @@
           }
         },
         "preview": {
-          "title": "So sieht es aus",
           "desktopAlt": "Desktop-Screenshot",
           "mobileAlt": "Screenshot der mobilen Ansicht",
           "calendarAlt": "Screenshot des Kalenders"
@@ -1454,7 +1452,6 @@
           }
         },
         "preview": {
-          "title": "See it in action",
           "desktopAlt": "Desktop screenshot",
           "mobileAlt": "Mobile screenshot",
           "calendarAlt": "Calendar screenshot"
@@ -2030,7 +2027,6 @@
           }
         },
         "preview": {
-          "title": "Míralo en acción",
           "desktopAlt": "Captura de pantalla de escritorio",
           "mobileAlt": "Captura de pantalla móvil",
           "calendarAlt": "Captura de pantalla del calendario"
@@ -2603,7 +2599,6 @@
           }
         },
         "preview": {
-          "title": "Voir en action",
           "desktopAlt": "Capture d'écran sur ordinateur",
           "mobileAlt": "Capture d'écran mobile",
           "calendarAlt": "Capture d'écran du calendrier"
@@ -3163,7 +3158,6 @@
           }
         },
         "preview": {
-          "title": "इसे काम करते देखें",
           "desktopAlt": "डेस्कटॉप स्क्रीनशॉट",
           "mobileAlt": "मोबाइल स्क्रीनशॉट",
           "calendarAlt": "कैलेंडर का स्क्रीनशॉट"
@@ -3729,7 +3723,6 @@
           }
         },
         "preview": {
-          "title": "Lihat cara kerjanya",
           "desktopAlt": "Tangkapan layar desktop",
           "mobileAlt": "Tangkapan layar ponsel",
           "calendarAlt": "Tangkapan layar kalender"
@@ -4289,7 +4282,6 @@
           }
         },
         "preview": {
-          "title": "こんな感じで使います",
           "desktopAlt": "デスクトップ画面のスクリーンショット",
           "mobileAlt": "モバイル画面のスクリーンショット",
           "calendarAlt": "カレンダー画面のスクリーンショット"
@@ -4856,7 +4848,6 @@
           }
         },
         "preview": {
-          "title": "실제 화면 보기",
           "desktopAlt": "데스크톱 스크린샷",
           "mobileAlt": "모바일 스크린샷",
           "calendarAlt": "캘린더 화면 스크린샷"
@@ -5437,7 +5428,6 @@
           }
         },
         "preview": {
-          "title": "Veja em ação",
           "desktopAlt": "Captura de tela no desktop",
           "mobileAlt": "Captura de tela no celular",
           "calendarAlt": "Captura de tela do calendário"
@@ -6006,7 +5996,6 @@
           }
         },
         "preview": {
-          "title": "查看实际效果",
           "desktopAlt": "桌面端截图",
           "mobileAlt": "移动端截图",
           "calendarAlt": "日历界面截图"

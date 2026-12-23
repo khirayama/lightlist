@@ -101,6 +101,8 @@ struct LightlistApp: App {
     var body: some Scene {
         WindowGroup {
             RootView(pendingDeepLink: $pendingDeepLink)
+                // AccentColor アセットだけでは標準の Menu / Picker / Button がシステムの青になる OS がある
+                .tint(AppPalette.primary)
                 .onOpenURL { url in
                     pendingDeepLink = parseDeepLink(url)
                 }

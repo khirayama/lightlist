@@ -320,6 +320,10 @@ enum SharedNotificationRegistration {
         }
     }
 
+    private static func enqueueUpdate(_ reference: DocumentReference, _ fields: [String: Any]) {
+        reference.updateData(fields) { _ in }
+    }
+
     static func removeCurrentDevice(uid: String, isOnline: Bool) async {
         guard let deviceId = UserDefaults.standard.string(forKey: deviceIdKey) else { return }
         let reference = Firestore.firestore().collection("settings").document(uid)
@@ -327,7 +331,7 @@ enum SharedNotificationRegistration {
         let removal: [String: Any] = ["notificationDevices.\(deviceId)": FieldValue.delete()]
         guard isOnline else {
             if registered {
-                reference.updateData(removal) { _ in }
+                enqueueUpdate(reference, removal)
             }
             return
         }

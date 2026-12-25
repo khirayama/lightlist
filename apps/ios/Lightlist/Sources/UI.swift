@@ -1088,6 +1088,8 @@ struct CalendarDayCell: View {
                 Text("\(calendar.component(.day, from: day))")
                     .font(AppTypography.subheadlineMedium)
                     .foregroundStyle(dayForeground)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
                     .padding(.bottom, dots.isEmpty ? 0 : 8)
                 if !dots.isEmpty {
                     HStack(spacing: 2) {
@@ -1195,19 +1197,23 @@ struct MonthCalendarView: View {
                 }
                 Text(monthTitle)
                     .font(AppTypography.bodySemibold)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
                     .frame(maxWidth: .infinity)
                     .accessibilityAddTraits(.isHeader)
                 monthNavButton(systemName: "chevron.right", label: translations.t("app.calendarNextMonth")) {
                     shiftMonth(by: 1)
                 }
             }
-            .frame(height: MonthCalendarMetrics.navButtonSize)
+            .frame(minHeight: MonthCalendarMetrics.navButtonSize)
 
             HStack(spacing: 0) {
                 ForEach(Array(weekdaySymbols.enumerated()), id: \.offset) { _, symbol in
                     Text(symbol)
                         .font(AppTypography.captionMedium)
                         .foregroundStyle(AppPalette.mutedText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
                         .frame(maxWidth: .infinity)
                 }
             }

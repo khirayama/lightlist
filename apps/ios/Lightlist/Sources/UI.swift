@@ -816,6 +816,11 @@ enum TaskListDetailMetrics {
     static let taskRowGap: CGFloat = 0
     static let taskRowVerticalPadding: CGFloat = 2
     nonisolated static let taskContentHeight: CGFloat = 48
+    static let taskTextVerticalPadding: CGFloat = 10
+    static let taskLineCenterOffset: CGFloat = {
+        let font = UIFont(name: "GenInterfaceJP-Medium", size: 17) ?? .systemFont(ofSize: 17)
+        return (font.ascender + font.descender) / 2
+    }()
     static let taskDateBottomSpacing: CGFloat = -2
     static let dragTouchHeight: CGFloat = 48
     static let dragTouchWidth: CGFloat = 24

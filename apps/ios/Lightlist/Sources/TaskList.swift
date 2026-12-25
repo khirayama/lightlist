@@ -655,6 +655,7 @@ struct TaskListDetailPage: View {
         TaskListMutationQueues.queue(for: taskList.id)
     }
     @FocusState private var isTextFieldFocused: Bool
+    @ScaledMetric(relativeTo: .body) private var taskLineCenterOffset = TaskListDetailMetrics.taskLineCenterOffset
     private let db = Firestore.firestore()
 
     init(
@@ -831,7 +832,7 @@ struct TaskListDetailPage: View {
 
     private func taskText(_ task: TaskSummary) -> some View {
         StrikethroughText(
-            text: task.text,
+            text: task.text.isEmpty ? " " : task.text,
             font: task.pinned && !task.completed ? AppTypography.bodyBold : AppTypography.bodyMedium,
             foreground: task.completed ? mutedTextColor : Color.primary,
             strikeColor: mutedTextColor,
@@ -839,6 +840,7 @@ struct TaskListDetailPage: View {
         )
         .multilineTextAlignment(.leading)
         .fixedSize(horizontal: false, vertical: true)
+        .padding(.vertical, TaskListDetailMetrics.taskTextVerticalPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -1169,6 +1171,7 @@ struct TaskListDetailPage: View {
                                 return .handled
                             }
                             .font(task.pinned && !task.completed ? AppTypography.bodyBold : AppTypography.bodyMedium)
+                            .padding(.vertical, TaskListDetailMetrics.taskTextVerticalPadding)
                     } else if #available(iOS 18.0, *), allowsTaskEditing {
                         taskText(task)
                             .frame(minHeight: TaskListDetailMetrics.taskContentHeight)
@@ -1200,11 +1203,11 @@ struct TaskListDetailPage: View {
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: TaskListDetailMetrics.taskContentHeight, alignment: .leading)
+                .alignmentGuide(.taskRowContentCenter) { [taskLineCenterOffset] dimensions in
+                    dimensions[.firstTextBaseline] - taskLineCenterOffset
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .alignmentGuide(.taskRowContentCenter) { dimensions in
-                dimensions[.bottom] - (TaskListDetailMetrics.taskContentHeight / 2)
-            }
 
             Button {
                 openTaskActionSheet(task)

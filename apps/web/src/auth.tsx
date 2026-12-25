@@ -415,7 +415,9 @@ export function LoginPage() {
             role="tab"
             tabIndex={activeTab === "signin" ? 0 : -1}
             aria-selected={activeTab === "signin"}
-            aria-controls="auth-panel-signin"
+            aria-controls={
+              activeTab === "signin" ? "auth-panel-signin" : undefined
+            }
             className={tabButtonClass(activeTab === "signin")}
             onClick={() => handleTabChange("signin")}
             onKeyDown={(event) => handleAuthTabKeyDown(event, "signin")}
@@ -429,7 +431,9 @@ export function LoginPage() {
             role="tab"
             tabIndex={activeTab === "signup" ? 0 : -1}
             aria-selected={activeTab === "signup"}
-            aria-controls="auth-panel-signup"
+            aria-controls={
+              activeTab === "signup" ? "auth-panel-signup" : undefined
+            }
             className={tabButtonClass(activeTab === "signup")}
             onClick={() => handleTabChange("signup")}
             onKeyDown={(event) => handleAuthTabKeyDown(event, "signup")}

@@ -12,9 +12,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-private const val PACKAGE_NAME = "com.lightlist.app"
-private const val TIMEOUT_MS = 15_000L
-private val SIGN_IN = Pattern.compile("ログイン|Sign In")
+const val PACKAGE_NAME = "com.lightlist.app"
+const val TIMEOUT_MS = 15_000L
+val SIGN_IN = Pattern.compile("ログイン|Sign In")
 private val CALENDAR = Pattern.compile("カレンダー|Calendar")
 private val SETTINGS = Pattern.compile("設定|Settings")
 

@@ -26,6 +26,29 @@ build-release:
 
 check: lint build
 
+# debug build で共通ベクタと画面操作を、R8 を通した release build で起動を確かめる。
+# 端末は Gradle がテスト専用に作る（初回は system image を取得する）
+test:
+  ./gradlew assembleDebug assembleDebugAndroidTest
+  rm -rf {app,baselineprofile}/build/outputs/androidTest-results/managedDevice
+  cd ../../firebase && just with-emulators auth,firestore "cd ../apps/android && ./gradlew :app:testDeviceDebugAndroidTest"
+  ./gradlew :baselineprofile:testDeviceBenchmarkReleaseAndroidTest -PlightlistAllowDebugReleaseSigning=true -Pandroid.testInstrumentationRunnerArguments.class=com.lightlist.baselineprofile.ReleaseLaunchTest -x :app:uploadCrashlyticsMappingFileBenchmarkRelease
+  just _verify-tests app 7
+  just _verify-tests baselineprofile 1
+
+# テストの process が落ちても Gradle は成功で終わることがあるため、実行された件数と失敗を結果ファイルで確かめる
+_verify-tests module expected:
+  #!/usr/bin/env zsh
+  set -euo pipefail
+  results=({{module}}/build/outputs/androidTest-results/managedDevice/**/TEST-*.xml)
+  passed="$(cat $results | grep -c '<testcase [^>]*/>' || true)"
+  if grep -qE '<(failure|error|skipped)' $results || (( passed != {{expected}} )); then
+    grep -hE -A20 '<(failure|error|skipped)' $results >&2 || true
+    echo "{{module}} のテストが失敗しました: 成功 $passed 件 / 期待 {{expected}} 件" >&2
+    exit 1
+  fi
+  echo "{{module}} のテスト $passed 件が成功しました"
+
 # 生成はアプリを入れ直してログインを消すため、対象端末を ANDROID_SERIAL で 1 台に絞る。
 # LIGHTLIST_BASELINE_EMAIL / LIGHTLIST_BASELINE_PASSWORD（dev のテスト用アカウント）があればログイン後の画面も辿る。
 baseline-profile:

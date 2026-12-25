@@ -244,7 +244,7 @@ private fun epochDayOf(dateKey: String): Long? {
     return Math.floorDiv(utc.timeInMillis, 86_400_000L)
 }
 
-private fun isReminderOccurrence(anchorKey: String, recurrence: ReminderRecurrence, dayKey: String): Boolean {
+fun isReminderOccurrence(anchorKey: String, recurrence: ReminderRecurrence, dayKey: String): Boolean {
     val anchorDay = epochDayOf(anchorKey) ?: return false
     val targetDay = epochDayOf(dayKey) ?: return false
     if (targetDay < anchorDay) return false

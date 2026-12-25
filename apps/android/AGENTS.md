@@ -58,6 +58,7 @@
 ## 主要コマンド
 
 - `just android lint` / `just android build` / `just android check`（lint + build）/ `just android audit`
+- `just android test`（Gradle が作る専用端末で共通ベクタ・画面操作・release build の起動。`docs/testing.md`）
 - `just android build-release`（内部確認用 APK。署名情報がなければ明示的な開発用 flag で debug keystore。直接の Release ビルドは署名情報がなければ失敗する）
 - `just android bundle`（Play 提出用 AAB を upload key で署名し `just android verify` で検証）
 - `just android upload [track] [status]`（`just android bundle` の AAB を Play Developer API で送る。既定は closed testing の `alpha` / completed、service account は `.env.local` の `LIGHTLIST_PLAY_SERVICE_ACCOUNT`）

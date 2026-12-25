@@ -49,6 +49,7 @@ android {
         minSdk = 24
         targetSdk = 37
         versionCode = providers.gradleProperty("LIGHTLIST_VERSION_CODE").get().toInt()
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionName = providers.gradleProperty("LIGHTLIST_VERSION_NAME").get()
     }
 
@@ -94,6 +95,12 @@ android {
         buildConfig = true
         compose = true
     }
+    // テスト専用の端末は Gradle が作って管理する（手元の AVD・実機のアプリやログインに触れない）
+    testOptions.managedDevices.localDevices.create("testDevice") {
+        device = "Pixel 6"
+        apiLevel = 35
+        systemImageSource = "aosp-atd"
+    }
     lint {
         disable += "IconDuplicates"
         disable += "IconLauncherShape"
@@ -102,6 +109,7 @@ android {
     sourceSets.getByName("main").assets.directories.addAll(
         listOf(rootProject.file("../../shared/locales").path, rootProject.file("../../shared/licenses").path)
     )
+    sourceSets.getByName("androidTest").assets.directories.add(rootProject.file("../../shared/test-vectors").path)
 }
 
 dependencies {
@@ -131,5 +139,8 @@ dependencies {
     implementation(libs.google.play.services.oss.licenses)
     implementation(libs.kotlinx.coroutines.play.services)
     implementation(libs.zxing.core)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.uiautomator)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

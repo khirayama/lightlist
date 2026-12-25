@@ -22,7 +22,7 @@
 ### 暗号化輸出規制 / プライバシー
 
 - `ITSAppUsesNonExemptEncryption: NO` を Info.plist で申告済み（標準 HTTPS のみ）。提出ごとの輸出コンプライアンス質問は不要。
-- Privacy Manifest は `Lightlist/Resources/PrivacyInfo.xcprivacy` を正とする（メールアドレス、ユーザー ID（Crashlytics の user ID に Firebase Auth の uid を設定するため）、クラッシュデータ、その他の診断データ、Product Interaction、UserDefaults API、SystemBootTime API、トラッキングなし）。Crashlytics へ送る例外の説明は固定文言に限り、メールアドレス・タスク本文・例外理由を含めない。
+- Privacy Manifest は `Lightlist/Resources/PrivacyInfo.xcprivacy` を正とする（メールアドレス、ユーザー ID（Crashlytics の user ID に Firebase Auth の uid を設定するため）、その他のユーザーコンテンツ（タスク・リスト名・リマインダーを uid に紐付けて保存するため）、クラッシュデータ、その他の診断データ、Product Interaction、UserDefaults API、SystemBootTime API、トラッキングなし）。Crashlytics へ送る例外の説明は固定文言に限り、メールアドレス・タスク本文・例外理由を含めない。
 - App Store Connect の「App のプライバシー」回答は `PrivacyInfo.xcprivacy` と整合させる。
 
 ## あなたがやること

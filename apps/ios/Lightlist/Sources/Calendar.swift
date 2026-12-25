@@ -1004,7 +1004,12 @@ struct CalendarScreenView: View {
                 displayedMonth: $displayedMonth,
                 selectedDate: selectedDate,
                 dotsByDateKey: colorsByDate,
-                onSelect: { date in selectedDate = date },
+                onSelect: { date in
+                    selectedDate = date
+                    if let date, !calendar.isDate(date, equalTo: displayedMonth, toGranularity: .month) {
+                        displayedMonth = date
+                    }
+                },
                 onMonthChange: { _ in selectedDate = nil }
             )
 

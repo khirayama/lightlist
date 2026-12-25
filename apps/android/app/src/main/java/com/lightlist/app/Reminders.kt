@@ -608,7 +608,7 @@ fun RemindersScreen(
         ReminderEditorSheet(
             reminder = target,
             taskLists = taskLists,
-            isTaskListsLoading = taskListsState.isLoading,
+            isTaskListsReady = !taskListsState.isLoading && !taskListsState.hasError,
             onDismiss = {
                 isCreating = false
                 editTarget = null
@@ -856,7 +856,7 @@ private fun ReminderEditorSheet(
     onSubmit: (ReminderValues) -> Unit,
     onDelete: () -> Unit = {},
     draft: ReminderDraft? = null,
-    isTaskListsLoading: Boolean = false
+    isTaskListsReady: Boolean = true
 ) {
     val t = LocalTranslations.current
     val context = LocalContext.current
@@ -895,7 +895,7 @@ private fun ReminderEditorSheet(
         presetRecurrence(preset, date)
     }
     val resolvedTaskListId = taskListId?.takeIf { id ->
-        isTaskListsLoading || taskLists.any { it.id == id }
+        !isTaskListsReady || taskLists.any { it.id == id }
     }
     val values = ReminderValues(
         text = text.trim(),

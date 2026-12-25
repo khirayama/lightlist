@@ -475,6 +475,7 @@ struct RemindersView: View {
             ReminderEditorSheet(
                 reminder: target.reminder,
                 taskLists: taskListsViewModel.taskLists,
+                isTaskListsReady: taskListsViewModel.status == .ready,
                 onSubmit: { values in submit(target: target, values: values) },
                 onDelete: {
                     if let reminder = target.reminder {
@@ -657,6 +658,7 @@ struct ReminderEditorSheet: View {
     @EnvironmentObject var translations: Translations
     let reminder: ReminderItem?
     let taskLists: [TaskListSummary]
+    let isTaskListsReady: Bool
     let onSubmit: (ReminderValues) -> Void
     let onDelete: () -> Void
     let onCancel: () -> Void
@@ -677,12 +679,14 @@ struct ReminderEditorSheet: View {
         reminder: ReminderItem?,
         draft: ReminderDraft? = nil,
         taskLists: [TaskListSummary],
+        isTaskListsReady: Bool = true,
         onSubmit: @escaping (ReminderValues) -> Void,
         onDelete: @escaping () -> Void,
         onCancel: @escaping () -> Void
     ) {
         self.reminder = reminder
         self.taskLists = taskLists
+        self.isTaskListsReady = isTaskListsReady
         self.onSubmit = onSubmit
         self.onDelete = onDelete
         self.onCancel = onCancel
@@ -705,7 +709,7 @@ struct ReminderEditorSheet: View {
         _interval = State(initialValue: custom.interval)
         _weekdays = State(initialValue: Set(custom.weekdays))
         _monthlyBy = State(initialValue: custom.monthlyBy)
-        _taskListId = State(initialValue: taskLists.first { $0.id == reminder?.taskListId }?.id ?? "")
+        _taskListId = State(initialValue: reminder?.taskListId ?? "")
     }
 
     private var recurrence: ReminderRecurrence {
@@ -718,6 +722,11 @@ struct ReminderEditorSheet: View {
         )
     }
 
+    private var selectedTaskListId: String? {
+        guard !taskListId.isEmpty else { return nil }
+        return !isTaskListsReady || taskLists.contains { $0.id == taskListId } ? taskListId : nil
+    }
+
     private var values: ReminderValues {
         ReminderValues(
             text: text.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -726,7 +735,7 @@ struct ReminderEditorSheet: View {
                 format: "%02d:%02d", currentGregorianCalendar().component(.hour, from: time),
                 currentGregorianCalendar().component(.minute, from: time)),
             recurrence: recurrence,
-            taskListId: taskListId.isEmpty ? nil : taskListId
+            taskListId: selectedTaskListId
         )
     }
 

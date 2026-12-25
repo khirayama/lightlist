@@ -4,7 +4,7 @@ import android.Manifest
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
-import android.text.format.DateFormat
+import android.os.PersistableBundle
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -342,7 +342,12 @@ private fun ApiTokensDialog(userId: String, onDismiss: () -> Unit) {
                 if (copiedValue == value) t.t("common.copied") else t.t("common.copy"),
                 onClick = {
                     scope.launch {
-                        clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("api_token", value)))
+                        val clip = ClipData.newPlainText("api_token", value).apply {
+                            description.extras = PersistableBundle().apply {
+                                putBoolean("android.content.extra.IS_SENSITIVE", true)
+                            }
+                        }
+                        clipboard.setClipEntry(ClipEntry(clip))
                         copiedValue = value
                     }
                 },

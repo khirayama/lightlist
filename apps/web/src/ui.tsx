@@ -1619,7 +1619,7 @@ export function SwitchTrack({ checked }: { checked: boolean }) {
     <span
       aria-hidden="true"
       className={clsx(
-        "ll-settings-toggle ll-relative ll-inline-flex ll-h-7 ll-w-12 ll-items-center ll-rounded-full ll-border",
+        "ll-settings-toggle ll-relative ll-inline-flex ll-h-7 ll-w-12 ll-shrink-0 ll-items-center ll-rounded-full ll-border",
         checked
           ? "ll-border-gray-900 ll-bg-gray-900 ll-dark-border-gray-50 ll-dark-bg-gray-50"
           : "ll-border-gray-300 ll-bg-gray-300 ll-dark-border-gray-700 ll-dark-bg-gray-900",

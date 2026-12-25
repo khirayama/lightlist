@@ -1559,6 +1559,7 @@
 }
 
 .ll-task-row {
+  align-items: flex-start;
   margin-inline: -0.75rem;
   padding-block: 0.125rem;
 }
@@ -1629,8 +1630,8 @@
   justify-content: center;
 }
 
-.ll-task-row-with-date {
-  align-items: flex-end;
+.ll-task-row-with-date > :not(.ll-task-row-content) {
+  margin-block-start: 1.25rem;
 }
 
 .ll-task-row-handle {
@@ -1656,7 +1657,7 @@
 
 .ll-task-row-text {
   min-height: 3rem;
-  align-items: center;
+  padding-block: 0.625rem;
 }
 
 .ll-task-row-edit {

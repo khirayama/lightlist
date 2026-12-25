@@ -162,7 +162,7 @@ function TaskItemComponent({
         task.pinned ? "ll-font-bold" : "ll-font-medium",
       );
   const textClassName = clsx(
-    "ll-task-row-text ll-task-text-wrap ll-flex ll-min-h-12 ll-min-w-0 ll-w-full ll-items-center ll-text-start ll-leading-7",
+    "ll-task-row-text ll-task-text-wrap ll-flex ll-min-w-0 ll-w-full ll-text-start ll-leading-7",
     textToneClassName,
   );
   const textContent = (
@@ -214,7 +214,7 @@ function TaskItemComponent({
       ref={ref}
       style={style}
       className={clsx(
-        "ll-task-row ll-flex ll-items-center ll-gap-0",
+        "ll-task-row ll-flex ll-gap-0",
         dateDisplayValue ? "ll-task-row-with-date" : null,
         animateEnterRef.current && "ll-anim-task-enter",
         isExiting && "ll-anim-task-exit",

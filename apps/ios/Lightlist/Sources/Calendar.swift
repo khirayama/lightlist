@@ -438,6 +438,7 @@ struct CalendarTaskRow: View {
                         taskText
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(taskAccessibilityText)
                 } else {
                     taskText
                 }
@@ -456,6 +457,8 @@ struct CalendarTaskRow: View {
                             }
                             .font(AppTypography.caption)
                             .foregroundStyle(AppPalette.subtleText)
+                            .frame(minHeight: CalendarTaskRowMetrics.metaHeight)
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
@@ -511,6 +514,7 @@ struct CalendarTaskRow: View {
         .fixedSize(horizontal: false, vertical: true)
         .padding(.top, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
     }
 }
 

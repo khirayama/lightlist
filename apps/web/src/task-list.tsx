@@ -947,23 +947,17 @@ function TaskListCardComponent({
         }
         onError?.(error);
       } finally {
-        void waitForTaskListMutations([taskList.id]).then(() => {
-          if (
-            pendingRevisionRef.current !== revision ||
-            taskListMutationQueues.has(taskList.id)
-          ) {
-            return;
-          }
-          setTimeout(() => {
-            if (
-              pendingRevisionRef.current === revision &&
-              !taskListMutationQueues.has(taskList.id)
-            ) {
-              pendingTasksRef.current = null;
-              setPendingTasks(null);
-            }
-          }, 0);
-        });
+        // 待つ間に同じリストの別の書き込み（リスト名・共有コードなど）が積まれることがあるため、空になるまで待つ
+        const releasePending = async () => {
+          do {
+            await waitForTaskListMutations([taskList.id]);
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            if (pendingRevisionRef.current !== revision) return;
+          } while (taskListMutationQueues.has(taskList.id));
+          pendingTasksRef.current = null;
+          setPendingTasks(null);
+        };
+        void releasePending();
       }
     },
     [applyPendingTasks, taskList.id],

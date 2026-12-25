@@ -67,7 +67,7 @@
 - taskLists の購読は `activeUid` だけに依存させる。order の snapshot で `taskListDocsStatus` を `loading` に戻さない（ドロワー・詳細がスケルトンへ戻り再マウントされる）。
 - Firestore の読み取りは購読・単発とも共通の境界検証（`assertSettings` / `assertTaskListOrderStore` / `assertTaskListStore` など）を通し、型 assertion だけで変換しない。
 - 起動（仕様は `docs/data-model.md`）: localStorage `lightlist.lastUid` で auth 確定前から購読を始め、mount 前に `warmUpStartupData()` を呼ぶ。listener の初回 cache snapshot を hydrate に使い、同じ参照へ `getDocFromCache` を重ねない。`lightlist.startupSnapshot`（`readStartupSnapshot()`）は表示専用で、表示中は app shell を `inert` にし、mutation の基準にしない。
-- mutation: `enqueueTaskListMutations` は SDK への投入で resolve し、サーバー応答は `trackCommit` が同期失敗通知へ流す。応答待ちが必要な操作だけ `{ waitForCommit: true }` を渡す。pending は `waitForTaskListMutations(ids)` を待ってから解放する（投入の resolve で解放すると旧表示へ戻る）。キュー内で `await updateDoc` / `await batch.commit` して投入を止めない。
+- mutation: `enqueueTaskListMutations` は SDK への投入で resolve し、サーバー応答は `trackCommit` が同期失敗通知へ流す。応答待ちが必要な操作だけ `{ waitForCommit: true }` を渡す。pending は `waitForTaskListMutations(ids)` を待ってから解放する（投入の resolve で解放すると旧表示へ戻る）。待つ間に同じリストのリスト名・共有コードなどの書き込みが積まれるため、キューが空になるまで待ち直す（1 回だけ確認して諦めると、詳細が古い内容のまま固まる）。キュー内で `await updateDoc` / `await batch.commit` して投入を止めない。
 - task mutation の settings は Firestore を再読せず、購読済みの値を `ResolvedTaskSettings` で渡す。`updateSettings` は同期関数で、画面に更新中ロックを持たない。
 - `index` / `404` / `500` では Auth を購読しない。30 秒以上 hidden だった後の復帰では `restartNetworkAfterHidden` で接続を張り直す。
 - localStorage は `readStorageItem` / `writeStorageItem` を通す。SSR しないため `typeof window` ガードや `useIsomorphicLayoutEffect` を持ち込まない。

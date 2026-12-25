@@ -283,6 +283,9 @@ fun TaskListDetailPagerScreen(
                 if (isScrolling) {
                     shouldRestoreNewTaskFocus = focusedNewTaskTaskListId != null
                     pagerFocusManager.clearFocus(force = true)
+                } else if (shouldRestoreNewTaskFocus) {
+                    shouldRestoreNewTaskFocus = false
+                    pendingNewTaskFocusTaskListId = pagerTaskLists.getOrNull(pagerState.settledPage)?.id
                 }
             }
     }
@@ -294,10 +297,6 @@ fun TaskListDetailPagerScreen(
                 val taskList = uiState.taskLists.getOrNull(page) ?: return@collectLatest
                 if (taskList.id != currentSelectedTaskListId) {
                     updateSelectedTaskListId(taskList.id)
-                }
-                if (shouldRestoreNewTaskFocus) {
-                    shouldRestoreNewTaskFocus = false
-                    pendingNewTaskFocusTaskListId = taskList.id
                 }
             }
     }

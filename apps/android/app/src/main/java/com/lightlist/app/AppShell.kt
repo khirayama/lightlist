@@ -312,8 +312,8 @@ fun RootScreen(
             lastLayoutWasTablet = false
         }
     }
-    val coloredSystemBars = remember { mutableStateOf(false) }
-    val lightSystemBars = !darkTheme || coloredSystemBars.value
+    val coloredSystemBarsOwner = remember { mutableStateOf<Any?>(null) }
+    val lightSystemBars = !darkTheme || coloredSystemBarsOwner.value != null
 
     SideEffect {
         val activity = context as? ComponentActivity ?: return@SideEffect
@@ -349,7 +349,7 @@ fun RootScreen(
     CompositionLocalProvider(
         LocalTranslations provides translations,
         LocalReminders provides rememberRemindersState(currentUserId),
-        LocalColoredSystemBars provides coloredSystemBars,
+        LocalColoredSystemBarsOwner provides coloredSystemBarsOwner,
         LocalLayoutDirection provides if (startupLanguage == "ar") {
             LayoutDirection.Rtl
         } else {

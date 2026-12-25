@@ -362,7 +362,7 @@ val LocalOnColoredBackground = compositionLocalOf { false }
 
 private val LocalAppColorScheme = staticCompositionLocalOf { LightColorScheme }
 
-val LocalColoredSystemBars = staticCompositionLocalOf { mutableStateOf(false) }
+val LocalColoredSystemBarsOwner = staticCompositionLocalOf { mutableStateOf<Any?>(null) }
 
 @Composable
 fun AppThemeScope(content: @Composable () -> Unit) {
@@ -394,10 +394,12 @@ fun TaskListColorScope(background: String?, content: @Composable () -> Unit) {
 
 @Composable
 fun ColoredSystemBarsEffect(colored: Boolean) {
-    val coloredSystemBars = LocalColoredSystemBars.current
+    val systemBarsOwner = LocalColoredSystemBarsOwner.current
+    val owner = remember { Any() }
     DisposableEffect(colored) {
-        coloredSystemBars.value = colored
-        onDispose { coloredSystemBars.value = false }
+        systemBarsOwner.value = owner.takeIf { colored }
+        // 画面遷移で次の画面が先に設定した値を、消える側が戻さない
+        onDispose { if (systemBarsOwner.value === owner) systemBarsOwner.value = null }
     }
 }
 

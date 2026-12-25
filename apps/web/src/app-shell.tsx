@@ -56,6 +56,7 @@ import {
   Spinner,
   TaskListFields,
   TodayDate,
+  leavePage,
   buildDndAccessibility,
   getStringId,
   resolveTaskListBackground,
@@ -790,7 +791,7 @@ function AppShellContent() {
 
   useEffect(() => {
     if (authStatus === "unauthenticated") {
-      window.location.replace("/");
+      leavePage("/");
     }
   }, [authStatus]);
 

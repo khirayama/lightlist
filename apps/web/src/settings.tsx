@@ -53,6 +53,7 @@ import {
   DialogContent,
   DialogFooter,
   Spinner,
+  leavePage,
   useIsOnline,
   AppHeader,
   SwitchTrack,
@@ -656,7 +657,7 @@ export function SettingsView({
       writeLastUid(null);
       clearStartupSnapshot();
       logAppEvent("sign_out");
-      window.location.assign("/");
+      leavePage("/");
     } catch (err) {
       setError(resolveErrorMessage(err, t, "auth.error.general"));
       setPendingAction(null);
@@ -679,7 +680,7 @@ export function SettingsView({
       writeLastUid(null);
       clearStartupSnapshot();
       logAppEvent("delete_account");
-      window.location.assign("/");
+      leavePage("/");
     } catch (err) {
       setDeleteError(resolveErrorMessage(err, t, "auth.error.general"));
       setPendingAction(null);

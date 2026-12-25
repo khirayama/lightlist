@@ -593,6 +593,14 @@ let isDialogHistoryTraversing = false;
 
 let isDialogHistorySyncScheduled = false;
 
+let leavingUrl: string | null = null;
+
+// dialog を閉じるときの history.go はページ遷移を取り消すため、遷移を決めた後は履歴を戻さない
+export const leavePage = (url: string) => {
+  leavingUrl = url;
+  if (!isDialogHistoryTraversing) window.location.replace(url);
+};
+
 const getDialogHistoryDepth = (state: unknown): number => {
   const depth = isRecord(state) ? state.lightlistSheetDepth : undefined;
   return typeof depth === "number" && Number.isInteger(depth) && depth > 0
@@ -602,7 +610,7 @@ const getDialogHistoryDepth = (state: unknown): number => {
 
 const syncDialogHistory = () => {
   isDialogHistorySyncScheduled = false;
-  if (isDialogHistoryTraversing) return;
+  if (isDialogHistoryTraversing || leavingUrl !== null) return;
   const currentDepth = getDialogHistoryDepth(window.history.state);
   if (currentDepth > openDialogClosers.length) {
     isDialogHistoryTraversing = true;
@@ -633,6 +641,10 @@ const scheduleDialogHistorySync = () => {
 
 window.addEventListener("popstate", () => {
   isDialogHistoryTraversing = false;
+  if (leavingUrl !== null) {
+    window.location.replace(leavingUrl);
+    return;
+  }
   openDialogClosers
     .slice(getDialogHistoryDepth(window.history.state))
     .reverse()

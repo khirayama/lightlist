@@ -11,7 +11,7 @@ import {
   lazy,
   Suspense,
 } from "react";
-import type { MouseEvent } from "react";
+import type { KeyboardEvent, MouseEvent } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import clsx from "clsx";
 import { useTranslation } from "react-i18next";
@@ -283,7 +283,7 @@ function TaskItemComponent({
             }
             onBlur={() => onEditEnd(task)}
             onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing) return;
+              if (isImeKeyEvent(event)) return;
               if (event.key === "Enter") {
                 event.preventDefault();
                 onEditEnd(task);
@@ -366,6 +366,10 @@ function AllTasksCompletedNotice({ animate }: { animate: boolean }) {
     </div>
   );
 }
+
+// Safari は変換確定の Enter を compositionend の後に keyCode 229 で送る
+const isImeKeyEvent = (event: KeyboardEvent): boolean =>
+  event.nativeEvent.isComposing || event.keyCode === 229;
 
 function EditTaskListDialog({
   taskList,
@@ -1341,7 +1345,7 @@ function TaskListCardComponent({
                         onNewTaskInputFocusChange(taskList.id, false);
                       }}
                       onKeyDown={(event) => {
-                        if (event.nativeEvent.isComposing) return;
+                        if (isImeKeyEvent(event)) return;
                         if (
                           event.key === "ArrowDown" &&
                           historyOpen &&

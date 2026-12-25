@@ -742,6 +742,12 @@ struct ReminderEditorSheet: View {
         isPastReminder(date: values.date, time: values.time, recurrence: values.recurrence)
     }
 
+    private var timePickerLocale: Locale {
+        var components = Locale.Components(identifier: localeIdentifier(for: translations.language))
+        components.hourCycle = Locale.autoupdatingCurrent.hourCycle
+        return Locale(components: components)
+    }
+
     private var dateLabel: String {
         translations.t(recurrence.freq == "none" ? "reminders.date" : "reminders.startDate")
     }
@@ -777,6 +783,7 @@ struct ReminderEditorSheet: View {
                     HStack(spacing: 8) {
                         DatePicker(translations.t("reminders.time"), selection: $time, displayedComponents: .hourAndMinute)
                             .labelsHidden()
+                            .environment(\.locale, timePickerLocale)
                         menuPicker(label: translations.t("reminders.repeat.title"), selection: $preset, values: RepeatPreset.allCases) {
                             preset in
                             preset == .custom

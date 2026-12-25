@@ -2023,6 +2023,8 @@ fun TaskListDetailContent(
                                     removeShareCode(taskList.id)
                                     logAppEvent("share_code_remove")
                                     currentShareCode = null
+                                } catch (e: CancellationException) {
+                                    throw e
                                 } catch (_: Exception) {
                                     shareError = t.t("common.error")
                                 } finally {
@@ -2047,6 +2049,8 @@ fun TaskListDetailContent(
                                 val generatedCode = generateShareCode(taskList.id)
                                 logAppEvent("share_code_generate")
                                 currentShareCode = generatedCode
+                            } catch (e: CancellationException) {
+                                throw e
                             } catch (_: Exception) {
                                 shareError = t.t("common.error")
                             } finally {

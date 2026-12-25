@@ -265,13 +265,15 @@ fun RootScreen(
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
                 PackageManager.PERMISSION_GRANTED
         ) return@LaunchedEffect
-        runCatching {
+        try {
             val token = sharedListNotificationToken(context, uid)
             if (token != settingsState.notificationToken && Firebase.auth.currentUser?.uid == uid) {
                 saveSharedListNotificationToken(context, uid, token)
             }
-        }.onFailure { error ->
-            recordNonFatalException("notification_token_register", error)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            recordNonFatalException("notification_token_register", e)
         }
     }
     val startupLanguage = remember(currentUserId, settingsState.language, context) {

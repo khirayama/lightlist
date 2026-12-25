@@ -266,7 +266,9 @@ private fun ApiTokensDialog(userId: String, onDismiss: () -> Unit) {
     LaunchedEffect(userId) {
         apiTokens = try {
             fetchApiTokens(userId)
-        } catch (e: Exception) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
             errorMessage = t.t("auth.error.general")
             emptyList()
         }
@@ -293,7 +295,9 @@ private fun ApiTokensDialog(userId: String, onDismiss: () -> Unit) {
                 copiedValue = null
                 name = ""
                 apiTokens = listOf(record) + apiTokens.orEmpty()
-            } catch (e: Exception) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
                 errorMessage = t.t("auth.error.general")
             } finally {
                 isCreating = false
@@ -309,7 +313,9 @@ private fun ApiTokensDialog(userId: String, onDismiss: () -> Unit) {
             try {
                 Firebase.firestore.collection("apiTokens").document(apiToken.id).delete().await()
                 apiTokens = apiTokens?.filter { it.id != apiToken.id }
-            } catch (e: Exception) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
                 errorMessage = t.t("auth.error.general")
             } finally {
                 isDeleting = false
@@ -1127,6 +1133,8 @@ fun SettingsView(
                     }.commit().await()
                     user.delete().await()
                     logAppEvent("delete_account")
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     errorMessage = resolveAuthErrorMessage(t, e)
                 } finally {

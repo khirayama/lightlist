@@ -863,10 +863,9 @@ private fun TaskListsScreen(
             }
             if (uiState.hasError && displayTaskLists.isNotEmpty()) {
                 item(key = 2, contentType = "error") {
-                    Text(
+                    AppAlert(
                         t.t("app.loadError"),
-                        color = MaterialTheme.colorScheme.error,
-                        style = AppBodySmallTextStyle,
+                        isError = true,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                     )
                 }
@@ -880,7 +879,7 @@ private fun TaskListsScreen(
                 displayTaskLists.isEmpty() -> {
                     item(key = 3, contentType = "empty") {
                         if (uiState.hasError) {
-                            Text(t.t("app.loadError"), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp))
+                            AppAlert(t.t("app.loadError"), isError = true, modifier = Modifier.padding(12.dp))
                         } else {
                             TaskStateNotice(
                                 icon = Icons.Filled.Menu,
@@ -1215,7 +1214,7 @@ private fun TaskListsScreen(
                     color = mutedTextColor()
                 )
                 joinListError?.let { error ->
-                    Text(error, color = MaterialTheme.colorScheme.error, style = AppBodySmallTextStyle)
+                    AppAlert(error, isError = true)
                 }
                 AppDialogField(t.t("taskList.shareCode")) {
                     AppTextField(

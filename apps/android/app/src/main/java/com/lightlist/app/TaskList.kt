@@ -1844,7 +1844,7 @@ fun TaskListDetailContent(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 removeListError?.let { error ->
-                    Text(error, color = MaterialTheme.colorScheme.error, style = AppBodySmallTextStyle)
+                    AppAlert(error, isError = true)
                 }
                 AppDialogField(t.t("app.taskListName")) {
                     AppTextField(
@@ -1958,11 +1958,7 @@ fun TaskListDetailContent(
                     color = mutedTextColor()
                 )
                 shareError?.let { error ->
-                    Text(
-                        error,
-                        color = MaterialTheme.colorScheme.error,
-                        style = AppBodySmallTextStyle
-                    )
+                    AppAlert(error, isError = true)
                 }
                 if (!isOnline) ConnectionRequiredNote()
                 if (code != null) {

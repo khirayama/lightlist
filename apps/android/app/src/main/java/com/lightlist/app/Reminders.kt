@@ -522,7 +522,7 @@ fun RemindersScreen(
     ) {
         PageColumn(t.t("reminders.title"), showTopBar) {
             notifications.errorMessage?.let {
-                Text(it, color = MaterialTheme.colorScheme.error, style = AppBodySmallTextStyle)
+                AppAlert(it, isError = true)
             }
             if (notificationsOff && uiState.reminders.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -561,11 +561,7 @@ fun RemindersScreen(
                 modifier = Modifier.fillMaxWidth()
             )
             when {
-                uiState.hasError && uiState.reminders.isEmpty() -> Text(
-                    t.t("auth.error.general"),
-                    color = MaterialTheme.colorScheme.error,
-                    style = AppBodySmallTextStyle
-                )
+                uiState.hasError && uiState.reminders.isEmpty() -> AppAlert(t.t("auth.error.general"), isError = true)
                 uiState.isLoading -> PageLoadingIndicator()
                 uiState.reminders.isEmpty() -> TaskStateNotice(
                     icon = Icons.Outlined.Notifications,

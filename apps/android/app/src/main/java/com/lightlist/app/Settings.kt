@@ -857,14 +857,10 @@ fun SettingsView(
                 PageLoadingIndicator()
             } else {
                 if (uiState.hasError) {
-                    Text(
-                        t.t("app.loadError"),
-                        color = MaterialTheme.colorScheme.error,
-                        style = AppBodySmallTextStyle
-                    )
+                    AppAlert(t.t("app.loadError"), isError = true)
                 }
                 errorMessage?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error, style = AppBodySmallTextStyle)
+                    AppAlert(it, isError = true)
                 }
                 SettingsSectionCard(title = t.t("settings.userInfo.title")) {
                     SettingsRow {
@@ -889,17 +885,7 @@ fun SettingsView(
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             if (emailChangeSuccess) {
-                                Text(
-                                    t.t("settings.emailChange.successMessage"),
-                                    style = AppBodySmallTextStyle,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceDim)
-                                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
-                                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                                )
+                                AppAlert(t.t("settings.emailChange.successMessage"), isError = false)
                                 AppButton(
                                     t.t("common.close"),
                                     onClick = { closeEmailChange() },
@@ -908,7 +894,7 @@ fun SettingsView(
                                 )
                             } else {
                                 emailChangeError?.let {
-                                    Text(it, color = MaterialTheme.colorScheme.error, style = AppBodySmallTextStyle)
+                                    AppAlert(it, isError = true)
                                 }
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     AppFieldLabel(t.t("settings.emailChange.newEmailLabel"))
@@ -1253,11 +1239,7 @@ fun SettingsView(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 if (manualLicenses.isEmpty()) {
-                    Text(
-                        t.t("settings.licenses.loadError"),
-                        color = MaterialTheme.colorScheme.error,
-                        style = AppBodySmallTextStyle
-                    )
+                    AppAlert(t.t("settings.licenses.loadError"), isError = true)
                 } else {
                     manualLicenses.forEachIndexed { index, license ->
                         if (index > 0) SettingsDivider()

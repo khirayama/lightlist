@@ -469,12 +469,7 @@ fun CalendarScreen(
     val calendarBlock: @Composable () -> Unit = {
         Column(modifier = Modifier.fillMaxWidth()) {
             if (hasLoadError && calendarTaskLists.isNotEmpty()) {
-                Text(
-                    t.t("app.loadError"),
-                    color = MaterialTheme.colorScheme.error,
-                    style = AppBodySmallTextStyle,
-                    modifier = Modifier.padding(bottom = 8.dp)
-                )
+                AppAlert(t.t("app.loadError"), isError = true, modifier = Modifier.padding(bottom = 8.dp))
             }
             AppMonthCalendar(
                 month = displayedMonth,
@@ -505,12 +500,7 @@ fun CalendarScreen(
                     .padding(top = 8.dp)
             )
             addTaskError?.let { message ->
-                Text(
-                    message,
-                    color = MaterialTheme.colorScheme.error,
-                    style = AppBodySmallTextStyle,
-                    modifier = Modifier.padding(top = 8.dp)
-                )
+                AppAlert(message, isError = true, modifier = Modifier.padding(top = 8.dp))
             }
         }
     }
@@ -521,7 +511,7 @@ fun CalendarScreen(
                 if (calendarUiState.isLoading && calendarTaskLists.isEmpty()) {
                     TaskLoadingPlaceholder()
                 } else if (hasLoadError) {
-                    Text(t.t("app.loadError"), style = AppBodySmallTextStyle, color = MaterialTheme.colorScheme.error)
+                    AppAlert(t.t("app.loadError"), isError = true)
                 } else {
                     TaskStateNotice(
                         icon = Icons.Filled.CalendarToday,
@@ -771,7 +761,7 @@ private fun CalendarTaskSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (saveFailed) {
-                Text(t.t("common.error"), color = MaterialTheme.colorScheme.error)
+                AppAlert(t.t("common.error"), isError = true)
             }
             AppSelectField(
                 label = t.t("app.drawerTitle"),

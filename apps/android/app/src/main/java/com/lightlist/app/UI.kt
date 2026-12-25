@@ -1988,7 +1988,7 @@ fun ScreenScaffold(
 }
 
 @Composable
-fun AppAlert(message: String, isError: Boolean) {
+fun AppAlert(message: String, isError: Boolean, modifier: Modifier = Modifier) {
     // 背景色付きリストの上でも不透明な面でコントラストを確保する
     val dark = isAppDarkTheme() && !LocalOnColoredBackground.current
     val background = when {
@@ -2013,7 +2013,7 @@ fun AppAlert(message: String, isError: Boolean) {
         message,
         style = AppBodySmallTextStyle,
         color = content,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .semantics { liveRegion = if (isError) LiveRegionMode.Assertive else LiveRegionMode.Polite }
             .clip(RoundedCornerShape(12.dp))

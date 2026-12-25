@@ -15,7 +15,6 @@ import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import java.util.Calendar
-import androidx.compose.material.icons.outlined.Settings
 
 const val INSTANT_NAVIGATION_ARGUMENT = "instant"
 

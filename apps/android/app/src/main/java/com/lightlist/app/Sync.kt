@@ -1,8 +1,5 @@
 package com.lightlist.app
 
-import androidx.compose.animation.core.snap
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -32,10 +29,8 @@ import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
-import androidx.compose.ui.input.key.key
 import java.security.SecureRandom
 import com.google.firebase.firestore.FieldValue
-import androidx.compose.runtime.key
 
 val shareCodeRandom = SecureRandom()
 

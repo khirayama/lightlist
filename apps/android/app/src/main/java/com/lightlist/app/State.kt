@@ -1,7 +1,6 @@
 package com.lightlist.app
 
 import android.content.Context
-import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -19,8 +18,6 @@ import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.firestore
 import androidx.core.content.edit
 import kotlinx.coroutines.launch
-import androidx.compose.ui.input.key.type
-import androidx.compose.material.icons.outlined.Settings
 
 val autoSortOverrides = mutableStateMapOf<String, Boolean>()
 

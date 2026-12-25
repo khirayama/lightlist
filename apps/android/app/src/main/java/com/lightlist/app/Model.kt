@@ -1,19 +1,13 @@
 package com.lightlist.app
 
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Immutable
-import com.google.firebase.firestore.DocumentSnapshot
-import androidx.compose.ui.input.key.key
 import java.util.Calendar
 import java.util.GregorianCalendar
 import java.util.Locale
 import java.util.Date
 import java.util.TimeZone
 import com.google.firebase.firestore.FieldValue
-import androidx.compose.runtime.key
 import androidx.core.net.toUri
 
 private val shareCodePattern = Regex("^[A-Z0-9]{8}$")

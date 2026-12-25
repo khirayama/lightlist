@@ -1981,7 +1981,7 @@ struct TaskListDetailPage: View {
             try await batch.commit()
             return code
         }
-        throw appError("共有コードの生成に失敗しました")
+        throw appError("Share code generation failed")
     }
 
     private func removeShareCode(taskListId: String) async throws {

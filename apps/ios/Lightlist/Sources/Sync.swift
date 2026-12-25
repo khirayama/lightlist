@@ -14,7 +14,7 @@ func generateRandomShareCode() throws -> String {
         var byte: UInt8 = 0
         let status = SecRandomCopyBytes(kSecRandomDefault, 1, &byte)
         guard status == errSecSuccess else {
-            throw NSError(domain: "com.lightlist", code: Int(status), userInfo: [NSLocalizedDescriptionKey: "共有コードの生成に失敗しました"])
+            throw appError("Share code generation failed")
         }
         guard byte < largestAcceptableByte else { continue }
         result.append(shareCodeCharacters[Int(byte) % characterCount])

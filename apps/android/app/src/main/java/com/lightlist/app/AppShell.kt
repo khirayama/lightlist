@@ -276,8 +276,12 @@ fun RootScreen(
             recordNonFatalException("notification_token_register", e)
         }
     }
-    val startupLanguage = remember(currentUserId, settingsState.language, context) {
-        resolveStartupLanguage(context, currentUserId, settingsState.language)
+    val startupLanguage = remember(currentUserId, settingsState.language, settingsState.isStartupPending, context) {
+        if (settingsState.isStartupPending) {
+            authScreenLanguage ?: resolveDeviceLanguage(context)
+        } else {
+            resolveStartupLanguage(context, currentUserId, settingsState.language)
+        }
     }
     val translations = remember(startupLanguage, context) {
         Translations.from(context, startupLanguage)

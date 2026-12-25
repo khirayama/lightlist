@@ -264,7 +264,7 @@ private fun normalizeTaskDateDigits(value: String): String =
         value.forEach { append(TASK_DATE_DIGIT_MAP[it] ?: it) }
     }
 
-private val TASK_INPUT_DATE_PATTERN = Regex("""\d{4}-\d{2}-\d{2}""")
+private val TASK_INPUT_DATE_PATTERN = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 fun currentGregorianCalendar(): GregorianCalendar =
     GregorianCalendar(TimeZone.getDefault(), Locale.ROOT).apply {
@@ -311,14 +311,17 @@ fun nextTaskWeekdayOffset(targetDay: Int, currentDay: Int): Int {
     return if (diff >= 0) diff else diff + 7
 }
 
-fun makeTaskOffsetDate(offset: Int): Date {
-    return currentGregorianCalendar().apply {
+fun makeTaskOffsetDate(offset: Int): Date? {
+    val calendar = currentGregorianCalendar().apply {
         set(Calendar.HOUR_OF_DAY, 0)
         set(Calendar.MINUTE, 0)
         set(Calendar.SECOND, 0)
         set(Calendar.MILLISECOND, 0)
         add(Calendar.DAY_OF_MONTH, offset)
-    }.time
+    }
+    return calendar.time.takeIf {
+        calendar.get(Calendar.ERA) == GregorianCalendar.AD && calendar.get(Calendar.YEAR) <= 9999
+    }
 }
 
 private fun parsePinPrefix(text: String, t: Translations): Pair<String, Boolean> {
@@ -337,17 +340,18 @@ private fun parsePinPrefix(text: String, t: Translations): Pair<String, Boolean>
 private val NUMERIC_TASK_DATE_PATTERNS = listOf(
     TaskDatePattern(Regex("""^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$TASK_DATE_SPACE_OR_END""")) { match ->
         taskInputDateFrom(
-            match.groupValues[1].toInt(),
-            match.groupValues[2].toInt(),
-            match.groupValues[3].toInt()
+            match.groupValues[1].toIntOrNull() ?: return@TaskDatePattern null,
+            match.groupValues[2].toIntOrNull() ?: return@TaskDatePattern null,
+            match.groupValues[3].toIntOrNull() ?: return@TaskDatePattern null
         )
     },
     TaskDatePattern(Regex("""^(\d{1,2})[-/.](\d{1,2})$TASK_DATE_SPACE_OR_END""")) { match ->
-        val month = match.groupValues[1].toInt()
-        val day = match.groupValues[2].toInt()
+        val month = match.groupValues[1].toIntOrNull() ?: return@TaskDatePattern null
+        val day = match.groupValues[2].toIntOrNull() ?: return@TaskDatePattern null
         val currentYear = currentGregorianCalendar().get(Calendar.YEAR)
         val date = taskInputDateFrom(currentYear, month, day) ?: return@TaskDatePattern null
-        if (date.before(makeTaskOffsetDate(0))) taskInputDateFrom(currentYear + 1, month, day) else date
+        val today = makeTaskOffsetDate(0) ?: return@TaskDatePattern null
+        if (date.before(today)) taskInputDateFrom(currentYear + 1, month, day) else date
     },
 )
 

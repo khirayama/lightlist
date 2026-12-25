@@ -34,7 +34,7 @@ just                  # recipe の一覧（module ごと）
 just dev              # dev の Firebase へ配信し、Web と Functions（watch + MCP emulator）を起動
 just ios              # simulator 向けに build して起動（just android も同様）
 just web check        # module ごとのローカル検証（ios / android / firebase も同じ形）
-just release          # 全部を本番へ: Firebase → Web → App Store Connect / Play internal（版数は自動で +1）
+just release          # 全部を本番へ: Firebase → Web → TestFlight / Play closed testing（版数は自動で +1）
 ```
 
 ## ドキュメント

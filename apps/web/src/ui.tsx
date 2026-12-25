@@ -26,6 +26,7 @@ import type {
   DragOverEvent,
   DragStartEvent,
 } from "@dnd-kit/react";
+import { isSortable } from "@dnd-kit/react/sortable";
 import { DayButton as DayPickerDayButton, DayPicker } from "react-day-picker";
 import type { DayButtonProps } from "react-day-picker";
 import {
@@ -90,12 +91,7 @@ export const SORTABLE_MODIFIERS = [RestrictToVerticalAxis];
 export function buildDndAccessibility(
   t: TFunction,
   getName: (id: string) => string,
-  getIds: () => string[],
 ): ReturnType<typeof Accessibility.configure> {
-  const positionOf = (id: string): number | null => {
-    const index = getIds().indexOf(id);
-    return index >= 0 ? index + 1 : null;
-  };
   return Accessibility.configure({
     screenReaderInstructions: { draggable: t("a11y.dragInstructions") },
     announcements: {
@@ -107,12 +103,10 @@ export function buildDndAccessibility(
       dragover: ({ operation }: DragOverEvent) => {
         const source = operation.source;
         const target = operation.target;
-        if (!source || !target) return undefined;
-        const position = positionOf(String(target.id));
-        if (position === null) return undefined;
+        if (!source || !isSortable(target)) return undefined;
         return t("a11y.dragOver", {
           item: getName(String(source.id)),
-          position,
+          position: target.index + 1,
         });
       },
       dragend: ({ operation, canceled }: DragEndEvent) => {
@@ -122,12 +116,10 @@ export function buildDndAccessibility(
           return t("a11y.dragCancel", { item: getName(String(source.id)) });
         }
         const target = operation.target;
-        if (!target) return undefined;
-        const position = positionOf(String(target.id));
-        if (position === null) return undefined;
+        if (!isSortable(target)) return undefined;
         return t("a11y.dragEnd", {
           item: getName(String(source.id)),
-          position,
+          position: target.index + 1,
         });
       },
     },

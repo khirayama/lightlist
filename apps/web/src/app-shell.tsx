@@ -397,7 +397,6 @@ function TaskListSidebarPanel({
         (id) =>
           taskListsRef.current.find((taskList) => taskList.id === id)?.name ??
           "",
-        () => taskListsRef.current.map((taskList) => taskList.id),
       ),
     [t],
   );

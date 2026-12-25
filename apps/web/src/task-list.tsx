@@ -1032,7 +1032,6 @@ function TaskListCardComponent({
       buildDndAccessibility(
         t,
         (id) => tasksRef.current.find((task) => task.id === id)?.text ?? "",
-        () => tasksRef.current.map((task) => task.id),
       ),
     [t],
   );

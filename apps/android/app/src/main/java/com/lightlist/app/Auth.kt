@@ -364,7 +364,8 @@ private fun rememberSharedTaskListPreviewState(
         mutableStateOf(SharedTaskListPreviewUiState(isLoading = true))
     }
 
-    LaunchedEffect(shareCode) {
+    LaunchedEffect(shareCode, isOnline) {
+        if (uiState.taskListId != null || uiState.errorKey == "pages.sharecode.notFound") return@LaunchedEffect
         val normalized = normalizedShareCode(shareCode)
         if (normalized == null) {
             uiState = SharedTaskListPreviewUiState(errorKey = "pages.sharecode.notFound")
@@ -386,7 +387,7 @@ private fun rememberSharedTaskListPreviewState(
             throw e
         } catch (_: Exception) {
             SharedTaskListPreviewUiState(
-                errorKey = if (currentIsOnline) "pages.sharecode.error" else "common.requiresConnection"
+                errorKey = if (isOnline) "pages.sharecode.error" else "common.requiresConnection"
             )
         }
     }

@@ -56,7 +56,7 @@
 - Auth の callback と listener からの state 更新は MainActor 上で行い、ログイン completion で `error` と `result` がともに空の場合も汎用エラーを表示する。
 - オンライン判定は `NetworkStatus.shared`、同期失敗は `SyncFailureCenter.shared.report()`。queue 外の batch（リスト作成・削除）は `commitReportingFailure(_:)` で commit する。
 - 前景復帰時の Firestore 再接続は SDK が行うため、Web / Android のような張り直しを追加しない。
-- FCM token は `didRegisterForRemoteNotificationsWithDeviceToken` で APNs token を設定した後に取得する（`registerForRemoteNotifications()` の直後には取れない）。
+- FCM token は `didRegisterForRemoteNotificationsWithDeviceToken` で APNs token を設定した後に取得する（`registerForRemoteNotifications()` の直後には取れない）。token API の非推奨警告は残す（登録方式は `docs/notifications.md` の仕様で、installation ID へ移行しない）。
 
 ## 主要コマンド
 

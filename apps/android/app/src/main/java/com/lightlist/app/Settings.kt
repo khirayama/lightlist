@@ -101,6 +101,9 @@ import com.google.android.gms.oss.licenses.OssLicensesMenuActivity
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.layout.layout
+import kotlin.math.roundToInt
 
 fun sha256Hex(value: String): String =
     MessageDigest.getInstance("SHA-256")
@@ -613,6 +616,8 @@ private fun SettingsRow(
     )
 }
 
+private const val SETTINGS_VALUE_MAX_WIDTH_FRACTION = 0.6f
+
 @Composable
 private fun SettingsSelectRow(
     label: String,
@@ -630,6 +635,12 @@ private fun SettingsSelectRow(
             overflow = TextOverflow.Ellipsis
         )
         Row(
+            modifier = Modifier.layout { measurable, constraints ->
+                val placeable = measurable.measure(
+                    constraints.copy(maxWidth = (constraints.maxWidth * SETTINGS_VALUE_MAX_WIDTH_FRACTION).roundToInt())
+                )
+                layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+            },
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -637,7 +648,9 @@ private fun SettingsSelectRow(
                 value,
                 style = AppRowTextStyle,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
+                modifier = Modifier.weight(1f, fill = false),
+                textAlign = TextAlign.End,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             Icon(

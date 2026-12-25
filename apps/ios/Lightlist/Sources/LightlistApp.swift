@@ -79,6 +79,14 @@ struct LightlistApp: App {
         FirebaseApp.configure()
         let firestore = Firestore.firestore()
         let firestoreSettings = firestore.settings
+        #if DEBUG
+            // UI テスト（Tests/UI）だけが渡す。dev の project へ接続せず emulator を使う
+            if let emulatorHost = ProcessInfo.processInfo.environment["LIGHTLIST_EMULATOR_HOST"] {
+                Auth.auth().useEmulator(withHost: emulatorHost, port: 9199)
+                firestoreSettings.host = "\(emulatorHost):8180"
+                firestoreSettings.isSSLEnabled = false
+            }
+        #endif
         firestoreSettings.cacheSettings = PersistentCacheSettings(sizeBytes: NSNumber(value: FirestoreCacheSizeUnlimited))
         firestore.settings = firestoreSettings
         // 永続化済みの currentUser で、認証の確定と初回描画を待たずに一覧の購読を始める

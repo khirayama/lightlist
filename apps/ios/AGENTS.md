@@ -8,7 +8,7 @@
 - ファイルをまたいで使う宣言に `private` / `fileprivate` を付けない（トップレベルの `private` はファイル単位）。
 
 - commit するのは `project.yml` と `Lightlist/` 配下のソース。XcodeGen が生成する `Lightlist.xcodeproj`・`Lightlist/Info.plist`・`xcuserdata`・`build*`・`DerivedData` は含めない。例外として `Lightlist.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved` だけは `.gitignore` の否定パターンで追跡する。
-- Info.plist は `project.yml` の `info:` で生成する。`INFOPLIST_KEY_*` が効くのは Apple 定義のスカラーキーだけで、配列・辞書（`CFBundleLocalizations` の 11 言語（`zh-CN` は `zh-Hans`）・`UIAppFonts`）は `info.properties` に書く。`CFBundleDevelopmentRegion` は `options.developmentLanguage: ja` で揃える。Push capability は entitlements の `aps-environment` から automatic signing が反映するため `SystemCapabilities` は書かない。テスト target は持たない。
+- Info.plist は `project.yml` の `info:` で生成する。`INFOPLIST_KEY_*` が効くのは Apple 定義のスカラーキーだけで、配列・辞書（`CFBundleLocalizations` の 11 言語（`zh-CN` は `zh-Hans`）・`UIAppFonts`）は `info.properties` に書く。`CFBundleDevelopmentRegion` は `options.developmentLanguage: ja` で揃える。Push capability は entitlements の `aps-environment` から automatic signing が反映するため `SystemCapabilities` は書かない。テスト target は `LightlistTests`（共通ベクタ）と `LightlistUITests`（画面操作）で、ソースは `Tests/` に置く（`docs/testing.md`）。
 - `shared/locales/locales.json` と `shared/licenses/manual-licenses.json` は `project.yml` の sources で直接 bundle resource にし、コピーを持たない。
 - Firebase plist は `Lightlist/Resources/Firebase/{Debug,Release}/GoogleService-Info.plist` に置き（gitignore 対象）、build configuration に応じて bundle 内の `GoogleService-Info.plist` へ 1 つだけコピーする。`BUNDLE_ID` と `PRODUCT_BUNDLE_IDENTIFIER` の不一致は build script で失敗させる。
 - URL などの固定値は Info.plist や build setting にせず Swift の定数で持つ（Debug / Release の差は `#if DEBUG`）。
@@ -61,6 +61,7 @@
 ## 主要コマンド
 
 - `just ios format` / `just ios lint` / `just ios build` / `just ios build-release` / `just ios check`（lint + 両 build）/ `just ios audit`
+- `just ios test [機種]`（専用 simulator で共通ベクタと画面操作。`docs/testing.md`）
 - `just ios run [名前または UDID]`（build して simulator へインストール・起動）、`just ios simulator <名前または UDID>` / `just ios simulator-list`、`just ios screenshot [ファイル名] [名前または UDID]`
 - Xcode 27 には Simulator.app がない。GUI は `DeviceHub.app`（`open -a DeviceHub`、AppleScript の process 名も `DeviceHub`、window 名は `<端末名> – iOS <版>`）で、`open -a Simulator` は失敗する。simulator の操作は `xcrun simctl` で行い、名前で端末を選ぶ処理は `just _udid` を通す。
 - `just ios archive` / `just ios verify` / `just ios upload` / `just ios testflight` / `just ios signing-report`

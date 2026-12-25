@@ -202,7 +202,7 @@ private func decodeReminder(id: String, data: [String: Any]) -> ReminderItem? {
         createdAt: createdAt)
 }
 
-private func isReminderOccurrence(
+func isReminderOccurrence(
     anchor: Date,
     recurrence: ReminderRecurrence,
     day: Date,

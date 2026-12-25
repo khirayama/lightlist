@@ -12,10 +12,10 @@ run target='booted': build
   xcrun simctl launch "$udid" app.lightlist.ios
 
 lint:
-  xcrun swift-format lint --strict --recursive --parallel Lightlist
+  xcrun swift-format lint --strict --recursive --parallel Lightlist Tests
 
 format:
-  xcrun swift-format format --in-place --recursive --parallel Lightlist
+  xcrun swift-format format --in-place --recursive --parallel Lightlist Tests
 
 build: (_simulator-build "Debug" "build")
 
@@ -26,6 +26,20 @@ _simulator-build configuration derived_data:
   xcodebuild -skipPackagePluginValidation -showBuildTimingSummary -project Lightlist.xcodeproj -scheme Lightlist -configuration {{configuration}} -derivedDataPath {{derived_data}} -destination 'generic/platform=iOS Simulator' CODE_SIGN_IDENTITY="-" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES COMPILER_INDEX_STORE_ENABLE=NO build
 
 check: lint build build-release
+
+# 専用の simulator を作って使い、終わったら消す（普段の simulator のログインに触れない）
+test device='iPhone 17':
+  #!/usr/bin/env zsh
+  set -euo pipefail
+  xcodegen generate
+  xcodebuild -skipPackagePluginValidation -project Lightlist.xcodeproj -scheme Lightlist -configuration Debug -derivedDataPath build -destination 'generic/platform=iOS Simulator' CODE_SIGN_IDENTITY="-" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES COMPILER_INDEX_STORE_ENABLE=NO -quiet build-for-testing
+  udid="$(xcrun simctl create lightlist-test "{{device}}")"
+  trap 'xcrun simctl shutdown "$udid" 2>/dev/null || true; xcrun simctl delete "$udid"' EXIT
+  xcrun simctl bootstatus "$udid" -b
+  (cd ../../firebase && just with-emulators auth,firestore "cd ../apps/ios && just _test-simulator $udid")
+
+_test-simulator udid:
+  TEST_RUNNER_LIGHTLIST_EMULATOR_HOST=127.0.0.1 xcodebuild -skipPackagePluginValidation -project Lightlist.xcodeproj -scheme Lightlist -configuration Debug -derivedDataPath build -destination "id={{udid}}" -parallel-testing-enabled NO ARCHS=arm64 test-without-building
 
 bump:
   perl -pi -e 's/^(\s*CURRENT_PROJECT_VERSION: )(\d+)/$1.($2 + 1)/e' project.yml

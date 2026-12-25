@@ -31,9 +31,41 @@ settings:
       SWIFT_COMPILATION_MODE: wholemodule
       SWIFT_OPTIMIZATION_LEVEL: -O
 targets:
+  LightlistTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests/Unit
+      - path: ../../shared/test-vectors
+        buildPhase: resources
+    dependencies:
+      - target: Lightlist
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: app.lightlist.ios.tests
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
+  LightlistUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: Tests/UI
+      - path: ../../shared/locales/locales.json
+        buildPhase: resources
+    dependencies:
+      - target: Lightlist
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: app.lightlist.ios.uitests
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
   Lightlist:
     type: application
     platform: iOS
+    scheme:
+      testTargets:
+        - LightlistTests
+        - LightlistUITests
     info:
       path: Lightlist/Info.plist
       properties:

@@ -619,10 +619,10 @@ private fun TaskListsScreen(
     val uiState =
         externalTaskListsState ?: rememberOrderedTaskListsState(userId, ::parseTaskListSummary)
 
-    var showCreateDialog by remember { mutableStateOf(false) }
+    var showCreateDialog by rememberSaveable { mutableStateOf(false) }
     var awaitingTaskListId by remember { mutableStateOf<Pair<String, Int>?>(null) }
-    var createName by remember { mutableStateOf("") }
-    var createBackground by remember { mutableStateOf<String?>(null) }
+    var createName by rememberSaveable { mutableStateOf("") }
+    var createBackground by rememberSaveable { mutableStateOf<String?>(null) }
 
     var draggingTaskListId by remember { mutableStateOf<String?>(null) }
     var taskListDragOffset by remember { mutableFloatStateOf(0f) }
@@ -631,8 +631,8 @@ private fun TaskListsScreen(
     var taskListAutoScrollSpeed by remember { mutableFloatStateOf(0f) }
     val lazyListState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    var showJoinDialog by remember { mutableStateOf(false) }
-    var joinListInput by remember { mutableStateOf("") }
+    var showJoinDialog by rememberSaveable { mutableStateOf(false) }
+    var joinListInput by rememberSaveable { mutableStateOf("") }
     var joiningList by remember { mutableStateOf(false) }
     var joinListError by remember { mutableStateOf<String?>(null) }
     var pendingTaskListOrder by remember { mutableStateOf<List<String>?>(null) }

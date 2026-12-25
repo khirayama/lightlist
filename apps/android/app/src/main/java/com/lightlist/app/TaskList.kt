@@ -878,7 +878,7 @@ fun TaskListDetailContent(
     val reduceMotion = LocalReduceMotion.current
     val scope = rememberCoroutineScope()
     val db = Firebase.firestore
-    var newTaskText by remember(taskList.id) { mutableStateOf("") }
+    var newTaskText by rememberSaveable(taskList.id) { mutableStateOf("") }
     var isNewTaskInputFocused by remember { mutableStateOf(false) }
     var editingTaskId by remember(taskList.id) { mutableStateOf<String?>(null) }
     var editingTextFieldValue by remember(taskList.id) { mutableStateOf(TextFieldValue("")) }

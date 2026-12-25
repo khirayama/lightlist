@@ -89,6 +89,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.runtime.saveable.rememberSaveable
 
 private val calendarTaskComparator = compareByDescending<CalendarTask> { it.pinned }
     .thenBy { it.dateKey.ifBlank { "9999-12-31" } }
@@ -167,9 +168,11 @@ fun CalendarScreen(
                 .sortedWith(calendarTaskComparator)
         }
     }
-    var displayedMonth by remember { mutableStateOf(CalendarMonth.current()) }
-    var selectedDateKey by remember { mutableStateOf<String?>(null) }
-    var showAddTaskSheet by remember { mutableStateOf(false) }
+    var selectedDateKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var displayedMonth by remember {
+        mutableStateOf(CalendarMonth.fromDateKey(selectedDateKey) ?: CalendarMonth.current())
+    }
+    var showAddTaskSheet by rememberSaveable { mutableStateOf(false) }
     var addTaskError by remember { mutableStateOf<String?>(null) }
     var editingTask by remember { mutableStateOf<CalendarTask?>(null) }
     var reminderDraft by remember { mutableStateOf<ReminderDraft?>(null) }
@@ -736,15 +739,15 @@ private fun CalendarTaskSheet(
     onAddReminder: ((ReminderDraft) -> Unit)? = null
 ) {
     val t = LocalTranslations.current
-    var taskListId by remember {
+    var taskListId by rememberSaveable {
         mutableStateOf(
             if (taskLists.any { it.id == initialTaskListId }) initialTaskListId
             else taskLists.firstOrNull()?.id.orEmpty()
         )
     }
-    var text by remember { mutableStateOf(initialText) }
-    var pinned by remember { mutableStateOf(initialPinned) }
-    var dateKey by remember { mutableStateOf(initialDateKey?.takeIf { it.isNotBlank() }) }
+    var text by rememberSaveable { mutableStateOf(initialText) }
+    var pinned by rememberSaveable { mutableStateOf(initialPinned) }
+    var dateKey by rememberSaveable { mutableStateOf(initialDateKey?.takeIf { it.isNotBlank() }) }
     var month by remember { mutableStateOf(CalendarMonth.fromDateKey(dateKey) ?: CalendarMonth.current()) }
     val textFocusRequester = remember { FocusRequester() }
     var saveFailed by remember(taskListId, text, pinned, dateKey) { mutableStateOf(false) }

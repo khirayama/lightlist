@@ -1144,6 +1144,8 @@ function AppShellContent() {
 
   useEffect(() => {
     if (!pendingInitialTaskListRoute) return;
+    // pending の解除は transition で遅れるため、起動画面の段を積んだ後の再実行を無視する
+    if (getAppHistoryDepth(window.history.state) > 0) return;
     if (notificationTaskListRoute) return;
     if (notificationTaskListRouteHandledRef.current) return;
     if (settingsStatus === "idle" || settingsStatus === "loading") return;

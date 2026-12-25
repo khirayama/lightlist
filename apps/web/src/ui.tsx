@@ -640,12 +640,20 @@ window.addEventListener("popstate", () => {
   scheduleDialogHistorySync();
 });
 
-export function useRetainedWhileClosing<T>(value: T | null): T | null {
+export function useRetainedWhileClosing<T>(value: T | null): {
+  shown: T | null;
+  openKey: number;
+} {
+  const isOpen = value !== null;
   const [retained, setRetained] = useState(value);
+  const [opening, setOpening] = useState({ isOpen, key: 0 });
   if (value !== null && value !== retained) {
     setRetained(value);
   }
-  return value ?? retained;
+  if (isOpen !== opening.isOpen) {
+    setOpening({ isOpen, key: isOpen ? opening.key + 1 : opening.key });
+  }
+  return { shown: value ?? retained, openKey: opening.key };
 }
 
 export function Dialog({

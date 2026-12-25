@@ -778,7 +778,8 @@ function TaskListCardComponent({
   const [reminderDraft, setReminderDraft] = useState<ReminderDraft | null>(
     null,
   );
-  const shownReminderDraft = useRetainedWhileClosing(reminderDraft);
+  const { shown: shownReminderDraft, openKey: reminderDraftKey } =
+    useRetainedWhileClosing(reminderDraft);
   const [pendingTasks, setPendingTasks] = useState<Task[] | null>(null);
   const pendingTasksRef = useRef<Task[] | null>(null);
   const pendingRevisionRef = useRef(0);
@@ -1009,7 +1010,8 @@ function TaskListCardComponent({
         : (tasks.find((task) => task.id === activeTaskActionTaskId) ?? null),
     [activeTaskActionTaskId, tasks],
   );
-  const shownTaskActionTask = useRetainedWhileClosing(activeTaskActionTask);
+  const { shown: shownTaskActionTask } =
+    useRetainedWhileClosing(activeTaskActionTask);
   const sourceTaskKey = `${taskList.id}:${shownTaskActionTask?.id}`;
   const reminder = useTaskReminder(sourceTaskKey);
   useEffect(() => {
@@ -1692,7 +1694,7 @@ function TaskListCardComponent({
       >
         {shownReminderDraft && uid ? (
           <ReminderSheetContent
-            key={shownReminderDraft.sourceTaskKey}
+            key={reminderDraftKey}
             reminder={shownReminderDraft.reminder}
             draft={shownReminderDraft}
             language={resolvedTaskSettings.language}

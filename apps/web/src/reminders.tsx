@@ -970,7 +970,8 @@ export function RemindersView({ onBack }: { onBack?: () => void }) {
   const [sheet, setSheet] = useState<{ reminder: Reminder | null } | null>(
     null,
   );
-  const shownSheet = useRetainedWhileClosing(sheet);
+  const { shown: shownSheet, openKey: sheetKey } =
+    useRetainedWhileClosing(sheet);
   const {
     settings,
     error,
@@ -1153,7 +1154,7 @@ export function RemindersView({ onBack }: { onBack?: () => void }) {
       >
         {shownSheet && uid ? (
           <ReminderSheetContent
-            key={shownSheet.reminder?.id ?? "new"}
+            key={sheetKey}
             reminder={shownSheet.reminder}
             language={language}
             uid={uid}

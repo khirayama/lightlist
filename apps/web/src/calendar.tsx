@@ -254,14 +254,16 @@ export function CalendarScreen({
   const [taskSheet, setTaskSheet] = useState<
     { mode: "add"; date: Date } | { mode: "edit"; task: DatedTask } | null
   >(null);
-  const shownTaskSheet = useRetainedWhileClosing(taskSheet);
+  const { shown: shownTaskSheet, openKey: taskSheetKey } =
+    useRetainedWhileClosing(taskSheet);
   const sourceTaskKey =
     shownTaskSheet?.mode === "edit" ? getDatedTaskId(shownTaskSheet.task) : "";
   const reminder = useTaskReminder(sourceTaskKey);
   const [reminderDraft, setReminderDraft] = useState<ReminderDraft | null>(
     null,
   );
-  const shownReminderDraft = useRetainedWhileClosing(reminderDraft);
+  const { shown: shownReminderDraft, openKey: reminderDraftKey } =
+    useRetainedWhileClosing(reminderDraft);
   const [taskSheetSaving, setTaskSheetSaving] = useState(false);
   const [taskSheetError, setTaskSheetError] = useState<string | null>(null);
   const [optimisticDatedTasks, setOptimisticDatedTasks] = useState<DatedTask[]>(
@@ -895,11 +897,7 @@ export function CalendarScreen({
       >
         {shownTaskSheet ? (
           <TaskSheetContent
-            key={
-              shownTaskSheet.mode === "add"
-                ? "add"
-                : getDatedTaskId(shownTaskSheet.task)
-            }
+            key={taskSheetKey}
             mode={shownTaskSheet.mode}
             taskLists={taskLists}
             initialTaskListId={
@@ -944,7 +942,7 @@ export function CalendarScreen({
       >
         {shownReminderDraft && uid ? (
           <ReminderSheetContent
-            key={shownReminderDraft.sourceTaskKey}
+            key={reminderDraftKey}
             reminder={shownReminderDraft.reminder}
             draft={shownReminderDraft}
             language={taskSettings.language}

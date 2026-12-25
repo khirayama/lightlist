@@ -43,7 +43,7 @@
 - ボタンは `BUTTON_*_CLASS` / `ICON_BUTTON_CLASS` 定数で指定する。layer は `ll-components` を utility より前に置き、utility で上書きできるようにする。
 - dark のセレクタ（`compiled-styles.css` の `:is(.dark *)`、`globals.css` の `.dark .ll-*`）は必ず `:not([data-colored-background] *)` を付ける。背景色付き領域の CSS 変数は `[data-colored-background]` で light の値へ戻す。
 - モーションは `@media (prefers-reduced-motion: no-preference)` の中で定義する。`ll-anim-task-enter` に fill mode を付けない（dnd-kit の inline `transform` / `opacity` と衝突する）。押下表現は `transform` ではなく独立した `scale` プロパティで行う。完了 ripple は checkbox の `:focus` 中に限定し、mount で発火させない。取り消し線は `ll-task-strike` の `background-size` で描く。
-- sheet / dialog の中身を `{state ? <Content /> : null}` で出し分けるときは、`useRetainedWhileClosing` で直前の値を保持して描画する（閉じた瞬間に中身が消えると Radix の `data-state="closed"` の退出アニメーションが再生されない）。フォームを持つ中身には対象 ID の `key` を付ける。
+- sheet / dialog の中身を `{state ? <Content /> : null}` で出し分けるときは、`useRetainedWhileClosing` で直前の値を保持して描画する（閉じた瞬間に中身が消えると Radix の `data-state="closed"` の退出アニメーションが再生されない）。フォームを持つ中身には同じフックが返す `openKey` を `key` に付ける（対象 ID や固定値では、開き直しても前回の入力が残る）。
 - 確認 UI は `ConfirmDialog` を使い、`window.confirm` / `window.alert` を使わない。dialog 内からの確認は元の `DialogContent` の内側に入れ子にする。
 - safe area: アプリ側 HTML は `viewport-fit=cover`。下端の余白は `ll-safe-pb*`（通常の `ll-pb-*` ではなく）、左右は app ルートの `ll-safe-px`。`html` の背景色を指定しないと PWA のシステムバー領域が白く残る。`manifest.webmanifest` に `theme_color` を置かない（WebAPK がナビゲーションバー色を固定する）。
 - wide layout の詳細は `min-height: 100%` の入れ子では高さが伝わらないため、詳細コンテナと `Carousel` を flex column + `flex: 1` でつなぐ。

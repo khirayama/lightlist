@@ -1740,8 +1740,9 @@ fun TaskListDetailContent(
                         heldTaskRevision += 1
                         heldTaskIndexes = emptyMap()
                         draggingTaskId = task.id
-                        dragOrderedTasks = displayTasks
-                        dragStartTaskIds = displayTasks.map { it.id }
+                        val currentTasks = pendingDisplayedTasks ?: displayTasks
+                        dragOrderedTasks = currentTasks
+                        dragStartTaskIds = currentTasks.map { it.id }
                         taskItemHeights = lazyListState.layoutInfo.visibleItemsInfo
                             .filter { info -> info.key is String }
                             .associate { (it.key as String) to it.size.toFloat() }

@@ -1072,6 +1072,7 @@ export function Carousel({
   const isScrollingRef = useRef(false);
   const scrollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const currentIndexRef = useRef(0);
+  const settledIndexRef = useRef(0);
   const skipSmoothSyncRef = useRef(false);
   const count = Children.count(children);
   const currentIndex =
@@ -1107,8 +1108,16 @@ export function Carousel({
   }, [count, currentIndex, index, onIndexChange]);
 
   useEffect(() => {
+    skipSmoothSyncRef.current = true;
+  }, [direction]);
+
+  useEffect(() => {
     const container = containerRef.current;
     if (!container || count === 0) return;
+    if (isScrollingRef.current && currentIndex === settledIndexRef.current) {
+      return;
+    }
+    settledIndexRef.current = currentIndex;
 
     const maxOffset = Math.max(
       0,
@@ -1120,24 +1129,18 @@ export function Carousel({
       maxOffset,
       direction,
     );
-    if (!isScrollingRef.current) {
-      if (Math.abs(container.scrollLeft - targetScrollLeft) > 2) {
-        container.scrollTo({
-          left: targetScrollLeft,
-          behavior:
-            skipSmoothSyncRef.current ||
-            window.matchMedia("(prefers-reduced-motion: reduce)").matches
-              ? "instant"
-              : "smooth",
-        });
-      }
-      skipSmoothSyncRef.current = false;
+    if (Math.abs(container.scrollLeft - targetScrollLeft) > 2) {
+      container.scrollTo({
+        left: targetScrollLeft,
+        behavior:
+          skipSmoothSyncRef.current ||
+          window.matchMedia("(prefers-reduced-motion: reduce)").matches
+            ? "instant"
+            : "smooth",
+      });
     }
+    skipSmoothSyncRef.current = false;
   }, [count, currentIndex, direction]);
-
-  useEffect(() => {
-    skipSmoothSyncRef.current = true;
-  }, [direction]);
 
   useEffect(
     () => () => {
@@ -1177,6 +1180,7 @@ export function Carousel({
       );
       const nextIndex = Math.round(inlineOffset / container.clientWidth);
       const clampedIndex = Math.max(0, Math.min(nextIndex, count - 1));
+      settledIndexRef.current = clampedIndex;
       onScrollEnd?.(clampedIndex);
       if (clampedIndex !== currentIndexRef.current) {
         skipSmoothSyncRef.current = true;

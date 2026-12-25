@@ -310,6 +310,7 @@ function SidebarNavRow({
 
 type SidebarProps = {
   hasTaskLists: boolean;
+  hasLoadError: boolean;
   calendarActive: boolean;
   remindersActive: boolean;
   settingsActive: boolean;
@@ -358,6 +359,7 @@ const focusAfterRender = (id: string) =>
 
 function TaskListSidebarPanel({
   hasTaskLists,
+  hasLoadError,
   calendarActive,
   remindersActive,
   settingsActive,
@@ -555,6 +557,8 @@ function TaskListSidebarPanel({
               );
             })}
           </DragDropProvider>
+        ) : hasLoadError ? (
+          <Alert variant="error">{t("app.error")}</Alert>
         ) : (
           <TaskStateNotice
             icon="menu"
@@ -909,6 +913,8 @@ function AppShellContent() {
     taskListOrderStatus !== "ready" ||
     (stateTaskLists.length === 0 && taskListDocsStatus === "loading");
   const hasResolvedTaskLists = !isTaskListsHydrating;
+  const showsTaskListsSkeleton =
+    isSessionPending || (!hasStartupError && isTaskListsHydrating);
   const hasTaskLists = taskLists.length > 0;
   const selectedTaskList = taskLists.find(
     (taskList) => taskList.id === selectedTaskListId,
@@ -1294,7 +1300,8 @@ function AppShellContent() {
 
   const drawerPanel = (
     <TaskListSidebarPanel
-      hasTaskLists={!isTaskListsHydrating && hasTaskLists}
+      hasTaskLists={hasTaskLists}
+      hasLoadError={hasStartupError}
       calendarActive={isWideLayout && currentView === "calendar"}
       remindersActive={isWideLayout && currentView === "reminders"}
       settingsActive={
@@ -1375,15 +1382,13 @@ function AppShellContent() {
   const isSkeletonOnColoredBackground = Boolean(
     startupTaskListSnapshot?.background.startsWith("#"),
   );
-  const showsDetailSkeleton =
-    isSessionPending || (!hasStartupError && isTaskListsHydrating);
-  const isDetailOnColoredBackground = showsDetailSkeleton
+  const isDetailOnColoredBackground = showsTaskListsSkeleton
     ? isSkeletonOnColoredBackground
     : !hasStartupError && Boolean(taskLists[selectedTaskListIndex]?.background);
   const systemBarBackground =
     isWideLayout || currentView !== "detail" || !isDetailOnColoredBackground
       ? null
-      : showsDetailSkeleton
+      : showsTaskListsSkeleton
         ? (startupTaskListSnapshot?.background ?? null)
         : (taskLists[selectedTaskListIndex]?.background ?? null);
   useEffect(() => {
@@ -1593,7 +1598,7 @@ function AppShellContent() {
   const calendarContent = (
     <CalendarScreen
       showCompactHeaderOffset={!isWideLayout}
-      isLoading={isSessionPending || isTaskListsHydrating}
+      isLoading={showsTaskListsSkeleton}
       hasLoadError={hasStartupError}
       taskLists={taskLists}
       taskSettings={{
@@ -1616,9 +1621,7 @@ function AppShellContent() {
           {error}
         </Alert>
       ) : null}
-      {isSessionPending || isTaskListsHydrating
-        ? taskListsPanelSkeleton
-        : drawerPanel}
+      {showsTaskListsSkeleton ? taskListsPanelSkeleton : drawerPanel}
     </div>
   );
 
@@ -1676,9 +1679,7 @@ function AppShellContent() {
                   {error}
                 </Alert>
               ) : null}
-              {isSessionPending || isTaskListsHydrating
-                ? taskListsPanelSkeleton
-                : drawerPanel}
+              {showsTaskListsSkeleton ? taskListsPanelSkeleton : drawerPanel}
             </div>
           </aside>
         ) : null}

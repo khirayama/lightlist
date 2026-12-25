@@ -378,9 +378,19 @@ struct AppFormField<Content: View>: View {
                     .font(AppTypography.caption)
                     .foregroundStyle(AppPalette.danger)
                     .fixedSize(horizontal: false, vertical: true)
+                    .announcesMessage(error)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+extension View {
+    func announcesMessage(_ message: String) -> some View {
+        onAppear { AccessibilityNotification.Announcement(message).post() }
+            .onChange(of: message) { _, message in
+                AccessibilityNotification.Announcement(message).post()
+            }
     }
 }
 
@@ -406,10 +416,7 @@ struct AppAlert: View {
                 RoundedRectangle(cornerRadius: AppMetrics.controlCornerRadius, style: .continuous)
                     .strokeBorder(borderColor, lineWidth: 1)
             }
-            .onAppear { AccessibilityNotification.Announcement(message).post() }
-            .onChange(of: message) { _, message in
-                AccessibilityNotification.Announcement(message).post()
-            }
+            .announcesMessage(message)
     }
 
     private var foregroundColor: Color {

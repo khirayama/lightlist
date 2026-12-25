@@ -1259,7 +1259,8 @@ fun AppMonthCalendar(
     selectedDateKey: String?,
     onSelectDate: (String?) -> Unit,
     modifier: Modifier = Modifier,
-    dotColorsByDate: Map<String, List<String?>> = emptyMap()
+    dotColorsByDate: Map<String, List<String?>> = emptyMap(),
+    dotLabelKey: String = "a11y.hasTasks"
 ) {
     val t = LocalTranslations.current
     val languageTag = t.languageTag()
@@ -1349,6 +1350,7 @@ fun AppMonthCalendar(
                         isToday = dateKey == todayKey,
                         isSelected = isSelected,
                         dots = dotColorsByDate[dateKey].orEmpty(),
+                        dotLabel = t.t(dotLabelKey),
                         onClick = {
                             if (isSelected) {
                                 onSelectDate(null)
@@ -1375,6 +1377,7 @@ private fun AppCalendarDay(
     isToday: Boolean,
     isSelected: Boolean,
     dots: List<String?>,
+    dotLabel: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1406,11 +1409,11 @@ private fun AppCalendarDay(
     val formattedDay = remember(dateKey, languageTag) {
         formatDateForLocale(dateKey, languageTag, "yMMMMd")
     }
-    val dayLabel = remember(formattedDay, isToday, dots.isNotEmpty(), languageTag) {
+    val dayLabel = remember(formattedDay, isToday, dots.isNotEmpty(), dotLabel, languageTag) {
         buildList {
             add(formattedDay)
             if (isToday) add(t.t("a11y.today"))
-            if (dots.isNotEmpty()) add(t.t("a11y.hasTasks"))
+            if (dots.isNotEmpty()) add(dotLabel)
         }.joinToString(", ")
     }
     Box(

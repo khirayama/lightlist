@@ -1025,7 +1025,8 @@ private fun ReminderEditorSheet(
                                     showsCalendar = false
                                 }
                             },
-                            dotColorsByDate = dotColorsByDate
+                            dotColorsByDate = dotColorsByDate,
+                            dotLabelKey = "reminders.title"
                         )
                     }
                 }

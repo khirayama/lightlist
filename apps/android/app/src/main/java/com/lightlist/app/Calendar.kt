@@ -313,11 +313,11 @@ fun CalendarScreen(
     }
 
     fun openTaskList(taskListId: String) {
-        if (selectedTaskListIdState != null) {
-            selectedTaskListIdState.value = taskListId
-            onOpenTaskList?.invoke()
+        if (navController != null) {
+            navController.navigate(AppRoute.TaskList.createRoute(taskListId))
         } else {
-            navController?.navigate(AppRoute.TaskList.createRoute(taskListId))
+            selectedTaskListIdState?.value = taskListId
+            onOpenTaskList?.invoke()
         }
     }
 

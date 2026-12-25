@@ -449,6 +449,7 @@ fun RootScreen(
                             CalendarScreen(
                                 navController = navController,
                                 userId = currentUserId,
+                                selectedTaskListIdState = appNavigation.selectedTaskListState,
                                 externalSettingsState = settingsState
                             )
                         }

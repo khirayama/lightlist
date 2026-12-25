@@ -873,7 +873,9 @@ export function useSharePreview(shareCode: string | null): SharePreviewState {
           { includeMetadataChanges: true },
           (snapshot) => {
             if (!snapshot.exists()) {
-              setState({ status: "notFound" });
+              setState({
+                status: snapshot.metadata.fromCache ? "error" : "notFound",
+              });
               return;
             }
             try {

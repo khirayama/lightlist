@@ -611,7 +611,6 @@ struct RemindersView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityElement(children: .ignore)
             .accessibilityLabel(accessibleLabel)
             Toggle(
                 "\(reminder.text), \(translations.t("reminders.enabled"))",

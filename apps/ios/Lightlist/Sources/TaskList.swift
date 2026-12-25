@@ -422,6 +422,7 @@ private func resolveSelectedTaskListId(
 struct TaskListDetailPagerView: View {
     let initialTaskListId: String
     let currentUserId: String?
+    let onSelectedTaskListChange: (String) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var selectedTaskListId: String
     @State private var missingTaskListId: String? = nil
@@ -433,9 +434,10 @@ struct TaskListDetailPagerView: View {
             : (viewModel.taskLists.first(where: { $0.id == selectedTaskListId }) ?? viewModel.taskLists.first)?.background
     }
 
-    init(initialTaskListId: String, currentUserId: String?) {
+    init(initialTaskListId: String, currentUserId: String?, onSelectedTaskListChange: @escaping (String) -> Void) {
         self.initialTaskListId = initialTaskListId
         self.currentUserId = currentUserId
+        self.onSelectedTaskListChange = onSelectedTaskListChange
         _selectedTaskListId = State(initialValue: initialTaskListId)
     }
 
@@ -453,6 +455,9 @@ struct TaskListDetailPagerView: View {
             navigationBarBackground,
             plainVisibility: .hidden
         )
+        .onChange(of: selectedTaskListId, initial: true) { _, taskListId in
+            if taskListId != "__initial__" { onSelectedTaskListChange(taskListId) }
+        }
         .onChange(of: viewModel.taskLists) { _, taskLists in
             guard !taskLists.isEmpty else {
                 if viewModel.status == .ready { dismiss() }

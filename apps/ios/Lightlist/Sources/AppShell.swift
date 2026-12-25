@@ -23,6 +23,9 @@ struct RootView: View {
     @StateObject private var settingsStore = SettingsViewModel()
     @State private var authHandle: AuthStateDidChangeListenerHandle?
     @State private var selectedTaskListId: String? = "__initial__"
+    // compact のページャーで表示中のリスト。path はスワイプで変えない
+    @State private var compactTaskListId: String?
+    @State private var externalNavigationRevision = 0
     @State private var selectedRegularPane: RegularPane =
         normalizedStartupView(UserDefaults.standard.string(forKey: cachedStartupViewKey)) == "calendar"
         ? .calendar
@@ -208,8 +211,9 @@ struct RootView: View {
             case .reminders:
                 selectedRegularPane = .reminders
             case .taskList(let taskListId):
-                if taskListId != "__initial__" {
-                    selectedTaskListId = taskListId
+                let visibleTaskListId = compactTaskListId ?? taskListId
+                if visibleTaskListId != "__initial__" {
+                    selectedTaskListId = visibleTaskListId
                 }
                 selectedRegularPane = .taskList
             case nil:
@@ -248,13 +252,19 @@ struct RootView: View {
 
     private func openTaskListFromExternalFlow(_ taskListId: String) {
         guard isSafeId(taskListId) else { return }
+        if compactTaskListId != taskListId {
+            externalNavigationRevision += 1
+        }
         selectedTaskListId = taskListId
         selectedRegularPane = .taskList
         path = [.taskList(taskListId: taskListId)]
     }
 
     private var compactRoot: some View {
-        NavigationStack(path: $path) {
+        // 遷移先の closure の中だけで読むと、変更後も古い値のまま描かれる
+        let visibleTaskListId = compactTaskListId
+        let navigationRevision = externalNavigationRevision
+        return NavigationStack(path: $path) {
             TaskListsView(
                 path: $path,
                 currentUserId: currentUserId
@@ -263,14 +273,19 @@ struct RootView: View {
             .navigationDestination(for: AppRoute.self) { route in
                 switch route {
                 case .taskList(let taskListId):
-                    TaskListDetailPagerView(initialTaskListId: taskListId, currentUserId: currentUserId)
-                        // 表示中に通知から別のリストへ path を差し替えたとき、前のリストの選択状態を引き継がない
-                        .id(taskListId)
+                    TaskListDetailPagerView(
+                        initialTaskListId: taskListId,
+                        currentUserId: currentUserId,
+                        onSelectedTaskListChange: { compactTaskListId = $0 }
+                    )
+                    // 表示中に通知などから別のリストを開くとき、前のリストの選択状態を引き継がない
+                    .id("\(taskListId):\(navigationRevision)")
                 case .settings:
                     SettingsView(currentUserId: currentUserId)
                 case .calendar:
                     CalendarScreenView(
                         currentUserId: currentUserId,
+                        defaultTaskListId: visibleTaskListId,
                         onOpenTaskList: { taskListId in
                             path.append(AppRoute.taskList(taskListId: taskListId))
                         }
@@ -377,6 +392,7 @@ struct RootView: View {
                     if previousUserId != nil {
                         path = AppRoute.initialPath
                         selectedTaskListId = "__initial__"
+                        compactTaskListId = nil
                         selectedRegularPane = .taskList
                     }
                     pendingSharePreviewCode = nil

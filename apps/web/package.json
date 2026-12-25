@@ -18,6 +18,7 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "node scripts/prepare.ts && eslint . --max-warnings=0 && tsc --noEmit && tsc --noEmit -p tsconfig.node.json && knip",
+    "test": "node scripts/prepare.ts && node --test --test-reporter=dot 'tests/unit/*.test.ts'",
     "format": "prettier --write .",
     "preview": "vite build && wrangler dev",
     "deploy": "vite build && wrangler deploy"

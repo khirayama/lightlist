@@ -17,6 +17,9 @@ format:
 lint:
   {{node}} npm run lint
 
+unit:
+  {{node}} npm test
+
 build:
   {{node}} npm run build
 

@@ -9,7 +9,9 @@
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
-    "types": ["node"]
+    "lib": ["dom", "dom.iterable", "esnext"],
+    "jsx": "react-jsx",
+    "types": ["node", "vite/client"]
   },
-  "include": ["vite.config.ts", "scripts/*.ts"]
+  "include": ["vite.config.ts", "scripts/*.ts", "tests/**/*.ts"]
 }

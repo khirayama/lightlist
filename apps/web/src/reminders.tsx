@@ -334,7 +334,7 @@ const toDayNumber = (date: Date): number => {
   return Math.round(utc.getTime() / 86400000);
 };
 
-const isReminderOccurrence = (
+export const isReminderOccurrence = (
   anchor: Date,
   repeat: ReminderRepeat,
   day: Date,

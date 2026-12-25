@@ -675,6 +675,24 @@ private fun SignInView(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var isLoading by remember { mutableStateOf(false) }
 
+    fun submit() {
+        if (isLoading || !isOnline) return
+        emailError = validateEmailField(t, email.trim())
+        passwordError = validatePasswordField(t, password, requireLength = false)
+        if (emailError != null || passwordError != null) {
+            return
+        }
+        isLoading = true
+        errorMessage = null
+        scope.launch {
+            errorMessage = runAuthRequest(t, "sign_in_timeout") {
+                Firebase.auth.signInWithEmailAndPassword(email.trim(), password).await()
+            }
+            if (errorMessage == null) log(FirebaseAnalytics.Event.LOGIN) { putString(FirebaseAnalytics.Param.METHOD, "email") }
+            isLoading = false
+        }
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         AuthTextField(
             value = email,
@@ -699,28 +717,15 @@ private fun SignInView(
             contentType = ContentType.Password,
             password = true,
             enabled = !isLoading,
-            error = passwordError
+            error = passwordError,
+            imeAction = ImeAction.Done,
+            onImeAction = { submit() }
         )
         AuthMessages(listOf(errorMessage))
         if (!isOnline) ConnectionRequiredNote()
         AppButton(
             text = if (isLoading) t.t("auth.button.signingIn") else t.t("auth.button.signin"),
-            onClick = {
-                emailError = validateEmailField(t, email.trim())
-                passwordError = validatePasswordField(t, password, requireLength = false)
-                if (emailError != null || passwordError != null) {
-                    return@AppButton
-                }
-                isLoading = true
-                errorMessage = null
-                scope.launch {
-                    errorMessage = runAuthRequest(t, "sign_in_timeout") {
-                        Firebase.auth.signInWithEmailAndPassword(email.trim(), password).await()
-                    }
-                    if (errorMessage == null) log(FirebaseAnalytics.Event.LOGIN) { putString(FirebaseAnalytics.Param.METHOD, "email") }
-                    isLoading = false
-                }
-            },
+            onClick = { submit() },
             enabled = !isLoading && isOnline,
             modifier = Modifier.fillMaxWidth()
         )
@@ -749,6 +754,26 @@ private fun SignUpView(
     var confirmPasswordError by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var isLoading by remember { mutableStateOf(false) }
+
+    fun submit() {
+        if (isLoading || !isOnline) return
+        val trimmedEmail = email.trim()
+        emailError = validateEmailField(t, trimmedEmail, rejectBlockedDomain = true)
+        passwordError = validatePasswordField(t, password, requireLength = true)
+        confirmPasswordError = validateConfirmPasswordField(t, password, confirmPassword)
+        if (emailError != null || passwordError != null || confirmPasswordError != null) {
+            return
+        }
+
+        isLoading = true
+        errorMessage = null
+        scope.launch {
+            errorMessage = runAuthRequest(t) {
+                signUpWithInitialData(trimmedEmail, password, language, t.t("app.initialTaskListName"))
+            }
+            isLoading = false
+        }
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         AuthTextField(
@@ -788,30 +813,15 @@ private fun SignUpView(
             contentType = ContentType.NewPassword,
             password = true,
             enabled = !isLoading,
-            error = confirmPasswordError
+            error = confirmPasswordError,
+            imeAction = ImeAction.Done,
+            onImeAction = { submit() }
         )
         AuthMessages(listOf(errorMessage))
         if (!isOnline) ConnectionRequiredNote()
         AppButton(
             text = if (isLoading) t.t("auth.button.signingUp") else t.t("auth.button.signup"),
-            onClick = {
-                val trimmedEmail = email.trim()
-                emailError = validateEmailField(t, trimmedEmail, rejectBlockedDomain = true)
-                passwordError = validatePasswordField(t, password, requireLength = true)
-                confirmPasswordError = validateConfirmPasswordField(t, password, confirmPassword)
-                if (emailError != null || passwordError != null || confirmPasswordError != null) {
-                    return@AppButton
-                }
-
-                isLoading = true
-                errorMessage = null
-                scope.launch {
-                    errorMessage = runAuthRequest(t) {
-                        signUpWithInitialData(trimmedEmail, password, language, t.t("app.initialTaskListName"))
-                    }
-                    isLoading = false
-                }
-            },
+            onClick = { submit() },
             enabled = !isLoading && isOnline,
             modifier = Modifier.fillMaxWidth()
         )
@@ -832,6 +842,28 @@ private fun PasswordResetRequestView(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var successMessage by remember { mutableStateOf<String?>(null) }
     var isLoading by remember { mutableStateOf(false) }
+
+    fun submit() {
+        if (isLoading || !isOnline) return
+        val trimmedEmail = email.trim()
+        emailError = validateEmailField(t, trimmedEmail)
+        if (emailError != null) {
+            return
+        }
+
+        isLoading = true
+        errorMessage = null
+        scope.launch {
+            errorMessage = runAuthRequest(t) {
+                sendPasswordResetEmail(trimmedEmail, language)
+            }
+            if (errorMessage == null) {
+                logAppEvent("password_reset_email_sent")
+                successMessage = t.t("auth.passwordReset.success")
+            }
+            isLoading = false
+        }
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         val sentMessage = successMessage
@@ -854,32 +886,15 @@ private fun PasswordResetRequestView(
                 label = t.t("auth.form.email"),
                 contentType = ContentType.Username + ContentType.EmailAddress,
                 enabled = !isLoading,
-                error = emailError
+                error = emailError,
+                imeAction = ImeAction.Done,
+                onImeAction = { submit() }
             )
             AuthMessages(listOf(errorMessage))
             if (!isOnline) ConnectionRequiredNote()
             AppButton(
                 text = if (isLoading) t.t("auth.button.sending") else t.t("auth.button.sendResetEmail"),
-                onClick = {
-                    val trimmedEmail = email.trim()
-                    emailError = validateEmailField(t, trimmedEmail)
-                    if (emailError != null) {
-                        return@AppButton
-                    }
-
-                    isLoading = true
-                    errorMessage = null
-                    scope.launch {
-                        errorMessage = runAuthRequest(t) {
-                            sendPasswordResetEmail(trimmedEmail, language)
-                        }
-                        if (errorMessage == null) {
-                            logAppEvent("password_reset_email_sent")
-                            successMessage = t.t("auth.passwordReset.success")
-                        }
-                        isLoading = false
-                    }
-                },
+                onClick = { submit() },
                 enabled = !isLoading && isOnline,
                 modifier = Modifier.fillMaxWidth()
             )

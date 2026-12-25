@@ -20,6 +20,13 @@ build:
   {{node}} npm --prefix functions run build
   {{billing_node}} npm --prefix functions-billing run build
 
+# Rules・trigger・配信・MCP を emulator で検証する（本番・dev の project には接続しない）
+test: build (with-emulators "auth,firestore,functions" "node --test --test-reporter=spec 'functions/test/*.test.mjs' ../apps/web/tests/rules/firestore.test.ts")
+
+[private]
+with-emulators only command:
+  {{node}} firebase --config firebase.test.json emulators:exec --only {{only}} --project demo-lightlist {{quote(command)}}
+
 deploy environment='dev':
   {{node}} firebase deploy --project {{ if environment == "prod" { "lightlist-prod-b0269" } else if environment == "dev" { "lightlist-dev" } else { error("環境は dev または prod を指定してください") } }}
 

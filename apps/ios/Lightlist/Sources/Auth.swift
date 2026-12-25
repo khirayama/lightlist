@@ -110,7 +110,13 @@ private func isMissingAccountAuthError(_ error: Error) -> Bool {
         || AuthErrorCode(rawValue: nsError.code) == .invalidCredential
 }
 
+enum AuthField {
+    case email, password, confirmPassword
+}
+
 struct AuthTextField: View {
+    let field: AuthField
+    let focus: FocusState<AuthField?>.Binding
     let label: String
     let placeholder: String
     @Binding var text: String
@@ -118,6 +124,8 @@ struct AuthTextField: View {
     var isSecure = false
     var contentType: UITextContentType? = nil
     var disabled = false
+    var submitLabel: SubmitLabel = .next
+    let onSubmit: () -> Void
 
     var body: some View {
         AppFormField(label: label, error: error) {
@@ -132,6 +140,9 @@ struct AuthTextField: View {
                 }
             }
             .textContentType(contentType)
+            .focused(focus, equals: field)
+            .submitLabel(submitLabel)
+            .onSubmit(onSubmit)
             .disabled(disabled)
             .appField()
             .accessibilityLabel(label)
@@ -236,27 +247,35 @@ struct SignInView: View {
     @State private var errorMessage: String?
     @State private var isLoading = false
     @State private var signInTimeoutTask: Task<Void, Never>? = nil
+    @FocusState private var focusedField: AuthField?
     @ObservedObject private var networkStatus = NetworkStatus.shared
 
     var body: some View {
         VStack(spacing: 16) {
             AuthTextField(
+                field: .email,
+                focus: $focusedField,
                 label: translations.t("auth.form.email"),
                 placeholder: translations.t("auth.placeholder.email"),
                 text: $email,
                 error: emailError,
                 contentType: .emailAddress,
-                disabled: isLoading
+                disabled: isLoading,
+                onSubmit: { focusedField = .password }
             )
 
             AuthTextField(
+                field: .password,
+                focus: $focusedField,
                 label: translations.t("auth.form.password"),
                 placeholder: translations.t("auth.placeholder.password"),
                 text: $password,
                 error: passwordError,
                 isSecure: true,
                 contentType: .password,
-                disabled: isLoading
+                disabled: isLoading,
+                submitLabel: .done,
+                onSubmit: signIn
             )
 
             if let errorMessage {
@@ -287,7 +306,7 @@ struct SignInView: View {
     }
 
     private func signIn() {
-        guard networkStatus.isOnline else { return }
+        guard !isLoading, networkStatus.isOnline else { return }
         let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
         emailError = emailValidationError(trimmedEmail, translations: translations)
         passwordError = password.isEmpty ? translations.t("auth.validation.password.required") : nil
@@ -342,37 +361,48 @@ struct SignUpView: View {
     @State private var confirmPasswordError: String?
     @State private var errorMessage: String?
     @State private var isLoading = false
+    @FocusState private var focusedField: AuthField?
     @ObservedObject private var networkStatus = NetworkStatus.shared
 
     var body: some View {
         VStack(spacing: 16) {
             AuthTextField(
+                field: .email,
+                focus: $focusedField,
                 label: translations.t("auth.form.email"),
                 placeholder: translations.t("auth.placeholder.email"),
                 text: $email,
                 error: emailError,
                 contentType: .emailAddress,
-                disabled: isLoading
+                disabled: isLoading,
+                onSubmit: { focusedField = .password }
             )
 
             AuthTextField(
+                field: .password,
+                focus: $focusedField,
                 label: translations.t("auth.form.password"),
                 placeholder: translations.t("auth.placeholder.password"),
                 text: $password,
                 error: passwordError,
                 isSecure: true,
                 contentType: .newPassword,
-                disabled: isLoading
+                disabled: isLoading,
+                onSubmit: { focusedField = .confirmPassword }
             )
 
             AuthTextField(
+                field: .confirmPassword,
+                focus: $focusedField,
                 label: translations.t("auth.form.confirmPassword"),
                 placeholder: translations.t("auth.placeholder.password"),
                 text: $confirmPassword,
                 error: confirmPasswordError,
                 isSecure: true,
                 contentType: .newPassword,
-                disabled: isLoading
+                disabled: isLoading,
+                submitLabel: .done,
+                onSubmit: signUp
             )
 
             if let errorMessage {
@@ -392,7 +422,7 @@ struct SignUpView: View {
     }
 
     private func signUp() {
-        guard networkStatus.isOnline else { return }
+        guard !isLoading, networkStatus.isOnline else { return }
         let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
         emailError = emailValidationError(trimmedEmail, translations: translations, rejectBlockedDomain: true)
         passwordError =
@@ -442,6 +472,7 @@ struct PasswordResetRequestView: View {
     @State private var errorMessage: String?
     @State private var successMessage: String?
     @State private var isLoading = false
+    @FocusState private var focusedField: AuthField?
     @ObservedObject private var networkStatus = NetworkStatus.shared
 
     var body: some View {
@@ -456,12 +487,16 @@ struct PasswordResetRequestView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                 AuthTextField(
+                    field: .email,
+                    focus: $focusedField,
                     label: translations.t("auth.form.email"),
                     placeholder: translations.t("auth.placeholder.email"),
                     text: $email,
                     error: emailError,
                     contentType: .emailAddress,
-                    disabled: isLoading
+                    disabled: isLoading,
+                    submitLabel: .done,
+                    onSubmit: sendResetEmail
                 )
 
                 if let errorMessage {
@@ -487,7 +522,7 @@ struct PasswordResetRequestView: View {
     }
 
     private func sendResetEmail() {
-        guard networkStatus.isOnline else { return }
+        guard !isLoading, networkStatus.isOnline else { return }
         let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
         emailError = emailValidationError(trimmedEmail, translations: translations)
         guard emailError == nil else {

@@ -529,6 +529,7 @@ final class SharedTaskListPreviewViewModel: ObservableObject {
     private let dataRetry = ListenerRetryScheduler()
     private let membershipRetry = ListenerRetryScheduler()
     private var currentTaskListId: String?
+    var needsRetryWhenOnline: Bool { errorKey == "pages.sharecode.error" && currentTaskListId == nil }
     private var currentShareCode: String?
     private var currentUid: String?
     private var bindTask: Task<Void, Never>?
@@ -760,6 +761,11 @@ struct SharedTaskListPreviewView: View {
         }
         .onChange(of: currentUserId) { _, nextUid in
             viewModel.bind(shareCode: shareCode, uid: nextUid)
+        }
+        .onChange(of: networkStatus.isOnline) { _, isOnline in
+            if isOnline, viewModel.needsRetryWhenOnline {
+                viewModel.bind(shareCode: shareCode, uid: currentUserId)
+            }
         }
         .onDisappear {
             viewModel.reset()

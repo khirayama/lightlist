@@ -413,8 +413,8 @@ function TaskListSidebarPanel({
     const draggedId = getStringId(source.id);
     const targetId = taskLists[source.index]?.id ?? null;
     if (draggedId && targetId) {
-      await onReorderTaskList(draggedId, targetId);
       triggerHaptic("selection");
+      await onReorderTaskList(draggedId, targetId);
     }
   };
 

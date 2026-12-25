@@ -1,0 +1,208 @@
+{
+  "ids": {
+    "valid": ["a", "abc-DEF_123", "r_x1_1798182419000", "__proto", "constructor1"],
+    "invalid": ["", "a.b", "a/b", "a b", "あ", "`x`", "__proto__", "constructor", "prototype"]
+  },
+  "dates": {
+    "valid": ["2024-02-29", "2026-12-31", "0001-01-01", "0099-12-31", "9999-12-31", "2000-02-29"],
+    "invalid": [
+      "",
+      "2026-02-29",
+      "1900-02-29",
+      "2026-04-31",
+      "2026-13-01",
+      "2026-00-10",
+      "2026-01-00",
+      "0000-01-01",
+      "2026-1-1",
+      "2026/01/01",
+      "2026-01-01T00:00:00Z",
+      " 2026-01-01",
+      "２０２６-01-01"
+    ]
+  },
+  "shareCodes": [
+    { "input": "ABCD1234", "expected": "ABCD1234" },
+    { "input": "  abcd1234\n", "expected": "ABCD1234" },
+    { "input": "https://lightlist.app/sharecodes/?code=abcd1234", "expected": "ABCD1234" },
+    { "input": "https://lightlist.app/sharecodes/?lang=ja&code=ABCD1234", "expected": "ABCD1234" },
+    { "input": "https://lightlist.app/sharecodes/", "expected": null },
+    { "input": "https://lightlist.app/sharecodes/?code=ABC", "expected": null },
+    { "input": "ABCD123", "expected": null },
+    { "input": "ABCD12345", "expected": null },
+    { "input": "ABCD-234", "expected": null },
+    { "input": "../users", "expected": null },
+    { "input": "", "expected": null }
+  ],
+  "memberKeys": [
+    { "uid": "alice", "expected": "7349d521a4b7b987034fd6d3c1c3fa95f621b3f176809ae874e944251ea17595" },
+    { "uid": "bob", "expected": "d6abc74f932a8458d5c4854706ad4a78a9490833cf7d529dd79dc11b7c88f6cb" }
+  ],
+  "taskInputs": [
+    { "language": "ja", "input": "牛乳", "text": "牛乳", "date": null, "pinned": false },
+    { "language": "ja", "input": "  牛乳  ", "text": "牛乳", "date": null, "pinned": false },
+    { "language": "ja", "input": "今日 牛乳", "text": "牛乳", "date": { "offset": 0 }, "pinned": false },
+    { "language": "ja", "input": "明日　牛乳", "text": "牛乳", "date": { "offset": 1 }, "pinned": false },
+    { "language": "ja", "input": "明後日 牛乳", "text": "牛乳", "date": { "offset": 2 }, "pinned": false },
+    { "language": "ja", "input": "10日後に 牛乳", "text": "牛乳", "date": { "offset": 10 }, "pinned": false },
+    { "language": "ja", "input": "金曜 牛乳", "text": "牛乳", "date": { "weekday": 5 }, "pinned": false },
+    { "language": "ja", "input": "日 牛乳", "text": "牛乳", "date": { "weekday": 0 }, "pinned": false },
+    { "language": "ja", "input": "明日の牛乳", "text": "明日の牛乳", "date": null, "pinned": false },
+    { "language": "ja", "input": "牛乳 明日", "text": "牛乳 明日", "date": null, "pinned": false },
+    { "language": "ja", "input": "ピン 明日 牛乳", "text": "牛乳", "date": { "offset": 1 }, "pinned": true },
+    { "language": "ja", "input": "明日 ピン 牛乳", "text": "牛乳", "date": { "offset": 1 }, "pinned": true },
+    { "language": "ja", "input": "ピン 明日 今日 牛乳", "text": "今日 牛乳", "date": { "offset": 1 }, "pinned": true },
+    { "language": "ja", "input": "明日", "text": "", "date": { "offset": 1 }, "pinned": false },
+    { "language": "ja", "input": "ピン", "text": "", "date": null, "pinned": true },
+    { "language": "ja", "input": "pinned milk", "text": "milk", "date": null, "pinned": true },
+    { "language": "ja", "input": "pineapple", "text": "pineapple", "date": null, "pinned": false },
+    { "language": "ja", "input": "ピンク 花", "text": "ピンク 花", "date": null, "pinned": false },
+    { "language": "ja", "input": "Tomorrow milk", "text": "milk", "date": { "offset": 1 }, "pinned": false },
+    { "language": "ja", "input": "2030-01-05 旅行", "text": "旅行", "date": { "date": "2030-01-05" }, "pinned": false },
+    { "language": "ja", "input": "2030/1/5 旅行", "text": "旅行", "date": { "date": "2030-01-05" }, "pinned": false },
+    { "language": "ja", "input": "2030.12.31", "text": "", "date": { "date": "2030-12-31" }, "pinned": false },
+    { "language": "ja", "input": "2030-02-29 旅行", "text": "2030-02-29 旅行", "date": null, "pinned": false },
+    { "language": "ja", "input": "13/40 比率", "text": "13/40 比率", "date": null, "pinned": false },
+    { "language": "ja", "input": "1/1 初詣", "text": "初詣", "date": { "monthDay": "01-01" }, "pinned": false },
+    { "language": "ja", "input": "06.15 会議", "text": "会議", "date": { "monthDay": "06-15" }, "pinned": false },
+    { "language": "ja", "input": "12-31 大掃除", "text": "大掃除", "date": { "monthDay": "12-31" }, "pinned": false },
+    { "language": "ja", "input": "99999999999日後 牛乳", "text": "99999999999日後 牛乳", "date": null, "pinned": false },
+    { "language": "en", "input": "today Milk", "text": "Milk", "date": { "offset": 0 }, "pinned": false },
+    { "language": "en", "input": "DAY AFTER TOMORROW Milk", "text": "Milk", "date": { "offset": 2 }, "pinned": false },
+    { "language": "en", "input": "in 3 days Milk", "text": "Milk", "date": { "offset": 3 }, "pinned": false },
+    { "language": "en", "input": "3 days later Milk", "text": "Milk", "date": { "offset": 3 }, "pinned": false },
+    { "language": "en", "input": "Wed Milk", "text": "Milk", "date": { "weekday": 3 }, "pinned": false },
+    { "language": "en", "input": "Sunday", "text": "", "date": { "weekday": 0 }, "pinned": false },
+    { "language": "en", "input": "PIN Milk", "text": "Milk", "date": null, "pinned": true },
+    { "language": "es", "input": "mañana Leche", "text": "Leche", "date": { "offset": 1 }, "pinned": false },
+    { "language": "es", "input": "pasado mañana Leche", "text": "Leche", "date": { "offset": 2 }, "pinned": false },
+    { "language": "es", "input": "dentro de 5 días Leche", "text": "Leche", "date": { "offset": 5 }, "pinned": false },
+    { "language": "es", "input": "Miércoles Leche", "text": "Leche", "date": { "weekday": 3 }, "pinned": false },
+    { "language": "es", "input": "fijar Leche", "text": "Leche", "date": null, "pinned": true },
+    { "language": "de", "input": "Übermorgen Milch", "text": "Milch", "date": { "offset": 2 }, "pinned": false },
+    { "language": "de", "input": "in 4 Tagen Milch", "text": "Milch", "date": { "offset": 4 }, "pinned": false },
+    { "language": "de", "input": "Do Milch", "text": "Milch", "date": { "weekday": 4 }, "pinned": false },
+    { "language": "de", "input": "Anheften morgen Milch", "text": "Milch", "date": { "offset": 1 }, "pinned": true },
+    { "language": "fr", "input": "aujourd’hui Lait", "text": "Lait", "date": { "offset": 0 }, "pinned": false },
+    { "language": "fr", "input": "après-demain Lait", "text": "Lait", "date": { "offset": 2 }, "pinned": false },
+    { "language": "fr", "input": "dans 2 jours Lait", "text": "Lait", "date": { "offset": 2 }, "pinned": false },
+    { "language": "fr", "input": "samedi Lait", "text": "Lait", "date": { "weekday": 6 }, "pinned": false },
+    { "language": "fr", "input": "Épingler Lait", "text": "Lait", "date": null, "pinned": true },
+    { "language": "ko", "input": "내일 우유", "text": "우유", "date": { "offset": 1 }, "pinned": false },
+    { "language": "ko", "input": "3일 후 우유", "text": "우유", "date": { "offset": 3 }, "pinned": false },
+    { "language": "ko", "input": "토요일 우유", "text": "우유", "date": { "weekday": 6 }, "pinned": false },
+    { "language": "ko", "input": "고정 우유", "text": "우유", "date": null, "pinned": true },
+    { "language": "zh-CN", "input": "后天 牛奶", "text": "牛奶", "date": { "offset": 2 }, "pinned": false },
+    { "language": "zh-CN", "input": "7天后 牛奶", "text": "牛奶", "date": { "offset": 7 }, "pinned": false },
+    { "language": "zh-CN", "input": "周天 牛奶", "text": "牛奶", "date": { "weekday": 0 }, "pinned": false },
+    { "language": "zh-CN", "input": "置顶 牛奶", "text": "牛奶", "date": null, "pinned": true },
+    { "language": "hi", "input": "कल दूध", "text": "दूध", "date": { "offset": 1 }, "pinned": false },
+    { "language": "hi", "input": "५ दिन बाद दूध", "text": "दूध", "date": { "offset": 5 }, "pinned": false },
+    { "language": "hi", "input": "सोमवार दूध", "text": "दूध", "date": { "weekday": 1 }, "pinned": false },
+    { "language": "hi", "input": "पिन दूध", "text": "दूध", "date": null, "pinned": true },
+    { "language": "ar", "input": "غدًا حليب", "text": "حليب", "date": { "offset": 1 }, "pinned": false },
+    { "language": "ar", "input": "بعد ٣ أيام حليب", "text": "حليب", "date": { "offset": 3 }, "pinned": false },
+    { "language": "ar", "input": "الجمعة حليب", "text": "حليب", "date": { "weekday": 5 }, "pinned": false },
+    { "language": "ar", "input": "تثبيت حليب", "text": "حليب", "date": null, "pinned": true },
+    { "language": "ar", "input": "٢٠٣٠-٠١-٠٥ حليب", "text": "حليب", "date": { "date": "2030-01-05" }, "pinned": false },
+    { "language": "pt-BR", "input": "depois de amanhã Leite", "text": "Leite", "date": { "offset": 2 }, "pinned": false },
+    { "language": "pt-BR", "input": "Terça-feira Leite", "text": "Leite", "date": { "weekday": 2 }, "pinned": false },
+    { "language": "pt-BR", "input": "fixar em 6 dias Leite", "text": "Leite", "date": { "offset": 6 }, "pinned": true },
+    { "language": "id", "input": "besok Susu", "text": "Susu", "date": { "offset": 1 }, "pinned": false },
+    { "language": "id", "input": "Jum'at Susu", "text": "Susu", "date": { "weekday": 5 }, "pinned": false },
+    { "language": "id", "input": "sematkan lusa Susu", "text": "Susu", "date": { "offset": 2 }, "pinned": true }
+  ],
+  "taskEdits": [
+    {
+      "name": "日付だけの入力は本文を残して日付を変える",
+      "language": "ja",
+      "current": { "text": "牛乳", "date": "2030-01-01", "pinned": false },
+      "input": "2030-05-05",
+      "text": "牛乳",
+      "date": "2030-05-05",
+      "pinned": false
+    },
+    {
+      "name": "ピンだけの入力は本文を残してピン留めする",
+      "language": "ja",
+      "current": { "text": "牛乳", "date": "2030-01-01", "pinned": false },
+      "input": "ピン",
+      "text": "牛乳",
+      "date": "2030-01-01",
+      "pinned": true
+    },
+    {
+      "name": "prefix がなくてもピンと日付は外れない",
+      "language": "ja",
+      "current": { "text": "牛乳", "date": "2030-01-01", "pinned": true },
+      "input": "豆乳",
+      "text": "豆乳",
+      "date": "2030-01-01",
+      "pinned": true
+    },
+    {
+      "name": "空の入力は本文を空にする",
+      "language": "ja",
+      "current": { "text": "牛乳", "date": "2030-01-01", "pinned": true },
+      "input": "  ",
+      "text": "",
+      "date": "2030-01-01",
+      "pinned": true
+    }
+  ],
+  "sheetInputs": [
+    {
+      "name": "追加: 本文の日付をシートの日付より優先する",
+      "language": "ja",
+      "current": null,
+      "input": "2030-05-05 牛乳",
+      "date": "2030-01-01",
+      "pinned": false,
+      "expected": { "text": "牛乳", "date": "2030-05-05", "pinned": false }
+    },
+    {
+      "name": "追加: 解析できなければシートの指定を使う",
+      "language": "ja",
+      "current": null,
+      "input": "牛乳",
+      "date": "2030-01-01",
+      "pinned": true,
+      "expected": { "text": "牛乳", "date": "2030-01-01", "pinned": true }
+    },
+    {
+      "name": "編集: 本文を変えていなければ解析しない",
+      "language": "ja",
+      "current": { "text": "2030-05-05 牛乳", "date": "", "pinned": false },
+      "input": "2030-05-05 牛乳",
+      "date": "2030-01-01",
+      "pinned": false,
+      "expected": { "text": "2030-05-05 牛乳", "date": "2030-01-01", "pinned": false }
+    }
+  ],
+  "assignOrders": [
+    { "name": "空", "orders": [], "expected": [] },
+    { "name": "昇順なら書き換えない", "orders": [1, 2.5, 7], "expected": [1, 2.5, 7] },
+    { "name": "先頭へ移動", "orders": [3, 1, 2], "expected": [0, 1, 2] },
+    { "name": "末尾へ移動", "orders": [2, 3, 1], "expected": [2, 3, 4] },
+    { "name": "中間へ移動", "orders": [1, 4, 2, 3], "expected": [1, 1.5, 2, 3] },
+    { "name": "同じ order は後ろを離す", "orders": [1, 1], "expected": [0, 1] },
+    { "name": "負の order", "orders": [-5, -10, 0], "expected": [-11, -10, 0] },
+    {
+      "name": "小数の精度が足りなければ連番へ戻す",
+      "orders": [1, 5, 1.0000000000000002],
+      "expected": [1, 2, 3]
+    }
+  ],
+  "histories": [
+    { "name": "先頭へ追加", "text": "牛乳", "old": null, "history": ["卵"], "expected": ["牛乳", "卵"] },
+    { "name": "大文字小文字だけ違う重複を除く", "text": "Milk", "old": null, "history": ["milk", "卵"], "expected": ["Milk", "卵"] },
+    { "name": "編集前の本文を除く", "text": "豆乳", "old": "牛乳", "history": ["牛乳", "卵"], "expected": ["豆乳", "卵"] },
+    { "name": "空なら変えない", "text": "  ", "old": null, "history": ["卵"], "expected": ["卵"] }
+  ],
+  "heldPositions": [
+    { "name": "保持なし", "ids": ["a", "b", "c"], "held": {}, "expected": ["a", "b", "c"] },
+    { "name": "末尾へ移った task を元の位置に保つ", "ids": ["b", "c", "a"], "held": { "a": 0 }, "expected": ["a", "b", "c"] },
+    { "name": "2 件", "ids": ["c", "a", "b"], "held": { "a": 0, "b": 1 }, "expected": ["a", "b", "c"] },
+    { "name": "範囲外は末尾、存在しない ID は無視", "ids": ["a", "b"], "held": { "a": 9, "x": 0 }, "expected": ["b", "a"] }
+  ]
+}

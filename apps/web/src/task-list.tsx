@@ -816,6 +816,10 @@ function TaskListCardComponent({
   const [addTaskError, setAddTaskError] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyHighlightIndex, setHistoryHighlightIndex] = useState(-1);
+  const highlightedHistoryRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    highlightedHistoryRef.current?.scrollIntoView({ block: "nearest" });
+  }, [historyHighlightIndex]);
   const [deleteCompletedPending, setDeleteCompletedPending] = useState(false);
   const [showDeleteCompletedConfirm, setShowDeleteCompletedConfirm] =
     useState(false);
@@ -1402,6 +1406,11 @@ function TaskListCardComponent({
                             key={text}
                             id={`${historyListId}-${index}`}
                             role="option"
+                            ref={
+                              index === historyHighlightIndex
+                                ? highlightedHistoryRef
+                                : undefined
+                            }
                             aria-selected={index === historyHighlightIndex}
                             onMouseDown={(event) => event.preventDefault()}
                             onClick={() => addNewTask(text, newTaskText)}

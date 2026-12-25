@@ -34,8 +34,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // 再生成（回転・プロセス復帰）で消費済みの Intent を再実行しない
-        pendingDeepLink = if (savedInstanceState == null) parseDeepLink(intent) else null
+        // 再生成（回転・プロセス復帰）や履歴からの起動で消費済みの Intent を再実行しない
+        val isLaunchedFromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        pendingDeepLink = if (savedInstanceState == null && !isLaunchedFromHistory) parseDeepLink(intent) else null
 
         FirebaseApp.initializeApp(this)
         configureFirestore()

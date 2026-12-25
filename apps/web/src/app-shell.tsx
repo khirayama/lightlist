@@ -58,6 +58,7 @@ import {
   TodayDate,
   leavePage,
   buildDndAccessibility,
+  getDialogHistoryDepth,
   getStringId,
   resolveTaskListBackground,
   useDocumentTitle,
@@ -953,6 +954,7 @@ function AppShellContent() {
       route: KnownAppHashRoute,
       mode: "push" | "replace",
       historyDepthOverride?: number,
+      sheetDepth?: number,
     ) => {
       const currentHistoryDepth = getAppHistoryDepth(window.history.state);
       const nextHistoryDepth =
@@ -980,6 +982,7 @@ function AppShellContent() {
         window.history.state,
         null,
         nextHistoryDepth,
+        sheetDepth,
       );
       if (mode === "push") {
         window.history.pushState(nextState, "", toAppUrl(route));
@@ -1001,6 +1004,17 @@ function AppShellContent() {
         isWideLayout ? "replace" : mode,
       ),
     [isWideLayout, setViewState],
+  );
+  // 削除されたリストの sheet が閉じるときに取り除く履歴の段を残す
+  const replaceMissingTaskList = useCallback(
+    (taskListId: string) =>
+      setViewState(
+        { view: "detail", taskListId },
+        "replace",
+        undefined,
+        getDialogHistoryDepth(window.history.state),
+      ),
+    [setViewState],
   );
   // wide layout は画面を横に並べるため履歴を積まず、compact だけ戻る操作の段を作る
   const openView = useCallback(
@@ -1213,7 +1227,7 @@ function AppShellContent() {
     );
     const nextTaskListId = remainingLists[0]?.id ?? null;
     if (nextTaskListId) {
-      openTaskList(nextTaskListId);
+      replaceMissingTaskList(nextTaskListId);
       return;
     }
 
@@ -1265,14 +1279,14 @@ function AppShellContent() {
       return;
     }
 
-    openTaskList(firstTaskListId);
+    replaceMissingTaskList(firstTaskListId);
   }, [
     awaitingTaskListId,
     currentView,
     firstTaskListId,
     hasResolvedTaskLists,
     hasTaskLists,
-    openTaskList,
+    replaceMissingTaskList,
     selectedTaskList,
     selectedTaskListId,
     showTaskListsRoot,

@@ -60,10 +60,11 @@ export const buildAppHistoryState = (
   typeof currentState.lightlistAppHistoryDepth === "number"
     ? currentState.lightlistAppHistoryDepth
     : 0,
+  sheetDepth = 0,
 ): Record<string, unknown> => ({
   ...(isRecord(currentState) ? currentState : {}),
   lightlistMobileStackInitialized: true,
-  lightlistSheetDepth: 0,
+  lightlistSheetDepth: sheetDepth,
   lightlistAppView: route.view,
   lightlistAppHistoryDepth: historyDepth,
   lightlistTaskListId: route.view === "detail" ? route.taskListId : null,

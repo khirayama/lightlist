@@ -601,7 +601,7 @@ export const leavePage = (url: string) => {
   if (!isDialogHistoryTraversing) window.location.replace(url);
 };
 
-const getDialogHistoryDepth = (state: unknown): number => {
+export const getDialogHistoryDepth = (state: unknown): number => {
   const depth = isRecord(state) ? state.lightlistSheetDepth : undefined;
   return typeof depth === "number" && Number.isInteger(depth) && depth > 0
     ? depth

@@ -1576,9 +1576,11 @@ export function TodayDate() {
   );
 }
 
-export const CalendarDotColorsContext = createContext<
-  Record<string, Array<string | null>>
->({});
+export type CalendarDotColors = Record<string, Array<string | null>>;
+
+export const NO_CALENDAR_DOT_COLORS: CalendarDotColors = {};
+
+export const CalendarDotColorsContext = createContext(NO_CALENDAR_DOT_COLORS);
 
 function CalendarDotDayButton(props: DayButtonProps) {
   const dotColorsByDate = useContext(CalendarDotColorsContext);
@@ -1611,16 +1613,6 @@ function CalendarDotDayButton(props: DayButtonProps) {
 }
 
 export const CALENDAR_DOT_COMPONENTS = { DayButton: CalendarDotDayButton };
-
-export type CalendarMonthMarks = {
-  dates: Date[];
-  dotColors: Record<string, Array<string | null>>;
-};
-
-export const EMPTY_CALENDAR_MONTH_MARKS: CalendarMonthMarks = {
-  dates: [],
-  dotColors: {},
-};
 
 export function SwitchTrack({ checked }: { checked: boolean }) {
   return (

@@ -38,9 +38,9 @@ import {
   CALENDAR_DOT_COMPONENTS,
   Calendar,
   CalendarDotColorsContext,
-  type CalendarMonthMarks,
+  type CalendarDotColors,
   Dialog,
-  EMPTY_CALENDAR_MONTH_MARKS,
+  NO_CALENDAR_DOT_COLORS,
   formatMonthKey,
   getTaskDateFormatter,
   useRetainedWhileClosing,
@@ -561,18 +561,14 @@ export function CalendarScreen({
   ]);
 
   // 月ごとに、タスクのある日付と日付ごとのリスト色（最大 3 色）を集計する
-  const calendarMarksByMonth = useMemo(() => {
-    const byMonth: Record<string, CalendarMonthMarks> = {};
+  const calendarDotColorsByMonth = useMemo(() => {
+    const byMonth: Record<string, CalendarDotColors> = {};
     for (const task of datedTasks) {
       if (!task.dateValue) continue;
-      const month = (byMonth[formatMonthKey(task.dateValue)] ??= {
-        dates: [],
-        dotColors: {},
-      });
-      const colors = month.dotColors[task.dateKey];
+      const dotColors = (byMonth[formatMonthKey(task.dateValue)] ??= {});
+      const colors = dotColors[task.dateKey];
       if (!colors) {
-        month.dates.push(task.dateValue);
-        month.dotColors[task.dateKey] = [task.taskListBackground];
+        dotColors[task.dateKey] = [task.taskListBackground];
       } else if (
         colors.length < 3 &&
         !colors.includes(task.taskListBackground)
@@ -700,8 +696,8 @@ export function CalendarScreen({
     }
     scrollToTaskForDateKey(dateKey, tasksInMonth);
   };
-  const calendarMarks =
-    calendarMarksByMonth[displayedMonthKey] ?? EMPTY_CALENDAR_MONTH_MARKS;
+  const calendarDotColors =
+    calendarDotColorsByMonth[displayedMonthKey] ?? NO_CALENDAR_DOT_COLORS;
 
   const renderCalendarTask = (task: DatedTask, showDate: boolean) => {
     const taskId = getDatedTaskId(task);
@@ -757,9 +753,7 @@ export function CalendarScreen({
               ref={calendarAsideRef}
               className="ll-calendar-layout-aside ll-w-full"
             >
-              <CalendarDotColorsContext.Provider
-                value={calendarMarks.dotColors}
-              >
+              <CalendarDotColorsContext.Provider value={calendarDotColors}>
                 <Calendar
                   className="ll-w-full"
                   mode="single"
@@ -772,7 +766,6 @@ export function CalendarScreen({
                     setDisplayedMonth(newMonth);
                     setSelectedCalendarDate(undefined);
                   }}
-                  modifiers={{ hasTask: calendarMarks.dates }}
                   components={CALENDAR_DOT_COMPONENTS}
                   dotLabel={t("a11y.hasTasks")}
                 />

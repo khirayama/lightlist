@@ -195,11 +195,11 @@ fun rememberIsOnline(): Boolean {
             isOnline = checkOnline()
             val callback = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
-                    mainHandler.post { isOnline = checkOnline() }
+                    mainHandler.post { isOnline = true }
                 }
 
                 override fun onLost(network: Network) {
-                    mainHandler.post { isOnline = checkOnline() }
+                    mainHandler.post { isOnline = false }
                 }
             }
             manager.registerDefaultNetworkCallback(callback)

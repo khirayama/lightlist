@@ -1142,11 +1142,7 @@ export async function generateShareCode(taskListId: string): Promise<string> {
             shareCode: nextShareCode,
             updatedAt: Date.now(),
           });
-          await batch.commit();
-          return {
-            committed: Promise.resolve(),
-            result: nextShareCode,
-          };
+          return { committed: batch.commit(), result: nextShareCode };
         } catch (error) {
           if (isAbortError(error) && attempt + 1 < MAX_SHARE_CODE_ATTEMPTS) {
             continue;
@@ -1156,6 +1152,7 @@ export async function generateShareCode(taskListId: string): Promise<string> {
       }
       throw new Error("Failed to generate share code");
     },
+    { waitForCommit: true },
   );
   if (!shareCode) throw new Error("Failed to generate share code");
   return shareCode;

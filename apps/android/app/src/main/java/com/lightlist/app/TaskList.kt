@@ -986,7 +986,7 @@ fun TaskListDetailContent(
         var wasImeVisible = imeInsets.getBottom(density) > 0
         snapshotFlow { imeInsets.getBottom(density) > 0 }
             .collectLatest { isImeVisible ->
-                if (wasImeVisible && !isImeVisible) {
+                if (wasImeVisible && !isImeVisible && (isNewTaskInputFocused || editingTaskId != null)) {
                     focusManager.clearFocus(force = true)
                 }
                 wasImeVisible = isImeVisible

@@ -590,7 +590,8 @@ export function ReminderSheetContent({
   requestNotifications?: () => void;
 }) {
   const { t } = useTranslation();
-  const { taskLists } = useTaskListIndexState();
+  const { taskLists, taskListOrderStatus, taskListDocsStatus } =
+    useTaskListIndexState();
   const initialDate =
     parseTaskDateValue(reminder?.date ?? draft?.date) ?? new Date();
   const initialPreset = reminder
@@ -619,10 +620,15 @@ export function ReminderSheetContent({
   const [interval, setRepeatInterval] = useState(initialCustom.interval);
   const [weekdays, setWeekdays] = useState(initialCustom.weekdays);
   const [monthlyBy, setMonthlyBy] = useState(initialCustom.monthlyBy);
-  const [taskListId, setTaskListId] = useState(
-    taskLists.find((taskList) => taskList.id === reminder?.taskListId)?.id ??
-      "",
+  const [selectedTaskListId, setTaskListId] = useState(
+    reminder?.taskListId ?? "",
   );
+  const taskListId =
+    taskListOrderStatus !== "ready" ||
+    taskListDocsStatus !== "ready" ||
+    taskLists.some((taskList) => taskList.id === selectedTaskListId)
+      ? selectedTaskListId
+      : "";
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const title = reminder ? t("reminders.edit") : t("reminders.add");
   const repeat = useMemo<ReminderRepeat>(

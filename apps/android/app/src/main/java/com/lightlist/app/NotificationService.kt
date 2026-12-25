@@ -240,6 +240,7 @@ class LightlistMessagingService : FirebaseMessagingService() {
             .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle(notification.title ?: getString(R.string.app_name))
             .setContentText(notification.body.orEmpty())
+            .setStyle(NotificationCompat.BigTextStyle().bigText(notification.body.orEmpty()))
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)

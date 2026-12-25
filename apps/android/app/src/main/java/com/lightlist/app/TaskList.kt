@@ -130,6 +130,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.layout.HorizontalAlignmentLine
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import java.util.Locale
@@ -137,6 +138,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.DpOffset
@@ -515,6 +517,8 @@ private fun TaskListIndicator(
     }
 }
 
+private val TaskFirstLineCenter = HorizontalAlignmentLine(::minOf)
+
 @Composable
 private fun TaskListRow(
     modifier: Modifier = Modifier,
@@ -602,18 +606,22 @@ private fun TaskListRow(
     )
     val completionInteractionSource = remember { MutableInteractionSource() }
     val completionPressScale = rememberPressScale(completionInteractionSource, pressedScale = 0.78f)
+    val taskTextLineHeight = with(LocalDensity.current) {
+        taskTextStyle.fontSize.toDp() * (taskTextStyle.lineHeight.value / taskTextStyle.fontSize.value)
+    }
+    val taskTextVerticalPadding = ((TaskListDetailMetrics.controlSize - taskTextLineHeight) / 2).coerceAtLeast(0.dp)
 
     Row(
         modifier = modifier
             .bleed(start = TaskListDetailMetrics.rowBleed, end = TaskListDetailMetrics.rowBleed)
             .fillMaxWidth()
             .then(rowModifier)
-            .padding(vertical = TaskListDetailMetrics.rowVerticalPadding),
-        verticalAlignment = if (displayDate != null) Alignment.Bottom else Alignment.CenterVertically
+            .padding(vertical = TaskListDetailMetrics.rowVerticalPadding)
     ) {
         if (allowTaskEditing) {
             Box(
                 modifier = Modifier
+                    .alignBy { it.measuredHeight / 2 }
                     .zIndex(1f)
                     .bleed(end = TaskListDetailMetrics.handleHitOverlap)
                     .size(
@@ -654,6 +662,7 @@ private fun TaskListRow(
         }
         Box(
             modifier = Modifier
+                .alignBy { it.measuredHeight / 2 }
                 .bleed(end = TaskListDetailMetrics.completionOverlap)
                 .size(TaskListDetailMetrics.controlSize)
                 .semantics {
@@ -689,7 +698,7 @@ private fun TaskListRow(
                 )
             }
         }
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f).alignBy(TaskFirstLineCenter)) {
             if (displayDate != null) {
                 Box(
                     modifier = Modifier
@@ -710,7 +719,13 @@ private fun TaskListRow(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = TaskListDetailMetrics.controlSize)
+                    .layout { measurable, constraints ->
+                        val placeable = measurable.measure(constraints)
+                        val center = maxOf(TaskListDetailMetrics.controlSize, taskTextLineHeight) / 2
+                        layout(placeable.width, placeable.height, mapOf(TaskFirstLineCenter to center.roundToPx())) {
+                            placeable.place(0, 0)
+                        }
+                    }
                     .then(
                         if (isEditing) {
                             Modifier
@@ -735,8 +750,8 @@ private fun TaskListRow(
                                     }
                                 )
                         }
-                    ),
-                contentAlignment = Alignment.CenterStart
+                    )
+                    .padding(vertical = taskTextVerticalPadding)
             ) {
                 val textWeight = if (task.pinned && !task.completed) FontWeight.Bold else FontWeight.Medium
                 if (isEditing) {
@@ -818,6 +833,7 @@ private fun TaskListRow(
             val actionScale = rememberPressScale(actionInteractionSource, pressedScale = 0.94f)
             Box(
                 modifier = Modifier
+                    .alignBy { it.measuredHeight / 2 }
                     .size(TaskListDetailMetrics.controlSize)
                     .graphicsLayer {
                         scaleX = actionScale

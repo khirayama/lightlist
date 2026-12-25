@@ -592,7 +592,11 @@ func nextTaskWeekdayOffset(targetDay: Int, currentDay: Int) -> Int {
 }
 
 func makeTaskOffsetDate(_ offset: Int) -> Date? {
-    currentGregorianCalendar().date(byAdding: .day, value: offset, to: Date())
+    let calendar = currentGregorianCalendar()
+    guard let date = calendar.date(byAdding: .day, value: offset, to: Date()) else { return nil }
+    let components = calendar.dateComponents([.era, .year], from: date)
+    guard components.era == 1, let year = components.year, year <= 9999 else { return nil }
+    return date
 }
 
 private func resolveTaskDate(from source: String, patterns: [TaskDatePattern]) -> (date: Date, matchedLength: Int)? {

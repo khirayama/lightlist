@@ -478,10 +478,12 @@ export function AppStateProvider({
     );
 
     let settingsExisted = false;
+    let failed = false;
     const listener = listenWithRetry({
       source: "settings",
       onFailure: () => {
         markStartupLive("settings");
+        failed = true;
         setSettingsState((current) => ({
           settings: current.settings,
           settingsStatus: "error",
@@ -514,26 +516,30 @@ export function AppStateProvider({
                 autoSort:
                   optimisticAutoSortRef.current ?? nextSettings.autoSort,
               };
+              const isServerConfirmed = isServerSnapshot(snapshot);
+              if (isServerConfirmed) {
+                listener.markHealthy();
+                failed = false;
+              }
+              const settingsStatus = failed ? "error" : "ready";
               setSettingsState((current) =>
-                current.settingsStatus === "ready" &&
+                current.settingsStatus === settingsStatus &&
                 current.settings &&
                 isShallowEqual(current.settings, settings)
                   ? current
-                  : { settings, settingsStatus: "ready" },
+                  : { settings, settingsStatus },
               );
-              if (isServerSnapshot(snapshot)) {
-                listener.markHealthy();
-                if (
-                  !snapshot.exists() &&
-                  getAuthInstance().currentUser?.uid === activeUid
-                ) {
-                  void ensureInitialUserData(
-                    activeUid,
-                    normalizeLanguage(i18next.language),
-                  ).catch((error: unknown) => {
-                    logException("initial_user_data", error);
-                  });
-                }
+              if (
+                isServerConfirmed &&
+                !snapshot.exists() &&
+                getAuthInstance().currentUser?.uid === activeUid
+              ) {
+                void ensureInitialUserData(
+                  activeUid,
+                  normalizeLanguage(i18next.language),
+                ).catch((error: unknown) => {
+                  logException("initial_user_data", error);
+                });
               }
             } catch (error) {
               reportError("settings_decode", error);
@@ -566,6 +572,7 @@ export function AppStateProvider({
       dispatchTaskLists({ type: "reset", taskListOrderStatus: "loading" });
     }
 
+    let failed = false;
     const markOrderError = () =>
       dispatchTaskLists({
         type: "setTaskListOrder",
@@ -576,6 +583,7 @@ export function AppStateProvider({
       source: "task_list_order",
       onFailure: () => {
         markStartupLive("taskListOrder");
+        failed = true;
         markOrderError();
       },
       subscribe: (onError) =>
@@ -585,16 +593,18 @@ export function AppStateProvider({
           (snapshot) => {
             markStartupLive("taskListOrder");
             try {
-              dispatchTaskLists({
-                type: "setTaskListOrder",
-                taskListOrder: snapshot.exists()
-                  ? assertTaskListOrderStore(snapshot.data())
-                  : null,
-                taskListOrderStatus: "ready",
-              });
+              const taskListOrder = snapshot.exists()
+                ? assertTaskListOrderStore(snapshot.data())
+                : null;
               if (isServerSnapshot(snapshot)) {
                 listener.markHealthy();
+                failed = false;
               }
+              dispatchTaskLists({
+                type: "setTaskListOrder",
+                taskListOrder,
+                taskListOrderStatus: failed ? "error" : "ready",
+              });
             } catch (error) {
               reportError("task_list_order_decode", error);
               markOrderError();

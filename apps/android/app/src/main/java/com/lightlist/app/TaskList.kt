@@ -577,7 +577,9 @@ private fun TaskListRow(
             .alpha(rowAlpha)
     }
 
-    val hasDate = task.date.isNotBlank()
+    val displayDate = remember(task.date, languageTag) {
+        task.date.takeIf { it.isNotBlank() }?.let { formatDateForLocale(it, languageTag, "MMM d EEE") }
+    }
     val mutedIcon = mutedIconColor()
     val completionFillColor by animateColorAsState(
         targetValue = if (task.completed) mutedIconColor() else Color.Transparent,
@@ -607,7 +609,7 @@ private fun TaskListRow(
             .fillMaxWidth()
             .then(rowModifier)
             .padding(vertical = TaskListDetailMetrics.rowVerticalPadding),
-        verticalAlignment = if (hasDate) Alignment.Bottom else Alignment.CenterVertically
+        verticalAlignment = if (displayDate != null) Alignment.Bottom else Alignment.CenterVertically
     ) {
         if (allowTaskEditing) {
             Box(
@@ -655,9 +657,7 @@ private fun TaskListRow(
                 .bleed(end = TaskListDetailMetrics.completionOverlap)
                 .size(TaskListDetailMetrics.controlSize)
                 .semantics {
-                    contentDescription = task.text.ifBlank {
-                        t.t(if (task.completed) "a11y.markIncomplete" else "a11y.markComplete")
-                    }
+                    contentDescription = task.text.ifBlank { displayDate ?: t.t("pages.tasklist.noDate") }
                     role = Role.Checkbox
                     toggleableState = ToggleableState(task.completed)
                 }
@@ -690,10 +690,7 @@ private fun TaskListRow(
             }
         }
         Column(modifier = Modifier.weight(1f)) {
-            if (hasDate) {
-                val displayDate = remember(task.date, languageTag) {
-                    formatDateForLocale(task.date, languageTag, "MMM d EEE")
-                }
+            if (displayDate != null) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()

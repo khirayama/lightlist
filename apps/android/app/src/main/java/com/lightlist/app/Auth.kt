@@ -425,14 +425,15 @@ private fun rememberSharedTaskListPreviewState(
                         uiState = uiState.copy(taskList = null, isLoading = false, errorKey = "pages.sharecode.notFound")
                         return@addSnapshotListener
                     }
-                    val record = if (isAdded) {
-                        if (snapshot.metadata.isServerConfirmed) {
-                            scheduleMalformedTaskCleanup(taskListId, malformedTaskIds(snapshot.data.orEmpty()))
-                        }
-                        decodeTaskListRecord(snapshot)
-                    } else {
-                        (snapshot.get("preview") as? Map<*, *>)?.let(::taskListRecordFromMap)
+                    val data = if (isAdded) snapshot.data else snapshot.get("preview") as? Map<*, *>
+                    if (data != null && !isValidTaskListPreview(data)) {
+                        uiState = uiState.copy(taskList = null, isLoading = false, errorKey = "pages.sharecode.error")
+                        return@addSnapshotListener
                     }
+                    if (isAdded && snapshot.metadata.isServerConfirmed) {
+                        scheduleMalformedTaskCleanup(taskListId, malformedTaskIds(snapshot.data.orEmpty()))
+                    }
+                    val record = data?.let(::taskListRecordFromMap)
                     uiState = if (record == null) {
                         uiState.copy(taskList = null, isLoading = true, errorKey = null)
                     } else {

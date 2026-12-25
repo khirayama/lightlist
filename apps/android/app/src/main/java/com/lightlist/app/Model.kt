@@ -137,9 +137,6 @@ fun taskListRecordFromMap(data: Map<*, *>): FirestoreTaskListRecord = FirestoreT
     shareCode = data["shareCode"] as? String
 )
 
-fun decodeTaskListRecord(document: DocumentSnapshot): FirestoreTaskListRecord =
-    taskListRecordFromMap(document.data.orEmpty())
-
 fun settingsRecordFromMap(data: Map<*, *>): FirestoreSettingsRecord = FirestoreSettingsRecord(
     theme = data["theme"] as? String,
     language = data["language"] as? String,
@@ -161,6 +158,11 @@ fun isValidSettingsDocument(data: Map<*, *>): Boolean {
     if (autoSort != null && autoSort !is Boolean) return false
     return true
 }
+
+fun isValidTaskListPreview(data: Map<*, *>): Boolean =
+    listOf("name", "background", "shareCode").all { data[it] == null || data[it] is String } &&
+        (data["tasks"] == null || data["tasks"] is Map<*, *>) &&
+        (data["history"] == null || data["history"] is List<*>)
 
 fun isValidTaskListDocument(id: String, data: Map<String, Any>?): Boolean {
     if (data == null || !isSafeId(id) || data["id"] != id) return false

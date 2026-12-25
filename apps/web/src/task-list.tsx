@@ -415,9 +415,9 @@ function EditTaskListDialog({
     <Dialog
       open={isActive && open}
       onOpenChange={(nextOpen: boolean) => {
-        onActivate?.(taskList.id);
         setOpen(nextOpen);
         if (nextOpen) {
+          onActivate?.(taskList.id);
           setName(taskList.name);
           setBackground(taskList.background);
           setError(null);
@@ -563,9 +563,9 @@ function ShareTaskListDialog({
     <Dialog
       open={isActive && open}
       onOpenChange={(nextOpen: boolean) => {
-        onActivate?.(taskList.id);
         setOpen(nextOpen);
         if (nextOpen) {
+          onActivate?.(taskList.id);
           setShareCode(
             taskList.shareCode ? normalizeShareCode(taskList.shareCode) : null,
           );

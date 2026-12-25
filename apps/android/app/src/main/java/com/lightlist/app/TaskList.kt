@@ -1828,12 +1828,9 @@ fun TaskListDetailContent(
     if (showEditDialog) {
         val canSave = editName.trim().isNotEmpty() && !removingList
         AppSheet(
-            onDismissRequest = {
-                if (!removingList) {
-                    showEditDialog = false
-                }
-            },
-            paneTitle = t.t("taskList.editTitle")
+            onDismissRequest = { showEditDialog = false },
+            paneTitle = t.t("taskList.editTitle"),
+            dismissEnabled = !removingList
         ) {
             AppSheetHeader(
                 title = t.t("taskList.editTitle"),
@@ -1940,8 +1937,9 @@ fun TaskListDetailContent(
             shareCopyRevision = 0
         }
         AppSheet(
-            onDismissRequest = { if (!generatingShareCode && !removingShareCode) showShareDialog = false },
-            paneTitle = t.t("taskList.shareTitle")
+            onDismissRequest = { showShareDialog = false },
+            paneTitle = t.t("taskList.shareTitle"),
+            dismissEnabled = !generatingShareCode && !removingShareCode
         ) {
             AppSheetHeader(
                 title = t.t("taskList.shareTitle"),

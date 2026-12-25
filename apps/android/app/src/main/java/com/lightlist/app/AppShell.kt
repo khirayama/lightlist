@@ -1194,8 +1194,9 @@ private fun TaskListsScreen(
     if (showJoinDialog) {
         val canJoin = joinListInput.trim().isNotEmpty() && !joiningList && isOnline
         AppSheet(
-            onDismissRequest = { if (!joiningList) showJoinDialog = false },
-            paneTitle = t.t("app.joinListTitle")
+            onDismissRequest = { showJoinDialog = false },
+            paneTitle = t.t("app.joinListTitle"),
+            dismissEnabled = !joiningList
         ) {
             AppSheetHeader(
                 title = t.t("app.joinListTitle"),

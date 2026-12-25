@@ -156,6 +156,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -1087,6 +1088,7 @@ fun AppSwitch(
 fun AppSheet(
     onDismissRequest: () -> Unit,
     paneTitle: String,
+    dismissEnabled: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
     AppThemeScope {
@@ -1100,7 +1102,11 @@ fun AppSheet(
         if (windowWidthDp() >= 640.dp) {
             Dialog(
                 onDismissRequest = onDismissRequest,
-                properties = DialogProperties(usePlatformDefaultWidth = false)
+                properties = DialogProperties(
+                    dismissOnBackPress = dismissEnabled,
+                    dismissOnClickOutside = dismissEnabled,
+                    usePlatformDefaultWidth = false
+                )
             ) {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
@@ -1127,6 +1133,11 @@ fun AppSheet(
                 onDismissRequest = onDismissRequest,
                 sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
                 sheetMaxWidth = Dp.Unspecified,
+                sheetGesturesEnabled = dismissEnabled,
+                properties = ModalBottomSheetProperties(
+                    shouldDismissOnBackPress = dismissEnabled,
+                    shouldDismissOnClickOutside = dismissEnabled
+                ),
                 shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
                 containerColor = containerColor,
                 contentColor = MaterialTheme.colorScheme.onSurface,

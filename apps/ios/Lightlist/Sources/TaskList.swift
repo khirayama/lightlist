@@ -1211,7 +1211,7 @@ struct TaskListDetailPage: View {
             } label: {
                 Image(systemName: task.pinned ? "pin.fill" : "calendar")
                     .appIconFont(size: TaskListDetailMetrics.trailingDateIconSize, weight: .medium)
-                    .foregroundStyle(task.pinned ? Color.primary : mutedIconColor)
+                    .foregroundStyle(mutedIconColor)
                     .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                     .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: task.pinned)
                     .frame(width: TaskListDetailMetrics.trailingDateButtonWidth, height: TaskListDetailMetrics.trailingDateButtonHeight)

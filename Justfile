@@ -26,6 +26,12 @@ check:
   just ios check
   just android check
 
+test:
+  just web test
+  just firebase test
+  just ios test
+  just android test
+
 audit:
   #!/usr/bin/env zsh
   audit_status=0
@@ -42,6 +48,7 @@ release track='alpha':
   just ios preflight
   just android preflight
   just audit
+  just test
   just ios bump
   just android bump
   just firebase build

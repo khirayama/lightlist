@@ -5,7 +5,7 @@
 - 回答・説明は日本語で記述する。コミットメッセージは英語の件名（命令形）で書き、既存の履歴に合わせる。
 - 小さな変更を段階的に進め、各段階で達成を確認する。
 - `context7`（ライブラリ仕様）と `serena`（シンボル検索・編集）を使い、推測ではなく実装事実を根拠に判断する。
-- コメント追加・テスト追加・後方互換性の考慮は不要。
+- コメント追加・後方互換性の考慮は不要。テストは `just test`（`docs/testing.md`）が配信の条件なので、挙動を変えたら対応するテストも揃える。
 - 実装はシンプルに保ち、正常系と主要エラー処理に集中する。不要な抽象化・分割・冗長コードを作らず、TypeScript は `any` / `unknown` を避けて厳密に型付けする。
 - shell command は `rtk <command>` を先頭に付ける（Codex は `~/.codex/RTK.md` に従う）。
 - 明示指示がない限りコミットしない。
@@ -27,7 +27,7 @@
 | `apps/ios` | SwiftUI（iOS 17+）、XcodeGen `project.yml` | `Lightlist/Sources/`（`LightlistApp.swift` + ドメイン別ファイル） |
 | `apps/android` | Kotlin + Compose + Gradle | `app/src/main/java/com/lightlist/app/`（`MainActivity.kt` + ドメイン別ファイル） |
 | `firebase/` | `firebase.json` / `firebase.billing.json` / `.firebaserc` / Rules / indexes / `functions/`（通知・共有プレビュー・MCP）/ `functions-billing/`（課金停止） | Firebase CLI は `--config` の設定ファイル位置を基準に相対パスを解決する |
-| `shared/` | `locales/locales.json`（文言の唯一の正本）、`assets/`（フォント `gen-interface-jp`・ロゴ `brand/logo.svg`。Web は `apps/web/public/brand/logo.svg` に同じものを置く）、`licenses/manual-licenses.json` | |
+| `shared/` | `locales/locales.json`（文言の唯一の正本）、`test-vectors/`（全プラットフォームのテストが読む入力と期待値）、`assets/`（フォント `gen-interface-jp`・ロゴ `brand/logo.svg`。Web は `apps/web/public/brand/logo.svg` に同じものを置く）、`licenses/manual-licenses.json` | |
 | `scripts/` | 3 プラットフォーム横断の開発ツール | `audit-osv.mjs`（native 依存の OSV 照合）、`generate-store-screenshots.mjs`（配信用画像）。1 つの app だけが使うスクリプトは `apps/<app>/scripts/` に置く |
 
 - 実装はドメイン（責務）単位のファイルに分ける。目安は 1 ファイル 2,000 行以下で、1 コンポーネント 1 ファイルや汎用 util ファイルのような細分化はしない。依存は下位から上位への一方向にし、循環させない。
@@ -72,7 +72,7 @@ Web（`apps/web/src/`）をアプリ仕様の正とし、iOS / Android は同じ
 
 ### Functions
 
-- task の並び順・`order` 採番・内容判定・日付検証は Web `model.ts`（task 操作は `sync.ts`）が正本で、MCP とリマインダーのタスク追加用に `firebase/functions/src/tasks.ts` へ同じ規則を複製している。変えるときは両方を揃える。`order` の割り当て（`assignTaskOrders`）は iOS / Android の `Model` にも同じ規則があるため、4 か所を揃える。
+- task の並び順・`order` 採番・内容判定・日付検証は Web `model.ts`（task 操作は `sync.ts`）が正本で、MCP とリマインダーのタスク追加用に `firebase/functions/src/tasks.ts` へ同じ規則を複製している。変えるときは両方を揃える。複製している規則は `shared/test-vectors/` で一致を確かめるため、変えるときはベクタも更新する。`order` の割り当て（`assignTaskOrders`）は iOS / Android の `Model` にも同じ規則があるため、4 か所を揃える。
 - リマインダーの繰り返しの規則（`docs/reminders.md`）は、次回の配信時刻を `firebase/functions/src/reminders.ts` が、編集 sheet の通知日のドットを 3 プラットフォームが同じ規則で計算している。変えるときは 4 か所を揃える。
 - Functions は応答後の CPU が保証されないため、通知などの後処理は応答前に await する。
 - ユーザー入力の key で object を引くときは `Object.hasOwn`、field path には `FieldPath` を使う。
@@ -101,6 +101,7 @@ Web（`apps/web/src/`）をアプリ仕様の正とし、iOS / Android は同じ
 | 静的検査 | `lint`（前処理 + eslint / tsc / knip） | `lint`（swift-format `--strict`） | `lint`（`lintDebug`） | — |
 | ビルド | `build`（production） | `build` / `build-release`（simulator） | `build` / `build-release`（内部確認用 APK） | `build`（両 codebase） |
 | ローカル検証 | `check` = `lint` + `build` | `check` = `lint` + `build` + `build-release` | `check` = `lint` + `build` | `build` |
+| 自動テスト | `test` = `unit` + `e2e` | `test`（専用 simulator） | `test`（専用 emulator） | `test`（Rules + Functions） |
 | 提出物の作成と検証 | — | `archive`（IPA）→ `verify` | `bundle`（AAB）→ `verify` | — |
 | 配信 | `deploy`（`wrangler deploy`） | `upload`（App Store Connect） | `upload [track] [status]`（Play） | `deploy [dev\|prod]`、`deploy-billing` |
 | 配信前の設定確認 | `preflight`（本番 env） | `preflight`（ASC API key） | `preflight`（upload key・service account） | — |
@@ -111,8 +112,8 @@ Web（`apps/web/src/`）をアプリ仕様の正とし、iOS / Android は同じ
 | recipe | 内容 |
 | --- | --- |
 | `just dev` | dev へ Firebase を配信した後、`just firebase dev` と `just web dev` を同時に起動 |
-| `just check` / `just audit` | 全 module の `check` / `audit` |
-| `just release [track]` | 事前チェック（各 `preflight`）・依存監査 → iOS / Android の版数 +1 → 全成果物の作成と検証 → Firebase dev → prod → Web → `/mcp` の 401 確認 → iOS は TestFlight のグループへ配布（外部グループは Beta App Review へ提出）、Android は Play の closed testing（既定 track `alpha`）へ公開。App Store 審査提出と Play の production 公開は含まない（`docs/deployment.md`） |
+| `just check` / `just test` / `just audit` | 全 module の `check` / `test` / `audit` |
+| `just release [track]` | 事前チェック（各 `preflight`）・依存監査・自動テスト → iOS / Android の版数 +1 → 全成果物の作成と検証 → Firebase dev → prod → Web → `/mcp` の 401 確認 → iOS は TestFlight のグループへ配布（外部グループは Beta App Review へ提出）、Android は Play の closed testing（既定 track `alpha`）へ公開。App Store 審査提出と Play の production 公開は含まない（`docs/deployment.md`） |
 | `just screenshots <target>` | 配信用スクリーンショットの生成（`docs/screenshots.md`） |
 
 - web / firebase の recipe は fnm があれば各ディレクトリの `.node-version` に切り替える（既定の Node.js のままだと `EBADDEVENGINES`）。`scripts/` の Node.js スクリプトは標準モジュールだけなので PATH の `node` で実行する。Node.js / npm の版と install script の承認手順は `docs/development.md`。
@@ -122,4 +123,4 @@ Web（`apps/web/src/`）をアプリ仕様の正とし、iOS / Android は同じ
 
 1. 無駄な変数・関数・分割がないか見直す。
 2. `docs/` と、恒久的な知見があれば `AGENTS.md` を更新する。
-3. 変更した module ごとに検証する（ビルドは重いので 1 つずつ実行する）: `just web format && just web check`、`just ios format && just ios check`、`just android check`、`just firebase build`。
+3. 変更した module ごとに検証する（ビルドは重いので 1 つずつ実行する）: `just web format && just web check`、`just ios format && just ios check`、`just android check`、`just firebase build`。挙動を変えたら同じ module の `just <module> test` も実行する。

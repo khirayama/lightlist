@@ -35,13 +35,14 @@ Web の dev server（`just web dev`。`just dev` からも起動される）は�
 | `just android check` | Android lint、debug APK build |
 | `just firebase build` | 通知 Functions と課金停止 Functions の TypeScript build |
 | `just check` | 上の 4 つを順に実行 |
+| `just test` | 全モジュールの自動テスト（[testing.md](./testing.md)）。個別には `just web test` など |
 | `just web audit` / `just firebase audit` | Web（開発用依存を含む）と両 Functions の npm 監査 |
 | `just ios audit` / `just android audit` | iOS の SwiftPM、Android の Maven 依存の OSV 照合 |
 | `just audit` | 上の 4 つをすべて実行し、1 つでも失敗すれば非ゼロで終了 |
 
 Web の整形は `just web format` を使う。生成された locale・license とローカル agent 設定は整形対象から除外する。
 
-`apps/web` の `npm run lint` / `npm run build` を直接実行しても同じ検証になる。CI 品質ゲートは設けず、変更対象のローカル検証を必須とする。
+`apps/web` の `npm run lint` / `npm run build` を直接実行しても同じ検証になる。CI 品質ゲートは設けず、変更対象のローカル検証を必須とする。`just release` は `just test` が通らなければ配信しない。
 
 ## 脆弱性の判定
 

@@ -63,7 +63,7 @@ Web は `apps/web` をアプリケーション実装の正とし、Cloudflare Wo
 ## リリース
 
 - リポジトリルートで `just release [track]` を実行する。`main` ブランチであることを確認し（未コミット・未 push の変更があっても作業ツリーの内容をそのまま配信する）、次の順に実行して、途中で失敗したら以降を実行しない。
-  1. 事前チェック（`just web preflight`: `.env.production.local` が本番 project、`just ios preflight`: ASC API key の設定とファイル・TestFlight の配布先グループ、`just android preflight`: upload key・alias・Play service account の設定とファイル）と依存監査（`just audit`）。署名そのものは 3 の archive / bundle が検証する
+  1. 事前チェック（`just web preflight`: `.env.production.local` が本番 project、`just ios preflight`: ASC API key の設定とファイル・TestFlight の配布先グループ、`just android preflight`: upload key・alias・Play service account の設定とファイル）と依存監査（`just audit`）、自動テスト（`just test`。[testing.md](./testing.md)）。署名そのものは 3 の archive / bundle が検証する
   2. 版数を 1 つ上げる（`just ios bump`: `CURRENT_PROJECT_VERSION`、`just android bump`: `LIGHTLIST_VERSION_CODE`。失敗して再実行しても飛び番になるだけで問題ない）
   3. 全成果物の作成と検証（`just firebase build`、`just web check`、`just ios archive`、`just android bundle`）。ここまでは本番に何も出さない
   4. 配信（`just firebase deploy dev` → `just firebase deploy prod` → `just web deploy` → `just verify-release` → `just android upload <track>` → `just ios upload`（続けて `just ios testflight`））。Rules を app の配布より先に出す順序を保つ。iOS を最後にするのは、同じ版数の前のビルドが Beta App Review 中だと提出が `ANOTHER_BUILD_IN_REVIEW` で拒否されるため（その場合は審査完了後に `just ios testflight` を実行する）

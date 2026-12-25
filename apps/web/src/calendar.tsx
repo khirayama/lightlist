@@ -902,7 +902,11 @@ export function CalendarScreen({
             taskLists={taskLists}
             initialTaskListId={
               shownTaskSheet.mode === "add"
-                ? (defaultTaskListId ?? taskLists[0]?.id ?? "")
+                ? ((
+                    taskLists.find(
+                      (taskList) => taskList.id === defaultTaskListId,
+                    ) ?? taskLists[0]
+                  )?.id ?? "")
                 : shownTaskSheet.task.taskListId
             }
             initialText={

@@ -499,19 +499,22 @@ struct FittedSheetModifier: ViewModifier {
     @State private var contentHeight: CGFloat = 320
 
     func body(content: Content) -> some View {
-        content
-            .fixedSize(horizontal: false, vertical: true)
-            .onGeometryChange(for: CGFloat.self) { proxy in
-                proxy.size.height
-            } action: { height in
-                contentHeight = height
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background(AppPalette.cardSurface.ignoresSafeArea())
-            .presentationDetents([.height(contentHeight)])
-            .presentationBackground(AppPalette.cardSurface)
-            .presentationCornerRadius(28)
-            .modifier(FittedPresentationSizing())
+        ScrollView {
+            content
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    proxy.size.height
+                } action: { height in
+                    contentHeight = height
+                }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(AppPalette.cardSurface.ignoresSafeArea())
+        .presentationDetents([.height(contentHeight)])
+        .presentationBackground(AppPalette.cardSurface)
+        .presentationCornerRadius(28)
+        .modifier(FittedPresentationSizing())
     }
 }
 

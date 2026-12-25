@@ -1498,7 +1498,7 @@ fun TaskListDetailContent(
                     val addActionRotation = if (LocalLayoutDirection.current == LayoutDirection.Rtl) 30f else -30f
                     BasicTextField(
                         value = newTaskText,
-                        onValueChange = { newTaskText = it },
+                        onValueChange = { newTaskText = it.replace(Regex("[\\r\\n]+"), " ") },
                         textStyle = inputTextStyle.copy(
                             color = MaterialTheme.colorScheme.onSurface
                         ),

@@ -525,6 +525,7 @@ function ShareTaskListDialog({
   );
   const [copiedRequest, setCopiedRequest] = useState(0);
   const copyRequestRef = useRef(0);
+  const shareCodeInputId = useId();
   const copySuccess = copiedRequest > 0;
   const [generating, setGenerating] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -622,12 +623,13 @@ function ShareTaskListDialog({
                 </div>
               ) : null}
               {shareCode && shareUrl ? (
-                <label className="ll-flex ll-flex-col ll-gap-2">
-                  <span className="ll-field-label">
+                <div className="ll-flex ll-flex-col ll-gap-2">
+                  <label htmlFor={shareCodeInputId} className="ll-field-label">
                     {t("taskList.shareCode")}
-                  </span>
+                  </label>
                   <div className="ll-flex ll-gap-2">
                     <input
+                      id={shareCodeInputId}
                       type="text"
                       value={shareCode}
                       readOnly
@@ -653,7 +655,7 @@ function ShareTaskListDialog({
                       {copySuccess ? t("common.copied") : t("common.copy")}
                     </button>
                   </div>
-                </label>
+                </div>
               ) : null}
               {isOnline ? null : <ConnectionRequiredNote className="" />}
               {shareCode ? (

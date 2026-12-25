@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, useMemo } from "react";
+import { Fragment, useEffect, useId, useState, useMemo } from "react";
 import type { ReactNode } from "react";
 import clsx from "clsx";
 import { useTranslation } from "react-i18next";
@@ -94,6 +94,7 @@ function ApiTokensDialog({
   const [apiTokens, setApiTokens] = useState<ApiTokenStore[] | null>(null);
   const [name, setName] = useState("");
   const [createdToken, setCreatedToken] = useState<string | null>(null);
+  const tokenInputId = useId();
   const [pendingAction, setPendingAction] = useState<
     "create" | "delete" | null
   >(null);
@@ -196,12 +197,13 @@ function ApiTokensDialog({
               <p role="status" className="ll-m-0 ll-text-sm ll-muted-text">
                 {t("settings.apiTokens.createdNotice")}
               </p>
-              <label className="ll-flex ll-flex-col ll-gap-2">
-                <span className="ll-field-label">
+              <div className="ll-flex ll-flex-col ll-gap-2">
+                <label htmlFor={tokenInputId} className="ll-field-label">
                   {t("settings.apiTokens.tokenLabel")}
-                </span>
+                </label>
                 <div className="ll-flex ll-gap-2">
                   <input
+                    id={tokenInputId}
                     type="text"
                     value={createdToken}
                     readOnly
@@ -217,7 +219,7 @@ function ApiTokensDialog({
                       : t("common.copy")}
                   </button>
                 </div>
-              </label>
+              </div>
               <div className="ll-flex ll-flex-col ll-gap-2">
                 <span className="ll-field-label">
                   {t("settings.apiTokens.setupLabel")}

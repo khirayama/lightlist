@@ -215,6 +215,7 @@ final class SettingsViewModel: ObservableObject {
     private let retry = ListenerRetryScheduler()
     private let autoSortOverrides = AutoSortOverrideStore.shared
     private var pendingSettings: Settings?
+    private var latestSettings: Settings?
     private var settingsMutationRevision = 0
 
     private func resolveSettings(_ record: FirestoreSettingsRecord) -> Settings? {
@@ -266,6 +267,7 @@ final class SettingsViewModel: ObservableObject {
         settings = nil
         registeredNotificationToken = nil
         pendingSettings = nil
+        latestSettings = nil
         settingsMutationRevision = 0
         isLoading = false
         hasError = false
@@ -316,6 +318,7 @@ final class SettingsViewModel: ObservableObject {
                 if self.autoSortOverrides.value(for: uid, fallback: settings.autoSort) == settings.autoSort {
                     self.autoSortOverrides.clear(for: uid)
                 }
+                self.latestSettings = settings
                 let nextSettings = self.pendingSettings ?? settings
                 if self.settings != nextSettings {
                     self.settings = nextSettings
@@ -379,13 +382,16 @@ final class SettingsViewModel: ObservableObject {
                 if error != nil {
                     if self.settingsMutationRevision == mutationRevision {
                         self.pendingSettings = nil
-                        self.settings = previousSettings
+                        self.settings = self.latestSettings ?? previousSettings
                     }
                     SyncFailureCenter.shared.report()
                     onFailure?()
                 } else {
                     if self.settingsMutationRevision == mutationRevision {
                         self.pendingSettings = nil
+                        if let latestSettings = self.latestSettings, self.settings != latestSettings {
+                            self.settings = latestSettings
+                        }
                     }
                     onSuccess?()
                 }

@@ -317,11 +317,16 @@ private fun <T> subscribeToOrderedTaskLists(
                 onError?.invoke()
                 return@addSnapshotListener
             }
-            orderedTaskListIds = parseOrderedTaskListIds(snapshot?.data ?: emptyMap())
-            orderLoaded = true
+            val nextOrderedIds = parseOrderedTaskListIds(snapshot?.data ?: emptyMap())
             val serverConfirmed = snapshot?.metadata?.isServerConfirmed == true
-            if (serverConfirmed) failedScopes.remove("order")
+            val nextFailed = if (serverConfirmed) false else failedScopes.contains("order")
             controller.markHealthy(serverConfirmed)
+            if (nextOrderedIds == orderedTaskListIds && orderLoaded && nextFailed == failedScopes.contains("order")) {
+                return@addSnapshotListener
+            }
+            orderedTaskListIds = nextOrderedIds
+            orderLoaded = true
+            if (serverConfirmed) failedScopes.remove("order")
             publish()
         }
     }.start()
@@ -374,6 +379,7 @@ fun <T> rememberOrderedTaskListsState(
     return uiState
 }
 
+@androidx.compose.runtime.Immutable
 data class OrderedTaskListsUiState<T>(
     val taskLists: List<T> = emptyList(),
     val isLoading: Boolean = false,
@@ -464,9 +470,11 @@ fun parseTaskListDetail(taskListId: String, data: FirestoreTaskListRecord) = Tas
 
 private fun generateRandomShareCode(): String {
     val chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-    return (1..8)
-        .map { chars[shareCodeRandom.nextInt(chars.length)] }
-        .joinToString("")
+    return buildString(8) {
+        repeat(8) {
+            append(chars[shareCodeRandom.nextInt(chars.length)])
+        }
+    }
 }
 
 suspend fun generateShareCode(taskListId: String): String {

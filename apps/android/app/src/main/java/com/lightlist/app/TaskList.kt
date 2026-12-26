@@ -46,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -98,7 +99,9 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -138,8 +141,6 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.CalendarToday
-import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.ui.draw.alpha
@@ -156,7 +157,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.Image
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
@@ -513,6 +515,8 @@ private fun TaskListIndicator(
 
 private val TaskFirstLineCenter = HorizontalAlignmentLine(::minOf)
 
+private val NEWLINE_REGEX = Regex("[\\r\\n]+")
+
 @Composable
 private fun TaskListRow(
     modifier: Modifier = Modifier,
@@ -851,7 +855,7 @@ private fun TaskListRow(
                     label = "trailingActionIcon"
                 ) { pinned ->
                     Icon(
-                        imageVector = if (pinned) Icons.Default.PushPin else Icons.Default.CalendarToday,
+                        imageVector = ImageVector.vectorResource(if (pinned) R.drawable.ic_push_pin else R.drawable.ic_calendar_today),
                         contentDescription = null,
                         tint = mutedIcon,
                         modifier = Modifier.size(AppIconMetrics.compactActionIconSize)
@@ -1504,7 +1508,7 @@ fun TaskListDetailContent(
                     val addActionRotation = if (LocalLayoutDirection.current == LayoutDirection.Rtl) 30f else -30f
                     BasicTextField(
                         value = newTaskText,
-                        onValueChange = { newTaskText = it.replace(Regex("[\\r\\n]+"), " ") },
+                        onValueChange = { newTaskText = it.replace(NEWLINE_REGEX, " ") },
                         textStyle = inputTextStyle.copy(
                             color = MaterialTheme.colorScheme.onSurface
                         ),
@@ -1639,7 +1643,7 @@ fun TaskListDetailContent(
                     ) {
                         Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
                             Icon(
-                                Icons.AutoMirrored.Filled.Sort,
+                                ImageVector.vectorResource(R.drawable.ic_sort),
                                 contentDescription = null,
                                 modifier = Modifier.size(AppIconMetrics.compactActionIconSize),
                                 tint = toolbarColor
@@ -1722,7 +1726,7 @@ fun TaskListDetailContent(
                     taskDateTextStyle = taskDateTextStyle,
                     editingTextFieldValue = rowEditingTextFieldValue,
                     onEditingTextFieldValueChange = { nextValue ->
-                        val sanitized = nextValue.text.replace(Regex("[\\r\\n]+"), "")
+                        val sanitized = nextValue.text.replace(NEWLINE_REGEX, "")
                         editingTextFieldValue = if (sanitized == nextValue.text) {
                             nextValue
                         } else {
@@ -1936,7 +1940,9 @@ fun TaskListDetailContent(
         val clipboard = LocalClipboard.current
         val copyScope = rememberCoroutineScope()
         val code = currentShareCode
-        val qrCode = remember(code) { code?.let(::shareQRCodeBitmap) }
+        val qrCode by produceState<android.graphics.Bitmap?>(initialValue = null, code) {
+        value = code?.let { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { shareQRCodeBitmap(it) } }
+    }
         var shareCopyRevision by remember(code) { mutableIntStateOf(0) }
         LaunchedEffect(shareCopyRevision, code) {
             if (shareCopyRevision == 0) return@LaunchedEffect

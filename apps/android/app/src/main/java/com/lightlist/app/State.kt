@@ -56,6 +56,7 @@ fun rememberReduceMotion(): Boolean {
 
 private const val reorderFeedbackMinimumIntervalMillis = 50L
 
+@androidx.compose.runtime.Stable
 class AppHapticFeedback(
     private val haptic: HapticFeedback,
     private val enabled: Boolean,

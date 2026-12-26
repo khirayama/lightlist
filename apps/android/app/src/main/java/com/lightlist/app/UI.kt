@@ -131,7 +131,6 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.Date
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.draw.clip
@@ -149,7 +148,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.DragIndicator
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.runtime.ReadOnlyComposable
@@ -1193,7 +1192,7 @@ fun AppPinToggleButton(pinned: Boolean, onToggle: () -> Unit, enabled: Boolean =
         onClick = onToggle,
         style = if (pinned) AppButtonStyle.Primary else AppButtonStyle.Tonal,
         enabled = enabled,
-        icon = Icons.Default.PushPin,
+        icon = ImageVector.vectorResource(R.drawable.ic_push_pin),
         modifier = Modifier
             .semantics { selected = pinned }
             .heightIn(min = 48.dp)
@@ -1753,7 +1752,17 @@ private fun colorLabel(t: Translations, hex: String?): String = when (hex) {
 fun localizeJoinListError(t: Translations, error: Exception): String =
     t.t(if (error.message == TASK_LIST_NOT_FOUND_ERROR) "pages.sharecode.notFound" else "pages.sharecode.addToOrderError")
 
+private val knownHexColors = mapOf(
+    "#F87171" to Color(0xFFF87171),
+    "#FBBF24" to Color(0xFFFBBF24),
+    "#34D399" to Color(0xFF34D399),
+    "#38BDF8" to Color(0xFF38BDF8),
+    "#818CF8" to Color(0xFF818CF8),
+    "#A78BFA" to Color(0xFFA78BFA),
+)
+
 private fun parseHexColor(hex: String): Color {
+    knownHexColors[hex]?.let { return it }
     return try {
         val clean = hex.trimStart('#')
         val r = clean.substring(0, 2).toInt(16) / 255f
@@ -2024,7 +2033,7 @@ fun AppAlert(message: String, isError: Boolean, modifier: Modifier = Modifier) {
 @Composable
 fun DragHandleIcon(modifier: Modifier = Modifier) {
     Icon(
-        Icons.Default.DragIndicator,
+        ImageVector.vectorResource(R.drawable.ic_drag_indicator),
         contentDescription = null,
         tint = mutedIconColor(),
         modifier = modifier.size(AppIconMetrics.compactActionIconSize)

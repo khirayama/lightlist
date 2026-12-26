@@ -27,14 +27,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -55,15 +60,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import java.util.Calendar
 import java.util.GregorianCalendar
 import java.util.Locale
 import java.util.Date
 import java.util.TimeZone
-import androidx.compose.material.icons.filled.CalendarToday
-import androidx.compose.material.icons.outlined.Keyboard
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import java.text.DateFormatSymbols
@@ -352,6 +356,7 @@ private fun saveReminder(uid: String, reminder: ReminderItem?, values: ReminderV
     collection.document().set(fields).addOnFailureListener { SyncFailureState.report() }
 }
 
+@androidx.compose.runtime.Immutable
 data class RemindersUiState(
     val reminders: List<ReminderItem> = emptyList(),
     val isLoading: Boolean = true,
@@ -383,6 +388,7 @@ fun rememberRemindersState(userId: String?): RemindersUiState {
     DisposableEffect(userId) {
         val uid = userId ?: return@DisposableEffect onDispose {}
         val listener = SyncListenerRetryController("reminders") { retry ->
+            var hasAppliedSnapshot = false
             Firebase.firestore.collection("reminders").whereEqualTo("ownerUid", uid)
                 .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
                     if (error != null) {
@@ -390,11 +396,15 @@ fun rememberRemindersState(userId: String?): RemindersUiState {
                         retry.fail(error)
                         return@addSnapshotListener
                     }
+                    retry.markHealthy(snapshot?.metadata?.isServerConfirmed == true)
+                    if (hasAppliedSnapshot && snapshot?.documentChanges.orEmpty().isEmpty()) {
+                        return@addSnapshotListener
+                    }
+                    hasAppliedSnapshot = true
                     val reminders = snapshot?.documents.orEmpty()
                         .mapNotNull { reminderFromMap(it.id, it.data.orEmpty()) }
                         .sortedWith(compareBy<ReminderItem> { it.time }.thenBy { it.createdAt })
                     state = RemindersUiState(reminders = reminders, isLoading = false, hasError = false)
-                    retry.markHealthy(snapshot?.metadata?.isServerConfirmed == true)
                 }
         }.start()
         onDispose { listener.dispose() }
@@ -821,7 +831,7 @@ private fun ReminderTimePickerDialog(time: String, onDismiss: () -> Unit, onConf
         title = t.t("reminders.time"),
         footerStart = {
             AppIconButton(
-                icon = if (showTextInput) Icons.Outlined.Schedule else Icons.Outlined.Keyboard,
+                icon = ImageVector.vectorResource(if (showTextInput) R.drawable.ic_schedule else R.drawable.ic_keyboard),
                 contentDescription = t.t(if (showTextInput) "reminders.timeInputDial" else "reminders.timeInputText"),
                 onClick = { showTextInput = !showTextInput }
             )
@@ -902,11 +912,23 @@ private fun ReminderEditorSheet(
     val canSubmit = values.text.isNotEmpty() && !isPast && (recurrence.freq != "weekly" || recurrence.weekdays.isNotEmpty())
 
     AppSheet(onDismissRequest = onDismiss, paneTitle = title) {
+        val focusManager = LocalFocusManager.current
+        val reduceMotion = LocalReduceMotion.current
+        val scrollState = rememberScrollState()
+        var scheduleTop by remember { mutableIntStateOf(0) }
+        var dateFieldTop by remember { mutableIntStateOf(0) }
+        LaunchedEffect(showsCalendar) {
+            if (!showsCalendar) return@LaunchedEffect
+            // 開いたカレンダーを含む高さがスクロール範囲に反映されるのを待つ
+            withFrameNanos {}
+            val top = scheduleTop + dateFieldTop
+            if (reduceMotion) scrollState.scrollTo(top) else scrollState.animateScrollTo(top)
+        }
         AppSheetHeader(title = title, onClose = onDismiss)
         Column(
             modifier = Modifier
                 .weight(1f, fill = false)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(scrollState),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             AppTextField(
@@ -916,7 +938,10 @@ private fun ReminderEditorSheet(
                 contentDescription = t.t("reminders.textPlaceholder"),
                 modifier = Modifier.fillMaxWidth()
             )
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.onPlaced { scheduleTop = it.positionInParent().y.roundToInt() },
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     val timeLabel = formatReminderTime(context, time)
                     ReminderFieldButton(
@@ -996,13 +1021,16 @@ private fun ReminderEditorSheet(
                 val dateLabel = t.t(if (recurrence.freq == "none") "reminders.date" else "reminders.startDate")
                 ReminderFieldButton(
                     text = if (recurrence.freq == "none") dateText else "$dateLabel $dateText",
-                    icon = Icons.Default.CalendarToday,
+                    icon = ImageVector.vectorResource(R.drawable.ic_calendar_today),
                     contentDescription = "$dateLabel, $dateText",
                     onClick = {
+                        focusManager.clearFocus()
                         month = CalendarMonth.fromDateKey(date) ?: month
                         showsCalendar = !showsCalendar
                     },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onPlaced { dateFieldTop = it.positionInParent().y.roundToInt() }
                 )
                 if (showsCalendar) {
                     val dotColorsByDate = remember(date, recurrence, month, languageTag) {

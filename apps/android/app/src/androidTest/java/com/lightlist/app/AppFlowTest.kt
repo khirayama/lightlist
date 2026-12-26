@@ -140,6 +140,28 @@ class AppFlowTest {
     }
 
     @Test
+    fun reminderCalendarIsFullyVisible() {
+        val email = createAccount()
+        launch()
+        signIn(email, PASSWORD)
+        val shareButton = By.desc(t.t("taskList.share"))
+        find(shareButton)
+        find(By.desc(t.t("common.back"))).click()
+        assertTrue("タスクリスト詳細が閉じない", device.wait(Until.gone(shareButton), TIMEOUT_MS))
+        find(By.text(t.t("reminders.title"))).click()
+        find(By.text(t.t("reminders.add"))).click()
+        find(By.clazz("android.widget.EditText")).click()
+        find(By.descStartsWith("${t.t("reminders.date")}, ")).click()
+
+        val month = CalendarMonth.current()
+        val lastDay = calendarMonthDateKeys(month, calendarWeekStart(t.languageTag())).last { it.startsWith(month.key) }
+        val lastDayCell = By.descStartsWith(formatDateForLocale(lastDay, t.languageTag(), "yMMMMd"))
+        // 見切れた日付は、見えている部分だけの大きさになる
+        val isRevealed = device.wait({ it.findObject(lastDayCell)?.visibleBounds?.run { width() == height() } == true }, TIMEOUT_MS)
+        assertTrue("月カレンダーが見切れている", isRevealed)
+    }
+
+    @Test
     fun rejectsWrongPassword() {
         val email = createAccount()
         launch()

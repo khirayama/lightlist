@@ -32,6 +32,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -74,6 +75,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.delay
@@ -719,7 +721,11 @@ fun SettingsView(
     var isCheckingPendingWrites by remember { mutableStateOf(false) }
     var hasUnsyncedChanges by remember { mutableStateOf(false) }
     val isOnline = rememberIsOnline()
-    val manualLicenses = remember(context) { loadManualLicenses(context) }
+    val manualLicenses by produceState<List<ManualLicense>>(initialValue = emptyList(), context) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            loadManualLicenses(context)
+        }
+    }
     val uriHandler = LocalUriHandler.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var currentUserEmail by remember(userId) { mutableStateOf(Firebase.auth.currentUser?.email ?: "") }

@@ -73,7 +73,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.text.input.ImeAction
 import java.util.Date
-import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.material.icons.outlined.Notifications
 import com.google.firebase.firestore.FieldValue
 import androidx.compose.runtime.key
@@ -509,7 +510,7 @@ fun CalendarScreen(
                     AppAlert(t.t("app.loadError"), isError = true)
                 } else {
                     TaskStateNotice(
-                        icon = Icons.Filled.CalendarToday,
+                        icon = ImageVector.vectorResource(R.drawable.ic_calendar_today),
                         titleKey = if (calendarTaskLists.isEmpty()) "app.emptyState" else "app.calendarNoDatedTasks",
                         hintKey = if (calendarTaskLists.isEmpty()) "app.emptyStateHint" else "app.calendarEmptyHint"
                     )
@@ -524,7 +525,8 @@ fun CalendarScreen(
                     is CalendarListItem.Header -> item.key
                     is CalendarListItem.TaskRow -> item.task.id
                 }
-            }
+            },
+            contentType = { it::class }
         ) { item ->
             val animModifier = if (reduceMotion) {
                 Modifier
@@ -829,6 +831,7 @@ private fun CalendarTaskSheet(
     }
 }
 
+@androidx.compose.runtime.Immutable
 sealed interface CalendarListItem {
     data class Header(val key: String, val title: String, val isFirst: Boolean) : CalendarListItem
     data class TaskRow(val task: CalendarTask, val showDate: Boolean) : CalendarListItem

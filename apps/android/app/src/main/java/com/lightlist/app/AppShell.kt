@@ -99,7 +99,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.zIndex
 import androidx.core.view.WindowCompat
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.ui.draw.alpha
@@ -110,14 +109,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.material.icons.automirrored.filled.MenuOpen
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.foundation.layout.windowInsetsPadding
 import com.google.firebase.crashlytics.FirebaseCrashlytics
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Link
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 
@@ -790,7 +788,7 @@ private fun TaskListsScreen(
             }
             if (onHideSidebar != null) {
                 AppIconButton(
-                    icon = Icons.AutoMirrored.Filled.MenuOpen,
+                    icon = ImageVector.vectorResource(R.drawable.ic_menu_open),
                     contentDescription = t.t("app.sidebarHide"),
                     onClick = onHideSidebar,
                     iconSize = SidebarMetrics.iconSize,
@@ -814,7 +812,7 @@ private fun TaskListsScreen(
 
         Column(modifier = Modifier.padding(horizontal = SidebarMetrics.padding)) {
             SidebarNavRow(
-                icon = Icons.Default.CalendarToday,
+                icon = ImageVector.vectorResource(R.drawable.ic_calendar_today),
                 label = t.t("app.calendar"),
                 active = calendarActive,
                 onClick = { navigate(AppRoute.Calendar.createRoute(), onOpenCalendar) }
@@ -1062,7 +1060,7 @@ private fun TaskListsScreen(
                             showJoinDialog = true
                         },
                         style = AppButtonStyle.Tonal,
-                        icon = Icons.Default.Link,
+                        icon = ImageVector.vectorResource(R.drawable.ic_link),
                         modifier = Modifier.weight(1f)
                     )
                 }

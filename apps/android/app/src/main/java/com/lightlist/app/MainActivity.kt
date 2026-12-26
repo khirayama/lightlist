@@ -17,7 +17,11 @@ import com.google.firebase.firestore.firestore
 import java.util.Locale
 import com.google.firebase.FirebaseApp
 
+private var isStartupWarmedUp = false
+
 private fun warmUpStartupData(context: Context) {
+    if (isStartupWarmedUp) return
+    isStartupWarmedUp = true
     Thread {
         Translations.preload(context)
         val uid = Firebase.auth.currentUser?.uid ?: return@Thread

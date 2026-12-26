@@ -174,6 +174,8 @@ class SyncListenerRetryController(
     }
 }
 
+val LocalIsOnline = androidx.compose.runtime.compositionLocalOf { true }
+
 @Composable
 fun rememberIsOnline(): Boolean {
     val context = LocalContext.current

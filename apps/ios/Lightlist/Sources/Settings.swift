@@ -1,5 +1,4 @@
 import CryptoKit
-@preconcurrency import FirebaseAuth
 @preconcurrency import FirebaseFirestore
 import Foundation
 import Security

@@ -10,8 +10,15 @@ nonisolated func appError(_ description: String? = nil) -> NSError {
 }
 
 nonisolated func isSafeId(_ id: String) -> Bool {
-    id.range(of: #"^[A-Za-z0-9_-]{1,128}$"#, options: .regularExpression) != nil
-        && id != "__proto__" && id != "constructor" && id != "prototype"
+    let utf8 = id.utf8
+    guard (1...128).contains(utf8.count) else { return false }
+    for byte in utf8 {
+        let isValid =
+            (byte >= 48 && byte <= 57) || (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122) || byte == 95
+            || byte == 45
+        if !isValid { return false }
+    }
+    return id != "__proto__" && id != "constructor" && id != "prototype"
 }
 
 func normalizedShareCode(_ rawValue: String) -> String? {
@@ -530,10 +537,16 @@ private func normalizeTaskDateDigits(_ value: String) -> String {
     String(value.map { taskDateDigitMap[$0] ?? $0 })
 }
 
-nonisolated func currentGregorianCalendar(locale: Locale? = nil) -> Calendar {
+nonisolated private let defaultGregorianCalendar: Calendar = {
     var calendar = Calendar(identifier: .gregorian)
-    calendar.locale = locale
     calendar.timeZone = .autoupdatingCurrent
+    return calendar
+}()
+
+nonisolated func currentGregorianCalendar(locale: Locale? = nil) -> Calendar {
+    guard let locale else { return defaultGregorianCalendar }
+    var calendar = defaultGregorianCalendar
+    calendar.locale = locale
     return calendar
 }
 

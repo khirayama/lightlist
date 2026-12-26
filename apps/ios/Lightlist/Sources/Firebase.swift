@@ -115,7 +115,9 @@ final class ListenerRetryScheduler {
         monitor.pathUpdateHandler = { [weak self] path in
             let isOnline = path.status == .satisfied
             Task { @MainActor in
-                self?.isOnline = isOnline
+                if let self, self.isOnline != isOnline {
+                    self.isOnline = isOnline
+                }
             }
         }
         monitor.start(queue: DispatchQueue(label: "com.lightlist.network-status"))
@@ -346,7 +348,7 @@ enum SharedNotificationRegistration {
                 await record
                 check.finish(false)
             }
-            Task { @MainActor in
+            check.timeoutTask = Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
                 check.finish(true)
             }

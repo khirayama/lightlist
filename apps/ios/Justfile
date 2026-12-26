@@ -17,13 +17,13 @@ lint:
 format:
   xcrun swift-format format --in-place --recursive --parallel Lightlist Tests
 
-build: (_simulator-build "Debug" "build")
+build: (_simulator-build "Debug")
 
-build-release: (_simulator-build "Release" "build-release")
+build-release: (_simulator-build "Release")
 
-_simulator-build configuration derived_data:
-  xcodegen generate
-  xcodebuild -skipPackagePluginValidation -showBuildTimingSummary -project Lightlist.xcodeproj -scheme Lightlist -configuration {{configuration}} -derivedDataPath {{derived_data}} -destination 'generic/platform=iOS Simulator' CODE_SIGN_IDENTITY="-" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES COMPILER_INDEX_STORE_ENABLE=NO build
+_simulator-build configuration:
+  xcodegen generate --use-cache
+  xcodebuild -skipPackagePluginValidation -showBuildTimingSummary -project Lightlist.xcodeproj -scheme Lightlist -configuration {{configuration}} -derivedDataPath build -destination 'generic/platform=iOS Simulator' CODE_SIGN_IDENTITY="-" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES DEBUG_INFORMATION_FORMAT=dwarf COMPILER_INDEX_STORE_ENABLE=NO build
 
 check: lint build build-release
 

@@ -22,15 +22,21 @@ final class AutoSortOverrideStore: ObservableObject {
     }
 
     func set(_ value: Bool, for uid: String) {
-        values[uid] = value
+        if values[uid] != value {
+            values[uid] = value
+        }
     }
 
     func clear(for uid: String) {
-        values.removeValue(forKey: uid)
+        if values[uid] != nil {
+            values.removeValue(forKey: uid)
+        }
     }
 
     func clearAll() {
-        values.removeAll()
+        if !values.isEmpty {
+            values.removeAll()
+        }
     }
 }
 

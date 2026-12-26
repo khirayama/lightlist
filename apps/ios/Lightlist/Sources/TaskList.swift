@@ -190,6 +190,14 @@ final class PagerBackSwipeGestureRecognizer: UIPanGestureRecognizer, UIGestureRe
 }
 
 struct PagerBackSwipeEnabler: UIViewRepresentable {
+    final class Coordinator {
+        weak var attachedScrollView: UIScrollView?
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
     func makeUIView(context: Context) -> UIView {
         let view = UIView()
         view.isUserInteractionEnabled = false
@@ -197,17 +205,20 @@ struct PagerBackSwipeEnabler: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: UIView, context: Context) {
+        let coordinator = context.coordinator
         DispatchQueue.main.async {
-            var responder: UIResponder? = uiView
-            var navigationController: UINavigationController?
-            while let current = responder, navigationController == nil {
-                navigationController = (current as? UIViewController)?.navigationController
-                responder = current.next
-            }
-            guard let navigationController, let popGesture = navigationController.interactivePopGestureRecognizer else { return }
             var ancestor = uiView.superview
             while let view = ancestor {
                 if let scrollView = view as? UIScrollView, scrollView.isPagingEnabled {
+                    if coordinator.attachedScrollView === scrollView { return }
+                    coordinator.attachedScrollView = scrollView
+                    var responder: UIResponder? = uiView
+                    var navigationController: UINavigationController?
+                    while let current = responder, navigationController == nil {
+                        navigationController = (current as? UIViewController)?.navigationController
+                        responder = current.next
+                    }
+                    guard let navigationController, let popGesture = navigationController.interactivePopGestureRecognizer else { return }
                     let recognizers = scrollView.gestureRecognizers ?? []
                     guard !recognizers.contains(where: { $0 is PagerBackSwipeGestureRecognizer }) else { return }
                     let backSwipe = PagerBackSwipeGestureRecognizer(target: nil, action: nil)
@@ -534,6 +545,7 @@ struct ScrollViewAccessor: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: UIView, context: Context) {
+        guard scrollView == nil else { return }
         DispatchQueue.main.async {
             if self.scrollView == nil {
                 var current = uiView.superview

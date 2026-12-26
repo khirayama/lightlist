@@ -2,7 +2,6 @@ import FirebaseAnalytics
 @preconcurrency import FirebaseAuth
 @preconcurrency import FirebaseFirestore
 import Foundation
-import Security
 import SwiftUI
 import UIKit
 
@@ -673,9 +672,16 @@ final class SharedTaskListPreviewViewModel: ObservableObject {
                 self.fail("pages.sharecode.error")
                 return
             }
-            self.taskList = mapTaskListDetail(id: taskListId, data: FirestoreTaskListRecord(data: recordData))
-            self.errorKey = nil
-            self.isLoading = false
+            let next = mapTaskListDetail(id: taskListId, data: FirestoreTaskListRecord(data: recordData))
+            if self.taskList != next {
+                self.taskList = next
+            }
+            if self.errorKey != nil {
+                self.errorKey = nil
+            }
+            if self.isLoading {
+                self.isLoading = false
+            }
             if snapshot.metadata.isServerConfirmed {
                 self.dataRetry.markHealthy()
             }

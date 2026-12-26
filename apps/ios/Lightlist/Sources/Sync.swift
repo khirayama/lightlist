@@ -216,12 +216,15 @@ private let pendingWritesCheckNanoseconds: UInt64 = 1_000_000_000
 @MainActor
 final class PendingWritesCheck {
     private var continuation: CheckedContinuation<Bool, Never>?
+    var timeoutTask: Task<Void, Never>?
 
     init(_ continuation: CheckedContinuation<Bool, Never>) {
         self.continuation = continuation
     }
 
     func finish(_ hasPendingWrites: Bool) {
+        timeoutTask?.cancel()
+        timeoutTask = nil
         continuation?.resume(returning: hasPendingWrites)
         continuation = nil
     }
@@ -234,7 +237,7 @@ func hasPendingWrites() async -> Bool {
         Firestore.firestore().waitForPendingWrites { _ in
             Task { @MainActor in check.finish(false) }
         }
-        Task { @MainActor in
+        check.timeoutTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: pendingWritesCheckNanoseconds)
             check.finish(true)
         }
@@ -453,12 +456,17 @@ nonisolated func mapTaskListDetail(id: String, data: FirestoreTaskListRecord) ->
                 self.emit()
                 return
             }
-            self.state.orderedIds = orderedTaskListIds(from: snapshot?.data())
-            self.state.orderLoaded = true
+            let nextOrderedIds = orderedTaskListIds(from: snapshot?.data())
+            let nextOrderFailed = snapshot?.metadata.isServerConfirmed == true ? false : self.state.orderFailed
             if snapshot?.metadata.isServerConfirmed == true {
-                self.state.orderFailed = false
                 self.orderRetry.markHealthy()
             }
+            if nextOrderedIds == self.state.orderedIds && self.state.orderLoaded && nextOrderFailed == self.state.orderFailed {
+                return
+            }
+            self.state.orderedIds = nextOrderedIds
+            self.state.orderLoaded = true
+            self.state.orderFailed = nextOrderFailed
             self.emit()
         }
     }

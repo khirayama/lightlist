@@ -110,6 +110,34 @@ final class AppFlowTests: XCTestCase {
         app.launch()
         wait(milk)
         XCTAssertEqual(milk.value as? String, "1")
+
+        tap(app.navigationBars.buttons.firstMatch)
+        try await assertReminderCalendarIsFullyVisible(app)
+    }
+
+    private func assertReminderCalendarIsFullyVisible(_ app: XCUIApplication) async throws {
+        tap(app.buttons[try text("reminders.title")])
+        tap(app.buttons[try text("reminders.add")])
+        let input = app.textFields[try text("reminders.textPlaceholder")]
+        tap(input)
+        input.typeText("milk")
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+
+        let dateField = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "\(try text("reminders.date")), ")).firstMatch
+        tap(dateField)
+        let days = app.buttons.matching(NSPredicate(format: "label MATCHES %@", ".*年.*月.*日.*"))
+        wait(days.firstMatch)
+        let confirm = app.buttons[try text("common.add")]
+        let isRevealed = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in
+                MainActor.assumeIsolated {
+                    !app.keyboards.firstMatch.exists
+                        && days.element(boundBy: days.count - 1).frame.maxY <= confirm.frame.minY
+                }
+            }, object: nil)
+        let result = await XCTWaiter().fulfillment(of: [isRevealed], timeout: 10)
+        add(XCTAttachment(screenshot: app.screenshot()))
+        XCTAssertEqual(result, .completed, "月カレンダーが見切れている")
     }
 
     func testRejectsWrongPassword() async throws {

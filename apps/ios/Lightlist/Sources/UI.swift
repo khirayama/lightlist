@@ -353,6 +353,7 @@ struct AppFieldModifier: ViewModifier {
                 RoundedRectangle(cornerRadius: AppMetrics.controlCornerRadius, style: .continuous)
                     .strokeBorder(AppPalette.inputBorder, lineWidth: 1)
             }
+            .contentShape(Rectangle())
     }
 }
 
@@ -419,20 +420,23 @@ struct AppAlert: View {
             .announcesMessage(message)
     }
 
+    private static let errorForeground = dynamicColor(0x7F1D1D, 0xFEE2E2)
+    private static let successForeground = dynamicColor(0x064E3B, 0xD1FAE5)
+    private static let errorBackground = dynamicColor(0xFEF2F2, 0x7F1D1D, darkOpacity: 0.2)
+    private static let successBackground = dynamicColor(0xECFDF5, 0x064E3B, darkOpacity: 0.2)
+    private static let errorBorder = dynamicColor(0xFECACA, 0x7F1D1D, darkOpacity: 0.4)
+    private static let successBorder = dynamicColor(0xA7F3D0, 0x064E3B, darkOpacity: 0.4)
+
     private var foregroundColor: Color {
-        variant == .error ? dynamicColor(0x7F1D1D, 0xFEE2E2) : dynamicColor(0x064E3B, 0xD1FAE5)
+        variant == .error ? Self.errorForeground : Self.successForeground
     }
 
     private var backgroundColor: Color {
-        variant == .error
-            ? dynamicColor(0xFEF2F2, 0x7F1D1D, darkOpacity: 0.2)
-            : dynamicColor(0xECFDF5, 0x064E3B, darkOpacity: 0.2)
+        variant == .error ? Self.errorBackground : Self.successBackground
     }
 
     private var borderColor: Color {
-        variant == .error
-            ? dynamicColor(0xFECACA, 0x7F1D1D, darkOpacity: 0.4)
-            : dynamicColor(0xA7F3D0, 0x064E3B, darkOpacity: 0.4)
+        variant == .error ? Self.errorBorder : Self.successBorder
     }
 }
 
@@ -543,12 +547,12 @@ func shareCodeURLString(_ code: String) -> String {
     "https://lightlist.app/sharecodes/?code=\(code)"
 }
 
-@MainActor private var shareQRCodeCache: [String: UIImage] = [:]
+@MainActor private let shareQRCodeCache = NSCache<NSString, UIImage>()
 
 @MainActor private let shareQRCodeContext = CIContext()
 
 @MainActor func shareQRCodeImage(_ code: String) -> UIImage? {
-    if let cached = shareQRCodeCache[code] {
+    if let cached = shareQRCodeCache.object(forKey: code as NSString) {
         return cached
     }
     let filter = CIFilter.qrCodeGenerator()
@@ -560,7 +564,7 @@ func shareCodeURLString(_ code: String) -> String {
         return nil
     }
     let image = UIImage(cgImage: cgImage)
-    shareQRCodeCache[code] = image
+    shareQRCodeCache.setObject(image, forKey: code as NSString)
     return image
 }
 
@@ -1019,9 +1023,8 @@ struct TaskListColorPicker: View {
 
 private extension Color {
     init?(hex: String) {
-        let hex = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
-        var int: UInt64 = 0
-        guard Scanner(string: hex).scanHexInt64(&int), hex.count == 6 else { return nil }
+        let trimmed = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
+        guard trimmed.count == 6, let int = UInt64(trimmed, radix: 16) else { return nil }
         self.init(
             red: Double((int >> 16) & 0xFF) / 255,
             green: Double((int >> 8) & 0xFF) / 255,

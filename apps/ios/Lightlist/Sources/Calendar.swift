@@ -6,6 +6,7 @@ final class CalendarViewModel: OrderedTaskListViewModel<TaskListDetail> {
 
     @Published private(set) var calendarError: String?
     @Published private var settlingTaskIds: Set<String> = []
+    private var settleTasks: [String: Task<Void, Never>] = [:]
     private let db = Firestore.firestore()
     private var pendingTaskArrays: [String: [TaskSummary]] = [:]
     private var pendingTaskArrayRevisions: [String: Int] = [:]
@@ -23,6 +24,11 @@ final class CalendarViewModel: OrderedTaskListViewModel<TaskListDetail> {
         pendingTaskArrayRevisions = [:]
         pendingHistories = [:]
         pendingHistoryRevisions = [:]
+        settlingTaskIds = []
+        for task in settleTasks.values {
+            task.cancel()
+        }
+        settleTasks = [:]
         calendarError = nil
     }
 
@@ -319,10 +325,13 @@ final class CalendarViewModel: OrderedTaskListViewModel<TaskListDetail> {
         mutateTask(taskListId: task.taskListId, taskId: task.taskId, autoSort: autoSort, translations: translations) { current, _ in
             (current.updating(completed: true), [:])
         }
-        Task { @MainActor [weak self] in
+        settleTasks[task.id]?.cancel()
+        settleTasks[task.id] = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: completionSettleNanoseconds)
+            guard !Task.isCancelled else { return }
             withAnimation(animated ? .easeOut(duration: 0.12) : .none) {
                 _ = self?.settlingTaskIds.remove(task.id)
+                self?.settleTasks.removeValue(forKey: task.id)
             }
         }
     }

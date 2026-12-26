@@ -87,8 +87,8 @@ private func isPastReminder(date: String, time: String, recurrence: ReminderRecu
     return dateTime <= Date()
 }
 
-private func isoWeekday(of date: Date) -> Int {
-    (currentGregorianCalendar().component(.weekday, from: date) + 5) % 7 + 1
+private func isoWeekday(of date: Date, calendar: Calendar = currentGregorianCalendar()) -> Int {
+    (calendar.component(.weekday, from: date) + 5) % 7 + 1
 }
 
 private func dayOfMonth(_ date: Date) -> Int {
@@ -225,8 +225,8 @@ func isReminderOccurrence(
     case "daily":
         return dayDiff % interval == 0
     case "weekly":
-        let weekIndex = (dayDiff + isoWeekday(of: anchor) - 1) / 7
-        return recurrence.weekdays.contains(isoWeekday(of: day)) && weekIndex % interval == 0
+        let weekIndex = (dayDiff + isoWeekday(of: anchor, calendar: calendar) - 1) / 7
+        return recurrence.weekdays.contains(isoWeekday(of: day, calendar: calendar)) && weekIndex % interval == 0
     case "yearly":
         return (year - anchorYear) % interval == 0 && month == anchorMonth && dayOfMonth == anchorDay
     default:
@@ -350,6 +350,7 @@ final class RemindersViewModel: ObservableObject {
 
     private func installListener(uid: String) {
         listener?.remove()
+        var hasAppliedSnapshot = false
         listener = Firestore.firestore().collection("reminders").whereField("ownerUid", isEqualTo: uid)
             .addSnapshotListener(includeMetadataChanges: true) { [weak self] snapshot, error in
                 guard let self, self.currentUid == uid else { return }
@@ -362,6 +363,13 @@ final class RemindersViewModel: ObservableObject {
                     }
                     return
                 }
+                if snapshot?.metadata.isServerConfirmed == true {
+                    self.retry.markHealthy()
+                }
+                if hasAppliedSnapshot, snapshot?.documentChanges.isEmpty ?? true {
+                    return
+                }
+                hasAppliedSnapshot = true
                 let nextReminders = (snapshot?.documents ?? [])
                     .compactMap { decodeReminder(id: $0.documentID, data: $0.data()) }
                     .sorted { ($0.time, $0.createdAt) < ($1.time, $1.createdAt) }
@@ -370,9 +378,6 @@ final class RemindersViewModel: ObservableObject {
                 }
                 if self.status != .ready {
                     self.status = .ready
-                }
-                if snapshot?.metadata.isServerConfirmed == true {
-                    self.retry.markHealthy()
                 }
             }
     }
@@ -497,8 +502,15 @@ struct RemindersView: View {
         case .ready where viewModel.reminders.isEmpty:
             TaskStateNotice(icon: "bell", titleKey: "reminders.empty", hintKey: "reminders.emptyHint")
         case .ready, .error:
-            let activeReminders = viewModel.reminders.filter { !$0.isPast }
-            let endedReminders = viewModel.reminders.filter { $0.isPast }
+            let (activeReminders, endedReminders) = viewModel.reminders.reduce(
+                into: ([ReminderItem](), [ReminderItem]())
+            ) { result, item in
+                if item.isPast {
+                    result.1.append(item)
+                } else {
+                    result.0.append(item)
+                }
+            }
             VStack(alignment: .leading, spacing: 16) {
                 if !activeReminders.isEmpty {
                     reminderCard(activeReminders)
@@ -654,7 +666,10 @@ struct RemindersView: View {
 }
 
 struct ReminderEditorSheet: View {
+    private static let dateFieldId = "dateField"
     @EnvironmentObject var translations: Translations
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var isTextFocused: Bool
     let reminder: ReminderItem?
     let taskLists: [TaskListSummary]
     let isTaskListsReady: Bool
@@ -757,6 +772,18 @@ struct ReminderEditorSheet: View {
     }
 
     var body: some View {
+        ScrollViewReader { proxy in
+            dialog
+                .onChange(of: showsCalendar) { _, isShown in
+                    guard isShown else { return }
+                    withAnimation(reduceMotion ? .none : .default) {
+                        proxy.scrollTo(Self.dateFieldId, anchor: .top)
+                    }
+                }
+        }
+    }
+
+    private var dialog: some View {
         AppDialog(
             title: translations.t(reminder == nil ? "reminders.add" : "reminders.edit"),
             cancel: AppDialogAction(title: translations.t("common.cancel"), action: onCancel),
@@ -777,6 +804,7 @@ struct ReminderEditorSheet: View {
                         text = truncateReminderText(nextText)
                     }
                 }
+                .focused($isTextFocused)
                 .appField()
 
                 VStack(alignment: .leading, spacing: 12) {
@@ -795,6 +823,7 @@ struct ReminderEditorSheet: View {
                         customFields
                     }
                     Button {
+                        isTextFocused = false
                         displayedMonth = date
                         showsCalendar.toggle()
                     } label: {
@@ -811,6 +840,7 @@ struct ReminderEditorSheet: View {
                         .appField()
                     }
                     .buttonStyle(.plain)
+                    .id(Self.dateFieldId)
                     .accessibilityLabel("\(dateLabel), \(calendarTaskDateLabel(date, language: translations.language))")
                     if showsCalendar {
                         MonthCalendarView(

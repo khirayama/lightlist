@@ -20,3 +20,18 @@
 /.well-known/assetlinks.json
   Content-Type: application/json
   Cache-Control: public, max-age=300
+
+/showcase/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/icons/*
+  Cache-Control: public, max-age=604800, stale-while-revalidate=2592000
+
+/brand/*
+  Cache-Control: public, max-age=604800, stale-while-revalidate=2592000
+
+/screenshots/*
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+
+/screenshot_ja_*.png
+  Cache-Control: public, max-age=86400, stale-while-revalidate=604800

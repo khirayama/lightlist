@@ -107,15 +107,31 @@ const escapeHtml = (value: string) =>
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
 
-const readLocales = (): Record<string, LocaleTree> =>
-  JSON.parse(
-    readFileSync(resolve(webRoot, "../../shared/locales/locales.json"), "utf8"),
-  );
+let cachedLocales: Record<string, LocaleTree> | null = null;
+const cachedLegalLocales = new Map<string, LegalLocale>();
 
-const readLegalLocale = (language: Language): LegalLocale =>
-  JSON.parse(
-    readFileSync(resolve(webRoot, `src/legal/${language.code}.json`), "utf8"),
-  );
+const readLocales = (): Record<string, LocaleTree> => {
+  if (!cachedLocales) {
+    cachedLocales = JSON.parse(
+      readFileSync(
+        resolve(webRoot, "../../shared/locales/locales.json"),
+        "utf8",
+      ),
+    ) as Record<string, LocaleTree>;
+  }
+  return cachedLocales;
+};
+
+const readLegalLocale = (language: Language): LegalLocale => {
+  let legal = cachedLegalLocales.get(language.code);
+  if (!legal) {
+    legal = JSON.parse(
+      readFileSync(resolve(webRoot, `src/legal/${language.code}.json`), "utf8"),
+    ) as LegalLocale;
+    cachedLegalLocales.set(language.code, legal);
+  }
+  return legal;
+};
 
 const lookup = (tree: LocaleTree, key: string) => {
   let value: string | LocaleTree | undefined = tree;
@@ -216,7 +232,7 @@ const localizeLanding = (source: string, language: Language) => {
     ['property="og:description"', description],
     ['property="og:url"', url],
     ['property="og:locale"', language.ogLocale],
-    ['property="og:image:alt"', t("pages.index.preview.desktopAlt")],
+    ['property="og:image:alt"', t("pages.index.headline").replace("\n", " ")],
     ['name="twitter:title"', title],
     ['name="twitter:description"', description],
   ];
@@ -231,7 +247,7 @@ const localizeLanding = (source: string, language: Language) => {
         inLanguage: language.code,
         applicationCategory: "ProductivityApplication",
         operatingSystem: "Web",
-        image: `${ORIGIN}/og-image.png`,
+        image: `${ORIGIN}/showcase/ja/og.png`,
         offers: { "@type": "Offer", price: "0", priceCurrency: "JPY" },
       },
       {
@@ -257,6 +273,10 @@ const localizeLanding = (source: string, language: Language) => {
       "</head>",
       () =>
         `  <script type="application/ld+json">${structuredData}</script>\n  </head>`,
+    )
+    .replaceAll(
+      "/showcase/ja/",
+      language.code === "ja" ? "/showcase/ja/" : "/showcase/en/",
     );
 };
 

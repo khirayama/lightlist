@@ -8,7 +8,7 @@
     </title>
     <meta
       name="description"
-      content="Lightlist は、買い物リストや家族のやることを共有できる、無料でシンプルなタスクリスト / ToDo アプリ。日付入力・カレンダー・オフラインに対応し、パソコンでもスマートフォンでもブラウザで同期して使えます。"
+      content="日付とリマインダーで、仕事や暮らしの予定を整理できる無料の共有タスクリスト。カレンダーで予定を見渡し、MCP連携でAIからもタスクを追加できます。"
     />
     <meta
       name="keywords"
@@ -24,17 +24,17 @@
     />
     <meta
       property="og:description"
-      content="Lightlist は、買い物リストや家族のやることを共有できる、無料でシンプルなタスクリスト / ToDo アプリ。日付入力・カレンダー・オフラインに対応し、パソコンでもスマートフォンでもブラウザで同期して使えます。"
+      content="日付とリマインダーで、仕事や暮らしの予定を整理できる無料の共有タスクリスト。カレンダーで予定を見渡し、MCP連携でAIからもタスクを追加できます。"
     />
     <meta property="og:url" content="https://lightlist.app/" />
     <meta property="og:locale" content="ja_JP" />
-    <meta property="og:image" content="https://lightlist.app/og-image.png" />
+    <meta
+      property="og:image"
+      content="https://lightlist.app/showcase/ja/og.png"
+    />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta
-      property="og:image:alt"
-      content="デスクトップ画面のスクリーンショット"
-    />
+    <meta property="og:image:alt" content="頭の中を、 軽くする。" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta
       name="twitter:title"
@@ -42,9 +42,12 @@
     />
     <meta
       name="twitter:description"
-      content="Lightlist は、買い物リストや家族のやることを共有できる、無料でシンプルなタスクリスト / ToDo アプリ。日付入力・カレンダー・オフラインに対応し、パソコンでもスマートフォンでもブラウザで同期して使えます。"
+      content="日付とリマインダーで、仕事や暮らしの予定を整理できる無料の共有タスクリスト。カレンダーで予定を見渡し、MCP連携でAIからもタスクを追加できます。"
     />
-    <meta name="twitter:image" content="https://lightlist.app/og-image.png" />
+    <meta
+      name="twitter:image"
+      content="https://lightlist.app/showcase/ja/og.png"
+    />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/brand/logo.svg" sizes="any" type="image/svg+xml" />
     <link
@@ -116,7 +119,7 @@
               class="ll-lp-header-inner ll-mx-auto ll-flex ll-lp-max-w-6xl ll-items-center ll-justify-between ll-gap-3 ll-lp-px-6 ll-py-3"
             >
               <div
-                class="ll-flex ll-shrink-0b ll-items-center ll-lp-gap-2x5 ll-lp-sm-gap-3"
+                class="ll-lp-brand ll-flex ll-shrink-0b ll-items-center ll-lp-gap-2x5 ll-lp-sm-gap-3"
               >
                 <img
                   src="/brand/logo.svg"
@@ -172,87 +175,104 @@
           </header>
 
           <main id="main-content" tabindex="-1">
-            <section
-              aria-labelledby="landing-hero-title"
-              class="ll-lp-hero ll-lp-px-6 ll-lp-pb-16 ll-lp-pt-12 ll-lp-sm-pb-24 ll-lp-sm-pt-20"
-            >
+            <section class="ll-lp-hero" aria-labelledby="landing-hero-title">
               <div class="ll-lp-hero-layout ll-mx-auto ll-lp-max-w-6xl">
-                <div
-                  class="ll-lp-hero-copy ll-mx-auto ll-max-w-3xl ll-text-center"
-                >
+                <div class="ll-lp-hero-copy">
                   <!-- prettier-ignore -->
-                  <h1 id="landing-hero-title" class="ll-font-display ll-lp-whitespace-pre-line ll-lp-phrase ll-lp-text-hero ll-font-semibold ll-lp-tracking-tighter ll-lp-text-neutral-925 ll-lp-sm-text-6xl ll-lp-lg-text-7xl" data-i18n="pages.index.headline">タスクリストは、&#10;シンプルでいい。</h1>
+                  <h1 id="landing-hero-title" class="ll-font-display" data-i18n="pages.index.headline">頭の中を、&#10;軽くする。</h1>
                   <!-- prettier-ignore -->
-                  <p class="ll-mx-auto ll-mt-6 ll-lp-max-w-2xl ll-lp-whitespace-pre-line ll-lp-phrase ll-lp-balance ll-lp-text-lead ll-lp-text-neutral-550 ll-lp-sm-mt-8" data-i18n="pages.index.subheadline">やることも、これからの予定も。&#10;シンプルなリストとカレンダーで整理して、&#10;必要なときは共有できます。</p>
-                  <div
-                    class="ll-lp-mt-8 ll-flex ll-flex-col ll-items-center ll-gap-4 ll-lp-sm-mt-10"
-                  >
-                    <a
-                      href="/login/"
-                      class="ll-inline-flex ll-items-center ll-justify-center ll-rounded-full ll-lp-bg-neutral-900 ll-lp-px-8 ll-lp-py-4 ll-lp-text-base ll-font-semibold ll-text-white ll-transition ll-lp-hover-bg-neutral-800 ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-lp-focus-visible-outline-neutral-900"
-                      data-i18n="pages.index.getStarted"
+                  <p data-i18n="pages.index.subheadline">仕事の締め切りも、週末の旅の準備も。&#10;日付で整理して、忘れそうならリマインダー。</p>
+                  <div class="ll-lp-actions">
+                    <a href="/login/" data-i18n="pages.index.getStarted"
+                      >無料ではじめる</a
                     >
-                      無料ではじめる
-                    </a>
-                    <p
-                      class="ll-lp-max-w-note ll-lp-phrase ll-lp-balance ll-lp-text-note ll-lp-text-neutral-500"
-                      data-i18n="pages.index.heroNote"
+                    <button
+                      id="lp-watch"
+                      type="button"
+                      aria-haspopup="dialog"
+                      data-i18n="pages.index.watch"
                     >
-                      無料で使えます。メールアドレスで登録して、ブラウザですぐに使えます。iPhone
-                      / Android アプリは申請準備中です。
-                    </p>
+                      動画を見る
+                    </button>
                   </div>
+                  <p data-i18n="pages.index.heroNote">
+                    ブラウザですぐに使えます。&#10;iPhone / Android
+                    アプリは申請準備中です。
+                  </p>
                 </div>
-
-                <div
-                  class="ll-lp-hero-preview ll-mx-auto ll-lp-mt-12 ll-lp-max-w-5xl ll-lp-sm-mt-16"
-                >
-                  <div class="ll-relative ll-lp-sm-pt-4">
-                    <div
-                      class="ll-lp-hidden ll-mx-auto ll-overflow-hidden ll-lp-rounded-30px ll-border ll-lp-border-black-10 ll-lp-bg-white ll-p-3 ll-lp-shadow-hero ll-lp-sm-block ll-lp-sm-w-82pct ll-lp-sm-p-4"
-                    >
-                      <div
-                        class="ll-overflow-hidden ll-rounded-24px ll-border ll-lp-border-black-10 ll-lp-bg-neutral-50"
-                      >
-                        <img
-                          src="/screenshot_ja_desktop.png"
-                          alt="デスクトップ画面のスクリーンショット"
-                          width="1440"
-                          height="900"
-                          decoding="async"
-                          class="ll-w-full"
-                          data-i18n-alt="pages.index.preview.desktopAlt"
-                        />
-                      </div>
+                <div>
+                  <div class="ll-lp-phones">
+                    <div data-position="center">
+                      <img
+                        src="/showcase/ja/personal.png"
+                        width="1290"
+                        height="2796"
+                        fetchpriority="high"
+                        draggable="false"
+                        alt="自分のこと"
+                        data-i18n-alt="pages.index.preview.personal"
+                      />
                     </div>
-
-                    <div
-                      class="ll-relative ll-z-20 ll-mx-auto ll-lp-w-64pct ll-lp-max-w-240px ll-lp-sm-absolute ll-lp-sm-right-2pct ll-lp-sm-top-8pct ll-lp-sm-w-22pct"
-                    >
-                      <div
-                        class="ll-overflow-hidden ll-rounded-24px ll-border ll-lp-border-black-10 ll-lp-bg-white ll-lp-p-2x5 ll-lp-shadow-card ll-sm-rounded-28px ll-lp-sm-p-3"
-                      >
-                        <div
-                          class="ll-overflow-hidden ll-lp-rounded-18px ll-border ll-lp-border-black-10 ll-lp-bg-neutral-50 ll-lp-sm-rounded-22px"
-                        >
-                          <img
-                            src="/screenshot_ja_mobile.png"
-                            alt="モバイル画面のスクリーンショット"
-                            width="780"
-                            height="1688"
-                            fetchpriority="high"
-                            decoding="async"
-                            class="ll-w-full"
-                            data-i18n-alt="pages.index.preview.mobileAlt"
-                          />
-                        </div>
-                      </div>
+                    <div data-position="left">
+                      <img
+                        src="/showcase/ja/work.png"
+                        width="1290"
+                        height="2796"
+                        decoding="async"
+                        draggable="false"
+                        alt="仕事"
+                        data-i18n-alt="pages.index.preview.work"
+                      />
                     </div>
+                    <div data-position="right">
+                      <img
+                        src="/showcase/ja/trip.png"
+                        width="1290"
+                        height="2796"
+                        decoding="async"
+                        draggable="false"
+                        alt="京都の旅"
+                        data-i18n-alt="pages.index.preview.trip"
+                      />
+                    </div>
+                  </div>
+                  <div class="ll-lp-lists">
+                    <button
+                      type="button"
+                      aria-pressed="true"
+                      data-i18n="pages.index.preview.personal"
+                    >
+                      自分のこと
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed="false"
+                      data-i18n="pages.index.preview.work"
+                    >
+                      仕事
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed="false"
+                      data-i18n="pages.index.preview.trip"
+                    >
+                      京都の旅
+                    </button>
                   </div>
                 </div>
               </div>
+              <dialog id="lp-demo" aria-labelledby="lp-watch">
+                <video
+                  controls
+                  playsinline
+                  preload="none"
+                  data-src="/showcase/ja/demo.mp4"
+                ></video>
+                <form method="dialog">
+                  <button data-i18n="common.close">閉じる</button>
+                </form>
+              </dialog>
             </section>
-
             <section
               aria-labelledby="landing-features-title"
               class="ll-lp-bg-neutral-100 ll-lp-px-6 ll-lp-py-16 ll-lp-sm-py-24"
@@ -294,13 +314,14 @@
                       class="ll-font-display ll-lp-mt-5 ll-text-xl ll-font-semibold ll-lp-text-neutral-875"
                       data-i18n="pages.index.features.simple.title"
                     >
-                      これだけでいい
+                      日付も一緒に、一行で。
                     </h3>
                     <p
                       class="ll-mt-3 ll-lp-text-body ll-lp-text-neutral-550"
                       data-i18n="pages.index.features.simple.description"
                     >
-                      タスクを追加して、完了する。日付を付ければ、これからの予定もカレンダーで確認できます。
+                      「明日
+                      本を返す」と書くと、明日の日付が付きます。仕事とプライベートの予定はカレンダーで一緒に確認できます。
                     </p>
                   </div>
                   <div class="ll-lp-rounded-28px ll-lp-bg-white ll-lp-p-7">
@@ -444,10 +465,10 @@
                       class="ll-overflow-hidden ll-rounded-24px ll-border ll-lp-border-black-10 ll-lp-bg-neutral-50"
                     >
                       <img
-                        src="/screenshot_ja_calendar.png"
+                        src="/showcase/ja/calendar.png"
                         alt="カレンダー画面のスクリーンショット"
-                        width="1440"
-                        height="810"
+                        width="2064"
+                        height="2752"
                         loading="lazy"
                         decoding="async"
                         class="ll-w-full"
@@ -486,8 +507,8 @@
                       class="ll-mt-3 ll-lp-text-body ll-lp-text-neutral-550"
                       data-i18n="pages.index.details.date.description"
                     >
-                      「明日 牛乳を買う」「12/24
-                      プレゼント」のように入力すると、日付つきのタスクになります。
+                      「明日 本を返す」「12/24
+                      チケットを予約」のように、行の先頭に日付を入れるだけで期限が付きます。
                     </p>
                   </div>
                   <div>

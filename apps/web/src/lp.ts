@@ -84,3 +84,57 @@ if (languageSelect instanceof HTMLSelectElement) {
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/sw.js").catch(() => {});
 }
+
+const phones = document.querySelector<HTMLElement>(".ll-lp-phones");
+if (phones) {
+  const screens = Array.from(phones.querySelectorAll("div"));
+  const buttons = document.querySelectorAll<HTMLButtonElement>(
+    ".ll-lp-lists button",
+  );
+  let active = 0;
+  const select = (index: number) => {
+    active = (index + screens.length) % screens.length;
+    screens.forEach((screen, i) => {
+      screen.dataset.position = ["center", "left", "right"][
+        (i - active + screens.length) % screens.length
+      ];
+      buttons[i].setAttribute("aria-pressed", String(i === active));
+    });
+  };
+  buttons.forEach((button, i) =>
+    button.addEventListener("click", () => select(i)),
+  );
+  phones.addEventListener("pointerdown", (event) => {
+    if (!event.isPrimary || event.button !== 0) return;
+    const start = event.clientX;
+    const screen =
+      event.target instanceof Element
+        ? event.target.closest("[data-position]")
+        : null;
+    phones.setPointerCapture(event.pointerId);
+    phones.onpointerup = (end) => {
+      if (end.pointerId !== event.pointerId) return;
+      const distance = end.clientX - start;
+      if (Math.abs(distance) > 32) select(active + Math.sign(distance));
+      else if (screen instanceof HTMLDivElement)
+        select(screens.indexOf(screen));
+    };
+    phones.onlostpointercapture = () => {
+      phones.onpointerup = null;
+    };
+  });
+}
+
+const demo = document.querySelector<HTMLDialogElement>("#lp-demo");
+const video = demo?.querySelector("video");
+if (demo && video) {
+  document.getElementById("lp-watch")?.addEventListener("click", () => {
+    if (!video.src && video.dataset.src) video.src = video.dataset.src;
+    demo.showModal();
+    void video.play().catch(() => video.focus());
+  });
+  demo.addEventListener("close", () => video.pause());
+  demo.addEventListener("click", (event) => {
+    if (event.target === demo) demo.close();
+  });
+}

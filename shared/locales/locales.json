@@ -276,11 +276,11 @@
     "pages": {
       "index": {
         "getStarted": "ابدأ مجانًا",
-        "headline": "بسيط بما يكفي.\nهذا هو الهدف.",
-        "subheadline": "لمن سئموا تطبيقات المهام المعقدة.\nبسيط بما يكفي للجميع منذ البداية.\nشارك مع الآخرين عند الحاجة.",
+        "headline": "أمور أقلّ\nلتتذكّرها.",
+        "subheadline": "من مواعيد العمل إلى خطط السفر، دوّن مهامك مع التاريخ وتلقَّ تذكيرًا في الوقت المناسب.",
         "seo": {
           "title": "Lightlist | تطبيق مجاني وبسيط لقوائم المهام المشتركة",
-          "description": "Lightlist تطبيق مجاني وبسيط لقوائم المهام / ToDo لمشاركة قائمة التسوق ومهام العائلة. تواريخ تُكتب مباشرة، تقويم، عمل بلا اتصال، ومزامنة في أي متصفح على الحاسوب أو الهاتف.",
+          "description": "نظّم مهامك اليومية وعملك ورحلاتك بقوائم مشتركة مجانية مع التواريخ والتقويم والتذكيرات، واربط أدوات الذكاء الاصطناعي عبر MCP.",
           "keywords": "قائمة مهام,تطبيق todo,قائمة مهام مشتركة,قائمة تسوق,مهام العائلة,مهام الفريق,Lightlist"
         },
         "features": {
@@ -306,7 +306,10 @@
         "preview": {
           "desktopAlt": "لقطة شاشة لسطح المكتب",
           "mobileAlt": "لقطة شاشة للهاتف",
-          "calendarAlt": "لقطة شاشة للتقويم"
+          "calendarAlt": "لقطة شاشة للتقويم",
+          "personal": "شخصي",
+          "work": "العمل",
+          "trip": "رحلة إلى كيوتو"
         },
         "cta": {
           "title": "بسيط بما يكفي. هذا هو الهدف.",
@@ -388,7 +391,8 @@
             "question": "هل يمكنني حذف حسابي وبياناتي؟",
             "answer": "نعم. يمكنك حذف حسابك من الإعدادات في أي وقت، وتُحذف قوائمك وبياناتك الأخرى معه."
           }
-        }
+        },
+        "watch": "شاهد الفيديو"
       },
       "sharecode": {
         "notFound": "لم يتم العثور على قائمة المهام هذه",
@@ -847,11 +851,11 @@
     "pages": {
       "index": {
         "getStarted": "Kostenlos starten",
-        "headline": "Einfach genug.\nGenau darum geht es.",
-        "subheadline": "Für alle, die komplexe Aufgaben-Apps satt haben.\nEinfach genug für jeden, von Anfang an.\nTeile es mit anderen, wenn du möchtest.",
+        "headline": "Weniger im Kopf\nbehalten.",
+        "subheadline": "Ob Abgabetermin oder Kurzurlaub. Notiere deine Aufgaben mit Datum und lass dich rechtzeitig erinnern.",
         "seo": {
           "title": "Lightlist | Kostenlose, einfache geteilte Aufgabenliste & To-do-App",
-          "description": "Lightlist ist eine kostenlose, einfache Aufgabenlisten- / To-do-App zum Teilen von Einkaufslisten und Familienaufgaben. Datum beim Tippen, Kalender, Offline-Nutzung und Synchronisierung in jedem Browser auf Computer und Smartphone.",
+          "description": "Plane Alltag, Arbeit und Reisen mit kostenlosen geteilten Listen, Terminen, Kalender und Erinnerungen. Verbinde deine KI-Tools über MCP.",
           "keywords": "aufgabenliste,todo app,geteilte aufgabenliste,einkaufsliste,familienaufgaben,teamaufgaben,Lightlist"
         },
         "features": {
@@ -877,7 +881,10 @@
         "preview": {
           "desktopAlt": "Desktop-Screenshot",
           "mobileAlt": "Screenshot der mobilen Ansicht",
-          "calendarAlt": "Screenshot des Kalenders"
+          "calendarAlt": "Screenshot des Kalenders",
+          "personal": "Privat",
+          "work": "Arbeit",
+          "trip": "Reise nach Kyoto"
         },
         "cta": {
           "title": "Einfach genug. Genau darum geht es.",
@@ -959,7 +966,8 @@
             "question": "Kann ich mein Konto und meine Daten löschen?",
             "answer": "Ja. Du kannst dein Konto jederzeit in den Einstellungen löschen; deine Listen und weiteren Daten werden dabei mitgelöscht."
           }
-        }
+        },
+        "watch": "Video ansehen"
       },
       "sharecode": {
         "notFound": "Diese Aufgabenliste wurde nicht gefunden",
@@ -1424,18 +1432,18 @@
     "pages": {
       "index": {
         "getStarted": "Get started for free",
-        "headline": "Simple enough.\nThat's the point.",
-        "subheadline": "For anyone tired of complex task apps.\nSimple enough for everyone, right from the start.\nShare with others when you need to.",
+        "headline": "Less to keep\nin mind.",
+        "subheadline": "Work deadlines, weekend trips, everyday tasks.\nAdd dates to your tasks and set reminders for what matters.",
         "seo": {
           "title": "Lightlist | Free, Simple Shared Task List & To-Do App",
-          "description": "Lightlist is a free, simple task list / to-do app for sharing shopping lists and family chores. Type dates naturally, see everything in a calendar, work offline, and stay in sync in any browser on desktop or mobile.",
+          "description": "Organize work, travel and daily tasks in shared lists for free. Add dates, plan with a calendar, set reminders and connect your AI tools via MCP.",
           "keywords": "task list,todo app,shared task list,shopping list,family tasks,team tasks,Lightlist"
         },
         "features": {
           "title": "Why Lightlist",
           "simple": {
-            "title": "Just what you need",
-            "description": "Add tasks. Check them off. That's it. No tutorial, no manual needed. Anyone can start right away — no matter their experience with technology."
+            "title": "One line. Date included.",
+            "description": "Type “Tomorrow return library books” to add a due date. See work and personal plans together on your calendar."
           },
           "multidevice": {
             "title": "Any device, anytime",
@@ -1454,7 +1462,10 @@
         "preview": {
           "desktopAlt": "Desktop screenshot",
           "mobileAlt": "Mobile screenshot",
-          "calendarAlt": "Calendar screenshot"
+          "calendarAlt": "Calendar screenshot",
+          "personal": "Personal",
+          "work": "Work",
+          "trip": "Kyoto trip"
         },
         "cta": {
           "title": "Simple enough. That's the point.",
@@ -1462,13 +1473,13 @@
           "button": "Get started for free"
         },
         "login": "Log in",
-        "heroNote": "Free to use. Sign up with an email address and start right in your browser. iPhone and Android apps are being prepared for release.",
+        "heroNote": "Sign up with your email to start in your browser. iPhone and Android apps are being prepared for release.",
         "details": {
           "title": "Other features",
           "lead": "Everything you need for everyday use.",
           "date": {
             "title": "Date input",
-            "description": "Type “tomorrow buy milk” or “12/24 gift” and the task is saved with that date."
+            "description": "Start a task with a date, like “Tomorrow return library books” or “12/24 book tickets”, to set its due date."
           },
           "reminders": {
             "title": "Reminders",
@@ -1536,7 +1547,8 @@
             "question": "Can I delete my account and data?",
             "answer": "Yes. You can delete your account from Settings at any time, and your task lists and other data are deleted with it."
           }
-        }
+        },
+        "watch": "Watch demo"
       },
       "sharecode": {
         "notFound": "This task list was not found",
@@ -1999,11 +2011,11 @@
     "pages": {
       "index": {
         "getStarted": "Comienza gratis",
-        "headline": "Suficientemente simple.\nDe eso se trata.",
-        "subheadline": "Para quienes están cansados de apps de tareas complejas.\nLo bastante simple para cualquiera desde el inicio.\nComparte con otros cuando lo necesites.",
+        "headline": "Menos cosas\nque recordar.",
+        "subheadline": "Del trabajo a tu próxima escapada. Anota tus tareas con fecha y recibe recordatorios cuando los necesites.",
         "seo": {
           "title": "Lightlist | App gratuita y simple de listas de tareas compartidas",
-          "description": "Lightlist es una app gratuita y simple de listas de tareas / ToDo para compartir la lista de compras y las tareas de casa. Fechas al escribir, calendario, modo sin conexión y sincronización en cualquier navegador, en computadora o celular.",
+          "description": "Organiza tareas personales, trabajo y viajes en listas compartidas gratuitas con fechas, calendario, recordatorios y conexión a herramientas de IA mediante MCP.",
           "keywords": "lista de tareas,app todo,lista compartida,lista de compras,tareas familiares,tareas de equipo,Lightlist"
         },
         "features": {
@@ -2029,7 +2041,10 @@
         "preview": {
           "desktopAlt": "Captura de pantalla de escritorio",
           "mobileAlt": "Captura de pantalla móvil",
-          "calendarAlt": "Captura de pantalla del calendario"
+          "calendarAlt": "Captura de pantalla del calendario",
+          "personal": "Personal",
+          "work": "Trabajo",
+          "trip": "Viaje a Kioto"
         },
         "cta": {
           "title": "Suficientemente simple. De eso se trata.",
@@ -2111,7 +2126,8 @@
             "question": "¿Puedo eliminar mi cuenta y mis datos?",
             "answer": "Sí. Puedes eliminar tu cuenta desde Configuración cuando quieras, y tus listas y demás datos se eliminan con ella."
           }
-        }
+        },
+        "watch": "Ver vídeo"
       },
       "sharecode": {
         "notFound": "No se encontró esta lista",
@@ -2571,11 +2587,11 @@
     "pages": {
       "index": {
         "getStarted": "Commencer gratuitement",
-        "headline": "Assez simple.\nC'est tout l'intérêt.",
-        "subheadline": "Pour celles et ceux qui en ont assez des applications de tâches complexes.\nAssez simple pour tout le monde, dès le départ.\nPartagez avec d'autres quand vous en avez besoin.",
+        "headline": "L’esprit\nplus léger.",
+        "subheadline": "Du prochain dossier à rendre au week-end à préparer. Notez vos tâches avec une date et recevez un rappel au bon moment.",
         "seo": {
           "title": "Lightlist | Liste de tâches partagée, simple et gratuite",
-          "description": "Lightlist est une application gratuite et simple de liste de tâches / ToDo pour partager la liste de courses et les tâches de la famille. Dates saisies au clavier, calendrier, mode hors ligne et synchronisation dans tout navigateur, sur ordinateur ou mobile.",
+          "description": "Organisez travail, voyages et tâches du quotidien dans des listes partagées gratuites avec dates, calendrier, rappels et outils d’IA connectés via MCP.",
           "keywords": "liste de tâches,application todo,liste partagée,liste de courses,tâches famille,tâches équipe,Lightlist"
         },
         "features": {
@@ -2601,7 +2617,10 @@
         "preview": {
           "desktopAlt": "Capture d'écran sur ordinateur",
           "mobileAlt": "Capture d'écran mobile",
-          "calendarAlt": "Capture d'écran du calendrier"
+          "calendarAlt": "Capture d'écran du calendrier",
+          "personal": "Personnel",
+          "work": "Travail",
+          "trip": "Voyage à Kyoto"
         },
         "cta": {
           "title": "Assez simple. C'est tout l'intérêt.",
@@ -2683,7 +2702,8 @@
             "question": "Puis-je supprimer mon compte et mes données ?",
             "answer": "Oui. Vous pouvez supprimer votre compte à tout moment depuis les paramètres ; vos listes et autres données sont supprimées avec lui."
           }
-        }
+        },
+        "watch": "Voir la vidéo"
       },
       "sharecode": {
         "notFound": "Cette liste de tâches est introuvable",
@@ -3130,11 +3150,11 @@
     "pages": {
       "index": {
         "getStarted": "मुफ़्त में शुरू करें",
-        "headline": "इतना सरल कि बस काम हो जाए।\nयही मकसद है।",
-        "subheadline": "उन लोगों के लिए जो जटिल टास्क ऐप्स से थक चुके हैं।\nशुरू से ही हर किसी के लिए पर्याप्त सरल।\nजब ज़रूरत हो, तब दूसरों के साथ साझा करें।",
+        "headline": "याद रखने का\nबोझ कम करें।",
+        "subheadline": "काम की समय सीमा हो या छुट्टी की तैयारी। तारीख के साथ काम लिखें और सही समय पर रिमाइंडर पाएँ।",
         "seo": {
           "title": "Lightlist | मुफ़्त, सरल साझा टास्क सूची और ToDo ऐप",
-          "description": "Lightlist एक मुफ़्त और सरल टास्क सूची / ToDo ऐप है, जिससे आप खरीदारी सूची और परिवार के काम साझा कर सकते हैं। लिखते ही तारीख, कैलेंडर और ऑफ़लाइन उपयोग के साथ कंप्यूटर और फ़ोन के किसी भी ब्राउज़र में सिंक होता है।",
+          "description": "मुफ़्त साझा सूचियों में रोज़मर्रा के काम और यात्राएँ व्यवस्थित करें। तारीख, कैलेंडर और रिमाइंडर का इस्तेमाल करें और MCP से एआई टूल जोड़ें।",
           "keywords": "टास्क सूची,todo ऐप,साझा टास्क सूची,खरीदारी सूची,परिवार कार्य,टीम कार्य,Lightlist"
         },
         "features": {
@@ -3160,7 +3180,10 @@
         "preview": {
           "desktopAlt": "डेस्कटॉप स्क्रीनशॉट",
           "mobileAlt": "मोबाइल स्क्रीनशॉट",
-          "calendarAlt": "कैलेंडर का स्क्रीनशॉट"
+          "calendarAlt": "कैलेंडर का स्क्रीनशॉट",
+          "personal": "निजी",
+          "work": "काम",
+          "trip": "क्योटो की यात्रा"
         },
         "cta": {
           "title": "इतना सरल कि बस काम हो जाए। यही मकसद है।",
@@ -3242,7 +3265,8 @@
             "question": "क्या मैं अपना खाता और डेटा हटा सकता हूँ?",
             "answer": "हाँ। आप सेटिंग्स से कभी भी अपना खाता हटा सकते हैं, और आपकी सूचियाँ तथा अन्य डेटा भी साथ में हट जाते हैं।"
           }
-        }
+        },
+        "watch": "वीडियो देखें"
       },
       "sharecode": {
         "notFound": "यह टास्क सूची नहीं मिली",
@@ -3695,11 +3719,11 @@
     "pages": {
       "index": {
         "getStarted": "Mulai gratis",
-        "headline": "Cukup sederhana.\nItulah intinya.",
-        "subheadline": "Untuk siapa pun yang lelah dengan aplikasi tugas yang rumit.\nCukup sederhana untuk semua orang sejak awal.\nBagikan dengan orang lain saat Anda membutuhkannya.",
+        "headline": "Lebih sedikit\nyang perlu diingat.",
+        "subheadline": "Dari tenggat kerja hingga rencana liburan. Catat tugas beserta tanggalnya dan dapatkan pengingat tepat waktu.",
         "seo": {
           "title": "Lightlist | Aplikasi daftar tugas bersama yang gratis & sederhana",
-          "description": "Lightlist adalah aplikasi daftar tugas / ToDo yang gratis dan sederhana untuk berbagi daftar belanja dan tugas keluarga. Tanggal cukup diketik, ada kalender, bisa offline, dan tersinkron di browser apa pun di komputer maupun ponsel.",
+          "description": "Atur tugas harian, pekerjaan, dan perjalanan dengan daftar bersama gratis, tanggal, kalender, pengingat, dan integrasi alat AI melalui MCP.",
           "keywords": "daftar tugas,aplikasi todo,daftar tugas bersama,daftar belanja,tugas keluarga,tugas tim,Lightlist"
         },
         "features": {
@@ -3725,7 +3749,10 @@
         "preview": {
           "desktopAlt": "Tangkapan layar desktop",
           "mobileAlt": "Tangkapan layar ponsel",
-          "calendarAlt": "Tangkapan layar kalender"
+          "calendarAlt": "Tangkapan layar kalender",
+          "personal": "Pribadi",
+          "work": "Kerja",
+          "trip": "Liburan ke Kyoto"
         },
         "cta": {
           "title": "Cukup sederhana. Itulah intinya.",
@@ -3807,7 +3834,8 @@
             "question": "Bisakah saya menghapus akun dan data saya?",
             "answer": "Ya. Anda bisa menghapus akun dari Pengaturan kapan saja, dan daftar serta data lainnya ikut terhapus."
           }
-        }
+        },
+        "watch": "Tonton video"
       },
       "sharecode": {
         "notFound": "Daftar tugas ini tidak ditemukan",
@@ -4254,18 +4282,18 @@
     "pages": {
       "index": {
         "getStarted": "無料ではじめる",
-        "headline": "タスクリストは、\nシンプルでいい。",
-        "subheadline": "やることも、これからの予定も。\nシンプルなリストとカレンダーで整理して、\n必要なときは共有できます。",
+        "headline": "頭の中を、\n軽くする。",
+        "subheadline": "仕事の締め切りも、週末の旅の準備も。\n日付で整理して、忘れそうならリマインダー。",
         "seo": {
           "title": "Lightlist | 無料で使えるシンプルな共有タスクリスト・ToDoアプリ",
-          "description": "Lightlist は、買い物リストや家族のやることを共有できる、無料でシンプルなタスクリスト / ToDo アプリ。日付入力・カレンダー・オフラインに対応し、パソコンでもスマートフォンでもブラウザで同期して使えます。",
+          "description": "日付とリマインダーで、仕事や暮らしの予定を整理できる無料の共有タスクリスト。カレンダーで予定を見渡し、MCP連携でAIからもタスクを追加できます。",
           "keywords": "タスクリスト,ToDo,共有タスクリスト,共有リスト,買い物リスト,家族,チーム,Lightlist"
         },
         "features": {
           "title": "Lightlistの特長",
           "simple": {
-            "title": "これだけでいい",
-            "description": "タスクを追加して、完了する。日付を付ければ、これからの予定もカレンダーで確認できます。"
+            "title": "日付も一緒に、一行で。",
+            "description": "「明日 本を返す」と書くと、明日の日付が付きます。仕事とプライベートの予定はカレンダーで一緒に確認できます。"
           },
           "multidevice": {
             "title": "どこからでも、そのまま使える",
@@ -4284,7 +4312,10 @@
         "preview": {
           "desktopAlt": "デスクトップ画面のスクリーンショット",
           "mobileAlt": "モバイル画面のスクリーンショット",
-          "calendarAlt": "カレンダー画面のスクリーンショット"
+          "calendarAlt": "カレンダー画面のスクリーンショット",
+          "personal": "自分のこと",
+          "work": "仕事",
+          "trip": "京都の旅"
         },
         "cta": {
           "title": "これでいい、ちょうどいい。",
@@ -4292,13 +4323,13 @@
           "button": "無料ではじめる"
         },
         "login": "ログイン",
-        "heroNote": "無料で使えます。メールアドレスで登録して、ブラウザですぐに使えます。iPhone / Android アプリは申請準備中です。",
+        "heroNote": "ブラウザですぐに使えます。\niPhone / Android アプリは申請準備中です。",
         "details": {
           "title": "そのほかの機能",
           "lead": "毎日使うのに必要な機能をそろえています。",
           "date": {
             "title": "日付の入力",
-            "description": "「明日 牛乳を買う」「12/24 プレゼント」のように入力すると、日付つきのタスクになります。"
+            "description": "「明日 本を返す」「12/24 チケットを予約」のように、行の先頭に日付を入れるだけで期限が付きます。"
           },
           "reminders": {
             "title": "リマインダー",
@@ -4366,7 +4397,8 @@
             "question": "アカウントやデータは削除できますか？",
             "answer": "設定画面からいつでもアカウントを削除できます。削除すると、タスクリストなどのデータもあわせて削除されます。"
           }
-        }
+        },
+        "watch": "動画を見る"
       },
       "sharecode": {
         "notFound": "タスクリストが見つかりません",
@@ -4820,11 +4852,11 @@
     "pages": {
       "index": {
         "getStarted": "무료로 시작하기",
-        "headline": "충분히 단순하게.\n그게 핵심입니다.",
-        "subheadline": "복잡한 할 일 앱에 지친 사람들을 위해.\n처음부터 누구나 쉽게 사용할 수 있게.\n필요할 때만 다른 사람과 공유하세요.",
+        "headline": "기억할 일은\n가볍게.",
+        "subheadline": "업무 마감일부터 주말 여행 준비까지. 날짜와 함께 적어 두고 필요할 때 알림을 받으세요.",
         "seo": {
           "title": "Lightlist | 무료로 쓰는 간단한 공유 할 일 목록·ToDo 앱",
-          "description": "Lightlist는 장보기 목록과 가족의 할 일을 공유할 수 있는 무료의 간단한 할 일 목록 / ToDo 앱입니다. 날짜 입력, 캘린더, 오프라인을 지원하며 PC와 스마트폰의 브라우저에서 동기화됩니다.",
+          "description": "일상과 업무, 여행을 무료 공유 목록으로 정리하세요. 날짜, 캘린더, 알림을 활용하고 MCP로 AI 도구와 연결하세요.",
           "keywords": "작업 목록,todo 앱,공유 작업 목록,쇼핑 목록,가족 작업,팀 작업,Lightlist"
         },
         "features": {
@@ -4850,7 +4882,10 @@
         "preview": {
           "desktopAlt": "데스크톱 스크린샷",
           "mobileAlt": "모바일 스크린샷",
-          "calendarAlt": "캘린더 화면 스크린샷"
+          "calendarAlt": "캘린더 화면 스크린샷",
+          "personal": "개인",
+          "work": "업무",
+          "trip": "교토 여행"
         },
         "cta": {
           "title": "충분히 단순하게, 그게 핵심입니다.",
@@ -4932,7 +4967,8 @@
             "question": "계정과 데이터를 삭제할 수 있나요?",
             "answer": "설정에서 언제든지 계정을 삭제할 수 있으며, 작업 목록 등의 데이터도 함께 삭제됩니다."
           }
-        }
+        },
+        "watch": "영상 보기"
       },
       "sharecode": {
         "notFound": "이 작업 목록을 찾을 수 없습니다",
@@ -5400,11 +5436,11 @@
     "pages": {
       "index": {
         "getStarted": "Comece grátis",
-        "headline": "Simples o suficiente.\nEssa é a ideia.",
-        "subheadline": "Para quem está cansado de apps de tarefas complexos.\nSimples o suficiente para qualquer pessoa, desde o início.\nCompartilhe com outras pessoas quando precisar.",
+        "headline": "Menos coisas\npara lembrar.",
+        "subheadline": "Dos prazos do trabalho à viagem do fim de semana. Anote as tarefas com a data e receba lembretes na hora certa.",
         "seo": {
           "title": "Lightlist | App gratuito e simples de listas de tarefas compartilhadas",
-          "description": "Lightlist é um app gratuito e simples de lista de tarefas / ToDo para compartilhar a lista de compras e as tarefas da família. Datas ao digitar, calendário, uso offline e sincronização em qualquer navegador, no computador ou no celular.",
+          "description": "Organize tarefas, trabalho e viagens em listas compartilhadas gratuitas com datas, calendário, lembretes e integração com ferramentas de IA via MCP.",
           "keywords": "lista de tarefas,app todo,lista de tarefas compartilhada,lista de compras,tarefas da família,tarefas da equipe,Lightlist"
         },
         "features": {
@@ -5430,7 +5466,10 @@
         "preview": {
           "desktopAlt": "Captura de tela no desktop",
           "mobileAlt": "Captura de tela no celular",
-          "calendarAlt": "Captura de tela do calendário"
+          "calendarAlt": "Captura de tela do calendário",
+          "personal": "Pessoal",
+          "work": "Trabalho",
+          "trip": "Viagem a Quioto"
         },
         "cta": {
           "title": "Simples o suficiente. Essa é a ideia.",
@@ -5512,7 +5551,8 @@
             "question": "Posso excluir minha conta e meus dados?",
             "answer": "Sim. Você pode excluir sua conta nas Configurações a qualquer momento, e suas listas e demais dados são excluídos junto."
           }
-        }
+        },
+        "watch": "Ver vídeo"
       },
       "sharecode": {
         "notFound": "Esta lista de tarefas não foi encontrada",
@@ -5968,11 +6008,11 @@
     "pages": {
       "index": {
         "getStarted": "免费开始",
-        "headline": "足够简单。\n这正是重点。",
-        "subheadline": "给那些厌倦复杂任务应用的人。\n从一开始就足够简单，任何人都能上手。\n需要时再与他人共享。",
+        "headline": "少记一点，\n轻松一点。",
+        "subheadline": "从工作截止日期到周末旅行计划，随手记下任务和日期，在需要时收到提醒。",
         "seo": {
           "title": "Lightlist | 免费、简洁的共享任务清单与 ToDo 应用",
-          "description": "Lightlist 是一款免费、简洁的任务清单 / ToDo 应用，可共享购物清单和家庭待办。支持输入即识别日期、日历视图和离线使用，可在电脑和手机的浏览器中同步使用。",
+          "description": "用免费共享清单整理生活、工作和旅行。添加日期、查看日历、设置提醒，还可通过 MCP 连接 AI 工具。",
           "keywords": "任务清单,todo应用,共享任务清单,购物清单,家庭任务,团队任务,Lightlist"
         },
         "features": {
@@ -5998,7 +6038,10 @@
         "preview": {
           "desktopAlt": "桌面端截图",
           "mobileAlt": "移动端截图",
-          "calendarAlt": "日历界面截图"
+          "calendarAlt": "日历界面截图",
+          "personal": "个人",
+          "work": "工作",
+          "trip": "京都之旅"
         },
         "cta": {
           "title": "足够简单，这才是重点。",
@@ -6080,7 +6123,8 @@
             "question": "可以删除账号和数据吗？",
             "answer": "可以随时在设置中删除账号，任务列表等数据也会一并删除。"
           }
-        }
+        },
+        "watch": "观看视频"
       },
       "sharecode": {
         "notFound": "未找到该任务列表",

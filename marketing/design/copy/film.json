@@ -1,0 +1,40 @@
+{
+  "ja": {
+    "intro": "頭の中を、\n軽くする。",
+    "work": "AIとの会話を、\nタスクに。",
+    "workNote": "MCP連携",
+    "trip": "スワイプで、\n旅の計画へ。",
+    "share": "旅の準備は、\n一緒に。",
+    "input": "日付も一緒に、\n一行で。",
+    "calendar": "この先の予定を、\nひと目で。",
+    "reminders": "10時に、\n見積もりを送る。",
+    "introLabel": "予定も、やることも、ひとつに。",
+    "workLabel": "MCP連携でタスクを追加",
+    "tripLabel": "スワイプでリストを切り替え",
+    "shareLabel": "旅のリストを共有",
+    "inputLabel": "日付も一行で入力",
+    "calendarLabel": "リストをまたいで予定を確認",
+    "remindersLabel": "リマインダーで時間を設定",
+    "info": "ログインが必要です",
+    "setup": "対応するAIツールと接続設定が必要です"
+  },
+  "en": {
+    "intro": "Less to keep\nin mind.",
+    "work": "Turn AI chats\ninto tasks.",
+    "workNote": "MCP integration",
+    "trip": "One swipe\nto Kyoto.",
+    "share": "Plan the trip\ntogether.",
+    "input": "One line.\nDate included.",
+    "calendar": "See your week\nat a glance.",
+    "reminders": "10 AM.\nSend the estimate.",
+    "introLabel": "One place for plans and tasks.",
+    "workLabel": "Add a task via MCP",
+    "tripLabel": "Swipe between lists",
+    "shareLabel": "Share your travel plans",
+    "inputLabel": "Type the date with your task",
+    "calendarLabel": "See dates across lists",
+    "remindersLabel": "Pick a time for a reminder",
+    "info": "Sign-in required",
+    "setup": "Requires a compatible AI tool and setup"
+  }
+}

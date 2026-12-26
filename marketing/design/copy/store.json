@@ -1,0 +1,20 @@
+{
+  "ja": {
+    "personal": "頭の中を、\n軽くする。",
+    "input": "日付も一緒に、\n一行で。",
+    "work": "AIとの会話を、\nタスクに。",
+    "reminders": "必要な時に、\nリマインダー。",
+    "calendar": "この先の予定を、\nひと目で。",
+    "trip": "ひとスワイプで、\n仕事から旅へ。",
+    "share": "旅の準備は、\n一緒に。"
+  },
+  "en": {
+    "personal": "Less to keep\nin mind.",
+    "input": "One line.\nDate included.",
+    "work": "Turn AI chats\ninto tasks.",
+    "reminders": "A reminder at\nthe right time.",
+    "calendar": "See your week\nat a glance.",
+    "trip": "From work to Kyoto\nin one swipe.",
+    "share": "Plan the trip\ntogether."
+  }
+}

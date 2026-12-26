@@ -1,0 +1,50 @@
+{
+  "name": "marketing",
+  "version": "1.0.0",
+  "description": "Lightlist store artwork and motion",
+  "repository": {},
+  "license": "UNLICENSED",
+  "engines": {
+    "node": "^20.19.0 || ^22.13.0 || >=24"
+  },
+  "private": true,
+  "dependencies": {
+    "@remotion/cli": "4.0.551",
+    "@remotion/fonts": "4.0.551",
+    "@remotion/media": "4.0.551",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.551"
+  },
+  "devDependencies": {
+    "@remotion/eslint-config-flat": "4.0.551",
+    "@types/node": "^26.6.12",
+    "@types/react": "19.3.0",
+    "@types/web": "0.0.166",
+    "eslint": "10.15.0",
+    "playwright": "^1.66.1",
+    "prettier": "3.8.1",
+    "typescript": "5.9.3"
+  },
+  "scripts": {
+    "prepare": "node scripts/prepare.mjs",
+    "capture": "zsh scripts/capture.sh",
+    "dev": "remotion studio video/src/index.ts --port=3017",
+    "shot": "node scripts/shot.mjs",
+    "video": "remotion render video/src/index.ts Day output/Lightlist-ja.mp4 --is-production=false --crf=15 --pixel-format=yuv420p",
+    "lint": "tsc && eslint video/src",
+    "prototype": "npm run shot && npm run video",
+    "review": "node scripts/review.mjs",
+    "capture:all": "zsh scripts/all.sh",
+    "stills": "node scripts/stills.mjs && node scripts/sheet.mjs",
+    "films": "node scripts/render.mjs",
+    "gallery": "node scripts/gallery.mjs",
+    "package": "node scripts/package.mjs",
+    "release": "npm run lint && npm run stills && npm run films && npm run package",
+    "timing": "node scripts/inspect.mjs",
+    "landing": "node scripts/landing.mjs"
+  },
+  "allowScripts": {
+    "esbuild": false
+  }
+}

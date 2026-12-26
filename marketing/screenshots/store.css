@@ -1,0 +1,142 @@
+.store .headline {
+  font-size: 10cqw;
+  line-height: 1.15;
+  top: 22cqw;
+}
+.store.personal .headline {
+  font-size: 12.1cqw;
+}
+.store:lang(en) .headline {
+  letter-spacing: -0.045em;
+  line-height: 1.05;
+  font-size: 11cqw;
+}
+.store:lang(en).personal .headline {
+  font-size: 12cqw;
+}
+.store:lang(en):is(.trip, .reminders) .headline {
+  font-size: 9cqw;
+}
+.store .phone {
+  top: 56cqw;
+}
+.store.personal .phone {
+  top: 58cqw;
+}
+.store .caption {
+  position: absolute;
+  left: 8cqw;
+  top: 47cqw;
+  font-size: 3.9cqw;
+  letter-spacing: -0.015em;
+}
+.store.work .phone {
+  top: 60cqw;
+}
+.store.input,
+.store.calendar {
+  background: #e7edf4;
+}
+.store.work {
+  background: #daf3ff;
+}
+.store.trip {
+  background: #fff3d4;
+}
+.store.share,
+.store.reminders {
+  background: var(--ink);
+  color: var(--paper);
+}
+.store:is(.share, .reminders) .brand::after {
+  background: white;
+}
+.iphone.input .phone {
+  width: 94cqw;
+  left: 3cqw;
+}
+.iphone.input .screen {
+  border-radius: 12cqw;
+}
+.ipad .brand {
+  top: 5.2cqw;
+  font-size: 3.45cqw;
+  left: 6.5cqw;
+}
+.ipad .brand img {
+  width: 4.3cqw;
+}
+.ipad .brand::after {
+  left: 79cqw;
+  scale: 0.72;
+}
+.ipad .headline,
+.ipad.personal .headline,
+.ipad:lang(en).store .headline {
+  top: 13cqw;
+  left: 6.8cqw;
+  font-size: 7cqw;
+}
+.ipad.store .phone {
+  width: 88cqw;
+  left: 6cqw;
+  top: 33cqw;
+  padding: 1.65cqw;
+  border-radius: 4cqw;
+}
+.ipad .screen {
+  aspect-ratio: 2064/2752;
+  border-radius: 2.6cqw;
+}
+.ipad .caption {
+  top: 23.5cqw;
+  left: auto;
+  right: 7cqw;
+  font-size: 2.6cqw;
+}
+.ipad.share .phone {
+  top: 32cqw;
+  width: 74cqw;
+  left: 13cqw;
+}
+
+.ipad .island,
+.iphone.reminders .island {
+  display: none;
+}
+.iphone.share .phone {
+  width: 73cqw;
+  left: 13.5cqw;
+  top: 55cqw;
+  border-radius: 11.4cqw;
+}
+.iphone.share .screen {
+  border-radius: 9.8cqw;
+}
+.iphone.reminders .phone {
+  left: 4cqw;
+  width: 92cqw;
+  top: 116cqw;
+  border-radius: 6cqw;
+  background: var(--paper);
+  padding: 0;
+  box-shadow: none;
+}
+.iphone.reminders .screen {
+  border-radius: 6cqw;
+  aspect-ratio: auto;
+  height: 73cqw;
+  background: var(--paper);
+}
+.iphone.reminders .screen img {
+  object-position: 50% 34.7%;
+}
+.iphone.reminders .headline::after {
+  display: block;
+  content: "10:00";
+  margin-top: 15cqw;
+  font-size: 34cqw;
+  letter-spacing: -0.07em;
+  line-height: 1.12;
+  color: #38bdf8;
+}

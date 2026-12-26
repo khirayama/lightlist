@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="ja">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>Lightlist — ストア素材</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      color: #111827;
+      background: #edf0f4;
+      font:
+        500 16px -apple-system,
+        BlinkMacSystemFont,
+        sans-serif;
+    }
+    main {
+      max-width: 1280px;
+      margin: auto;
+      padding: 28px 4vw 64px;
+    }
+    header,
+    nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    h1 {
+      font-size: 26px;
+      letter-spacing: -1px;
+      margin: 0;
+    }
+    h1:after {
+      content: "";
+      display: inline-block;
+      width: 9px;
+      height: 9px;
+      background: #111827;
+      border-radius: 50%;
+      margin: 0 0 3px 15px;
+      box-shadow:
+        15px 0 #38bdf8,
+        30px 0 #fbbf24;
+    }
+    h2 {
+      font-size: 20px;
+      letter-spacing: -0.5px;
+      margin: 36px 0 16px;
+    }
+    button,
+    a {
+      font: inherit;
+      color: inherit;
+      text-decoration: none;
+    }
+    button,
+    header a {
+      padding: 10px 16px;
+      background: white;
+      border: 0;
+      border-radius: 24px;
+      cursor: pointer;
+    }
+    button[aria-pressed="true"],
+    header a {
+      background: #111827;
+      color: white;
+    }
+    nav {
+      margin-top: 30px;
+    }
+    section {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+    img,
+    video {
+      width: 100%;
+      display: block;
+      border-radius: 14px;
+    }
+    video {
+      background: #111827;
+      height: min(62vh, 570px);
+      object-fit: contain;
+    }
+    article {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+    a:focus-visible,
+    button:focus-visible {
+      outline: 3px solid #2779a5;
+    }
+    @media (max-width: 650px) {
+      section {
+        grid-template-columns: 1fr 1fr;
+        gap: 7px;
+      }
+      article {
+        display: block;
+      }
+      button,
+      header a {
+        font-size: 14px;
+        padding: 9px 12px;
+      }
+      img {
+        border-radius: 9px;
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <h1>Lightlist</h1>
+      <a href="/Lightlist.zip">一括ダウンロード ↓</a>
+    </header>
+    <nav>
+      <div>
+        <button data-lang="ja">日本語</button>
+        <button data-lang="en">English</button>
+      </div>
+      <div>
+        <button data-device="iphone">iPhone</button>
+        <button data-device="ipad">iPad</button>
+      </div>
+    </nav>
+    <article>
+      <div>
+        <h2>App Preview</h2>
+        <video controls playsinline preload="metadata"></video>
+      </div>
+      <div>
+        <h2>SNS</h2>
+        <video controls playsinline preload="metadata"></video>
+      </div>
+    </article>
+    <h2>App Store</h2>
+    <section></section>
+  </main>
+  <script>
+    let lang = "ja",
+      device = "iphone";
+    function update() {
+      document
+        .querySelectorAll("button")
+        .forEach((b) =>
+          b.setAttribute(
+            "aria-pressed",
+            String(b.dataset.lang === lang || b.dataset.device === device),
+          ),
+        );
+      document.querySelectorAll("video").forEach((v, i) => {
+        const file =
+          (i ? "Social" : device === "ipad" ? "Pad" : "Phone") + "-" + lang;
+        v.poster = "/qa/" + file + "-poster.png";
+        v.src = "/video/" + file + ".mp4";
+      });
+      document.querySelector("section").innerHTML = [
+        "personal",
+        "input",
+        "work",
+        "reminders",
+        "calendar",
+        "trip",
+        "share",
+      ]
+        .map((name, i) => {
+          const url =
+            "/store/" +
+            device +
+            "-" +
+            lang +
+            "/0" +
+            (i + 1) +
+            "-" +
+            name +
+            ".png";
+          return (
+            '<a href="' +
+            url +
+            '"><img src="' +
+            url +
+            '" alt="' +
+            name +
+            '"></a>'
+          );
+        })
+        .join("");
+    }
+    document.querySelectorAll("button").forEach(
+      (b) =>
+        (b.onclick = () => {
+          lang = b.dataset.lang || lang;
+          device = b.dataset.device || device;
+          update();
+        }),
+    );
+    update();
+  </script>
+</html>

@@ -1,0 +1,98 @@
+:root {
+  --paper: #f9fafb;
+  --ink: #111827;
+  --accent: #fbbf24;
+}
+.art {
+  position: relative;
+  overflow: hidden;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: Display, sans-serif;
+  font-weight: 700;
+  container-type: inline-size;
+  letter-spacing: -0.04em;
+}
+.brand {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  left: 7.2cqw;
+  top: 10cqw;
+  font-size: 5.2cqw;
+  line-height: 1;
+  gap: 0.65cqw;
+  letter-spacing: -0.045em;
+}
+.brand img {
+  width: 6.5cqw;
+}
+.headline {
+  position: absolute;
+  left: 7.7cqw;
+  top: 24cqw;
+  font-size: 10.35cqw;
+  line-height: 1.17;
+  letter-spacing: -0.063em;
+  white-space: pre;
+}
+.phone {
+  position: absolute;
+  left: 7.5cqw;
+  top: 60cqw;
+  width: 85cqw;
+  box-sizing: border-box;
+  padding: 1.65cqw;
+  background: #101012;
+  border-radius: 13cqw;
+  box-shadow:
+    0 0 0 0.22cqw #656567,
+    0 0 0 0.38cqw #babcc0,
+    0 0 0 0.52cqw #49494b;
+}
+.screen {
+  overflow: hidden;
+  position: relative;
+  border-radius: 11.5cqw;
+  aspect-ratio: 1290/2796;
+  background: var(--accent);
+}
+.screen img,
+.screen video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.island {
+  position: absolute;
+  top: 1.25%;
+  left: 36%;
+  width: 28%;
+  height: 3.85%;
+  background: #000;
+  border-radius: 5cqw;
+}
+.quote {
+  margin-left: -0.48em;
+}
+.day .headline {
+  font-size: 12.2cqw;
+  line-height: 1.11;
+  top: 22cqw;
+}
+.day .phone {
+  top: 58cqw;
+}
+.day .brand::after {
+  content: "";
+  position: absolute;
+  left: 74cqw;
+  width: 2.7cqw;
+  height: 2.7cqw;
+  border-radius: 50%;
+  background: var(--ink);
+  box-shadow:
+    4.3cqw 0 #38bdf8,
+    8.6cqw 0 var(--accent);
+}

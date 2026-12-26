@@ -391,7 +391,9 @@ export const deliverDueReminders = async () => {
   for (const reminderSnapshot of snapshot.docs) {
     const ownerUid: unknown = reminderSnapshot.get("ownerUid");
     if (typeof ownerUid !== "string" || ownerUid.length === 0) continue;
-    remindersByOwner.set(ownerUid, [...(remindersByOwner.get(ownerUid) ?? []), reminderSnapshot]);
+    const list = remindersByOwner.get(ownerUid);
+    if (list) list.push(reminderSnapshot);
+    else remindersByOwner.set(ownerUid, [reminderSnapshot]);
   }
 
   let delivered = 0;
@@ -481,6 +483,10 @@ export const deliverDueReminders = async () => {
 };
 
 export const deleteRemindersOf = async (uid: string) => {
-  const snapshot = await getFirestore().collection("reminders").where("ownerUid", "==", uid).get();
+  const snapshot = await getFirestore()
+    .collection("reminders")
+    .where("ownerUid", "==", uid)
+    .select()
+    .get();
   await deleteDocuments(snapshot.docs);
 };

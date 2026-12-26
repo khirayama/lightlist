@@ -7,21 +7,22 @@ billing_node := if fnm == "" { "" } else { "fnm exec --using=functions-billing/.
 dev:
   #!/usr/bin/env zsh
   set -eu
+  stop() { local child; for child in $(pgrep -P $1); do stop $child; done; kill $1 2>/dev/null || true }
   {{node}} npm --prefix functions run build
-  pids=()
-  trap 'kill $pids 2>/dev/null; wait' EXIT INT TERM
+  trap 'for child in $(pgrep -P $$); do stop $child; done' EXIT INT TERM
   {{node}} functions/node_modules/.bin/tsc -p functions --watch --preserveWatchOutput &
-  pids+=($!)
   {{node}} firebase emulators:start --only functions --project lightlist-dev &
-  pids+=($!)
   wait
 
-build:
-  {{node}} npm --prefix functions run build
+build: _build-functions
   {{billing_node}} npm --prefix functions-billing run build
 
+[private]
+_build-functions:
+  {{node}} npm --prefix functions run build
+
 # Rules・trigger・配信・MCP を emulator で検証する（本番・dev の project には接続しない）
-test: build (with-emulators "auth,firestore,functions" "node --test --test-reporter=spec 'functions/test/*.test.mjs' ../apps/web/tests/rules/firestore.test.ts")
+test: _build-functions (with-emulators "auth,firestore,functions" "node --test --test-reporter=spec 'functions/test/*.test.mjs' ../apps/web/tests/rules/firestore.test.ts")
 
 [private]
 with-emulators only command:

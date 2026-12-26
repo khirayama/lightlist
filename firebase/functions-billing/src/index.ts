@@ -1,8 +1,16 @@
-import { CloudBillingClient } from "@google-cloud/billing";
-import { logger } from "firebase-functions";
+import * as logger from "firebase-functions/logger";
 import { onMessagePublished } from "firebase-functions/v2/pubsub";
 
-const billing = new CloudBillingClient();
+const loadBilling = () => import("@google-cloud/billing");
+type BillingClient = InstanceType<Awaited<ReturnType<typeof loadBilling>>["CloudBillingClient"]>;
+let billingClient: BillingClient | null = null;
+const getBillingClient = async (): Promise<BillingClient> => {
+  if (!billingClient) {
+    const { CloudBillingClient } = await loadBilling();
+    billingClient = new CloudBillingClient();
+  }
+  return billingClient;
+};
 const billingAccountId = "006AFA-A3102C-9CBA02";
 const billingAccountName = `billingAccounts/${billingAccountId}`;
 const budgetName = "Lightlist dev + prod monthly JPY 100";
@@ -67,6 +75,7 @@ export const stopLightlistBilling = onMessagePublished<BudgetNotification>(
       intervalStart.getTime() > now.getTime()
     ) return;
 
+    const billing = await getBillingClient();
     for (const projectId of projects) {
       const name = `projects/${projectId}`;
       const [info] = await billing.getProjectBillingInfo({ name });

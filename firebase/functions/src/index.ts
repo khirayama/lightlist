@@ -7,7 +7,7 @@ import { onDocumentWritten, onDocumentWrittenWithAuthContext } from "firebase-fu
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { deleteDocuments, errorCodeOf, isTaskListMember } from "./common";
 import { hasVisibleTaskListChange, notifyTaskListMembers } from "./notifications";
-import { deleteRemindersOf, deliverDueReminders, scheduleReminder } from "./reminders";
+import { deliverDueReminders, scheduleReminder } from "./reminders";
 import { syncSharePreview } from "./share-preview";
 
 initializeApp();
@@ -21,11 +21,15 @@ export const notifySharedTaskListUpdates = onDocumentWrittenWithAuthContext(
     const before = event.data?.before.data();
     const after = event.data?.after.data();
     const taskListId = event.params.taskListId;
-    await syncSharePreview(getFirestore(), taskListId, before, after, Date.parse(event.time)).catch(
-      (error: unknown) => {
-        logger.error("share preview sync failed", { taskListId, code: errorCodeOf(error) });
-      },
-    );
+    const syncPreviewPromise = syncSharePreview(
+      getFirestore,
+      taskListId,
+      before,
+      after,
+      Date.parse(event.time),
+    ).catch((error: unknown) => {
+      logger.error("share preview sync failed", { taskListId, code: errorCodeOf(error) });
+    });
     const actorUid = event.authId;
     if (
       !before ||
@@ -34,11 +38,15 @@ export const notifySharedTaskListUpdates = onDocumentWrittenWithAuthContext(
       !isTaskListMember(before, actorUid) ||
       !hasVisibleTaskListChange(before, after)
     ) {
+      await syncPreviewPromise;
       return;
     }
-    await notifyTaskListMembers(taskListId, after, actorUid).catch((error: unknown) => {
-      logger.error("task list notification failed", { taskListId, code: errorCodeOf(error) });
-    });
+    await Promise.all([
+      syncPreviewPromise,
+      notifyTaskListMembers(taskListId, after, actorUid).catch((error: unknown) => {
+        logger.error("task list notification failed", { taskListId, code: errorCodeOf(error) });
+      }),
+    ]);
   },
 );
 
@@ -67,7 +75,10 @@ export const deleteApiTokensOnUserDelete = functionsV1
   .runWith({ maxInstances: 1, memory: "256MB", timeoutSeconds: 30, failurePolicy: true })
   .auth.user()
   .onDelete(async (user) => {
-    const tokens = await getFirestore().collection("apiTokens").where("uid", "==", user.uid).get();
-    await deleteDocuments(tokens.docs);
-    await deleteRemindersOf(user.uid);
+    const db = getFirestore();
+    const [tokens, reminders] = await Promise.all([
+      db.collection("apiTokens").where("uid", "==", user.uid).select().get(),
+      db.collection("reminders").where("ownerUid", "==", user.uid).select().get(),
+    ]);
+    await deleteDocuments([...tokens.docs, ...reminders.docs]);
   });

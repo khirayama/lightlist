@@ -11,13 +11,11 @@ default:
 dev:
   #!/usr/bin/env zsh
   set -eu
+  stop() { local child; for child in $(pgrep -P $1); do stop $child; done; kill $1 2>/dev/null || true }
   just firebase deploy dev
-  pids=()
-  trap 'kill $pids 2>/dev/null; wait' EXIT INT TERM
+  trap 'for child in $(pgrep -P $$); do stop $child; done' EXIT INT TERM
   just firebase dev &
-  pids+=($!)
   just web dev &
-  pids+=($!)
   wait
 
 check:

@@ -16,7 +16,7 @@ const previewOf = (taskList: RecordValue) => ({
 });
 
 export const syncSharePreview = async (
-  db: Firestore,
+  getDb: () => Firestore,
   taskListId: string,
   before: RecordValue | undefined,
   after: RecordValue | undefined,
@@ -32,6 +32,7 @@ export const syncSharePreview = async (
   ) {
     return;
   }
+  const db = getDb();
   const shareCodeRef = db.collection("shareCodes").doc(shareCode);
   await db.runTransaction(async (transaction) => {
     const snapshot = await transaction.get(shareCodeRef);

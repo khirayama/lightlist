@@ -11,6 +11,7 @@ const INVALID_TOKEN_CODES = new Set([
   "messaging/registration-token-not-registered",
   "messaging/invalid-registration-token",
 ]);
+const RECENT_NOTIFICATIONS_MAX_ENTRIES = 10_000;
 const recentNotifications = new Map<string, number>();
 
 export type DeviceRegistration = { deviceId: string; token: string };
@@ -115,6 +116,10 @@ const claimNotification = async (throttleKey: string): Promise<boolean> => {
     });
     return null;
   });
+  if (recentNotifications.size >= RECENT_NOTIFICATIONS_MAX_ENTRIES) {
+    const oldest = recentNotifications.keys().next().value;
+    if (oldest !== undefined) recentNotifications.delete(oldest);
+  }
   recentNotifications.set(throttleKey, storedAt ?? now);
   return storedAt === null;
 };
@@ -166,7 +171,12 @@ export const notifyTaskListMembers = async (
   let delivered = 0;
   const failureCodes: string[] = [];
   try {
-    const members = await db.collection("taskLists").doc(taskListId).collection("members").get();
+    const members = await db
+      .collection("taskLists")
+      .doc(taskListId)
+      .collection("members")
+      .select()
+      .get();
     const results = await Promise.allSettled(
       members.docs
         .filter((member) => member.id !== actorUid)

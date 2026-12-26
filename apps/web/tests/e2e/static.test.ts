@@ -28,17 +28,32 @@ const get = (path: string) => fetch(BASE_URL + path, { redirect: "manual" });
 
 it("全言語の LP・使い方・法的ページと、そこからのリンク・asset が開ける", async () => {
   const links = new Set<string>();
-  for (const [language, prefix] of Object.entries(LANGUAGE_PATHS)) {
-    for (const slug of PAGES) {
+  const targets = Object.entries(LANGUAGE_PATHS).flatMap(([language, prefix]) =>
+    PAGES.map((slug) => ({ language, prefix, slug })),
+  );
+  await Promise.all(
+    targets.map(async ({ language, prefix, slug }) => {
       const response = await get(prefix + slug);
       assert.equal(response.status, 200, prefix + slug);
       const html = await response.text();
       assert.match(html, new RegExp(`<html[^>]*lang="${language}"`));
       assert.doesNotMatch(html, /\{\{|undefined|%[A-Z_]+%/, prefix + slug);
+      if (!slug) {
+        const media = language === "ja" ? "ja" : "en";
+        for (const file of [
+          "personal.png",
+          "trip.png",
+          "work.png",
+          "calendar.png",
+          "demo.mp4",
+          "og.png",
+        ])
+          assert.ok(html.includes(`/showcase/${media}/${file}`));
+      }
       for (const [, url] of html.matchAll(/(?:href|src)="(\/[^"#?]*)/g))
         links.add(url);
-    }
-  }
+    }),
+  );
   assert.ok(links.size > 20);
   const broken = await Promise.all(
     [...links].map(async (url) => {
@@ -86,4 +101,20 @@ it("LP とアプリの各ページが、JavaScript のエラーなく表示さ�
     const page = await openPage(path);
     await page.getByRole("heading").first().waitFor();
   }
+});
+
+it("LP のリストを切り替え、動画は開いたときに読み込む", async () => {
+  const page = await openPage("/");
+  const video = page.locator("#lp-demo video");
+  assert.equal(await video.getAttribute("src"), null);
+  await page.locator(".ll-lp-lists button").nth(1).click();
+  assert.equal(
+    await page.locator('[data-position="center"] img').getAttribute("src"),
+    "/showcase/ja/work.png",
+  );
+  await page.locator("#lp-watch").click();
+  await video.waitFor();
+  assert.equal(await video.getAttribute("src"), "/showcase/ja/demo.mp4");
+  await page.keyboard.press("Escape");
+  await video.waitFor({ state: "hidden" });
 });

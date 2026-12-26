@@ -637,8 +637,22 @@ export function AppStateProvider({
     const applyTaskListSnapshot = (
       snapshot: QuerySnapshot<DocumentData>,
       decodedTaskLists: Map<string, DecodedTaskList>,
+      hasAppliedSnapshot: boolean,
     ) => {
-      snapshot.docChanges().forEach((change) => {
+      const changes = snapshot.docChanges();
+      if (hasAppliedSnapshot && changes.length === 0) {
+        for (const documentSnapshot of snapshot.docs) {
+          const decoded = decodedTaskLists.get(documentSnapshot.id);
+          if (decoded && isServerSnapshot(documentSnapshot)) {
+            scheduleMalformedTaskCleanup(
+              documentSnapshot.id,
+              decoded.malformedTaskIds,
+            );
+          }
+        }
+        return;
+      }
+      changes.forEach((change) => {
         decodedTaskLists.delete(change.doc.id);
       });
       const taskListsById: Record<string, TaskListStore> = {};
@@ -681,12 +695,18 @@ export function AppStateProvider({
           },
           subscribe: (onError) => {
             const decodedTaskLists = new Map<string, DecodedTaskList>();
+            let hasAppliedSnapshot = false;
             return onSnapshot(
               getMemberTaskListsQuery(getDbInstance(), memberKey),
               { includeMetadataChanges: true },
               (snapshot) => {
                 markStartupLive("taskLists");
-                applyTaskListSnapshot(snapshot, decodedTaskLists);
+                applyTaskListSnapshot(
+                  snapshot,
+                  decodedTaskLists,
+                  hasAppliedSnapshot,
+                );
+                hasAppliedSnapshot = true;
                 if (isServerSnapshot(snapshot)) {
                   taskListsListener.markHealthy();
                   failed = false;
@@ -783,7 +803,10 @@ export function AppStateProvider({
       taskListOrder: taskListsState.taskListOrder,
       taskListsById: taskListsState.taskListsById,
     };
-    const write = () => writeStartupSnapshot(snapshot);
+    const write = () => {
+      window.removeEventListener("pagehide", write);
+      writeStartupSnapshot(snapshot);
+    };
     const timer = window.setTimeout(write, 1000);
     window.addEventListener("pagehide", write);
     return () => {

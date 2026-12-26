@@ -622,6 +622,8 @@ function HistoryBackButton() {
   );
 }
 
+const NOOP = () => {};
+
 export function ShareCodePreviewPage() {
   const { t } = useTranslation();
   const user = useUser();
@@ -769,7 +771,7 @@ export function ShareCodePreviewPage() {
             taskInsertPosition={settings?.taskInsertPosition ?? "top"}
             isActive
             shouldFocusNewTaskInput={false}
-            onNewTaskInputFocusChange={() => {}}
+            onNewTaskInputFocusChange={NOOP}
             canDeleteTaskList={isMember}
             canManageShareCode={isMember}
             canEditTasks={isMember}

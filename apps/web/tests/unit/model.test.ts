@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { describe, it } from "node:test";
 import type { Language, Task, TaskListStoreTask } from "../../src/model.ts";
 import { loadModel, readVectors } from "./load.ts";
@@ -379,5 +380,31 @@ describe("保存データ", () => {
     const next = model.buildHistory({ ...store, history }, "new");
     assert.equal(next.length, 300);
     assert.equal(next[0], "new");
+  });
+});
+
+describe("暗号化ヘルパー", () => {
+  it("sha256Hex が subtle の有無にかかわらず node:crypto と一致する", async () => {
+    const cases = [
+      "",
+      "lightlist-member:uid-123",
+      "日本語テスト🎉",
+      "a".repeat(55),
+      "a".repeat(56),
+      "a".repeat(64),
+      "a".repeat(128),
+    ];
+    for (const input of cases) {
+      const expected = createHash("sha256").update(input).digest("hex");
+      assert.equal(await model.sha256Hex(input), expected);
+      assert.equal(await model.sha256Hex(input, undefined), expected);
+    }
+  });
+
+  it("generateUuid が UUID v4 形式を返す", () => {
+    assert.match(
+      model.generateUuid(),
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
   });
 });

@@ -206,6 +206,30 @@ it("カレンダーとリマインダー", async () => {
   await dialog
     .getByRole("combobox", { name: t("reminders.repeat.title") })
     .selectOption("daily");
+
+  await page.setViewportSize({ width: 1280, height: 667 });
+  await dialog
+    .getByRole("textbox", { name: t("reminders.textPlaceholder") })
+    .focus();
+  await dialog
+    .getByRole("button", { name: new RegExp(`^${t("reminders.startDate")}`) })
+    .click();
+  const calendar = dialog.locator(".ll-sheet-calendar");
+  await calendar.waitFor();
+  await eventually(async () => {
+    const calendarBox = await calendar.boundingBox();
+    const submitBox = await button(dialog, t("common.add")).boundingBox();
+    assert.ok(calendarBox && submitBox);
+    assert.ok(
+      calendarBox.y + calendarBox.height <= submitBox.y,
+      "日付を開くと月カレンダーの全体が見える",
+    );
+  });
+  assert.equal(
+    await page.evaluate(() => document.activeElement?.tagName),
+    "BUTTON",
+    "入力欄のフォーカスが外れ、キーボードが閉じる",
+  );
   await button(dialog, t("common.add")).click();
   await page.getByRole("button", { name: /薬を飲む/ }).waitFor();
   await eventually(async () => {

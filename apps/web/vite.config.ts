@@ -71,16 +71,24 @@ export default defineConfig({
               test: /node_modules\/(?:firebase\/analytics|@firebase\/analytics)/,
             },
             {
+              name: "firebase-messaging",
+              test: /node_modules\/(?:firebase\/messaging|@firebase\/messaging)/,
+            },
+            {
+              name: "firebase-installations",
+              test: /node_modules\/(?:firebase\/installations|@firebase\/installations)/,
+            },
+            {
               name: "firebase-auth",
               test: /node_modules\/(?:firebase\/auth|@firebase\/auth)/,
             },
             {
               name: "firebase-firestore",
-              test: /node_modules\/(?:firebase\/firestore|@firebase\/firestore)\//,
+              test: /node_modules\/(?:firebase\/firestore|@firebase\/firestore|re2js)\//,
             },
             {
               name: "firebase-core",
-              test: /node_modules\/(?:@firebase|firebase|idb|re2js)\//,
+              test: /node_modules\/(?:@firebase|firebase|idb|tslib)\//,
             },
             {
               name: "date-fns-default",
@@ -93,7 +101,7 @@ export default defineConfig({
             },
             {
               name: "app-ui",
-              test: /node_modules\/(?:@dnd-kit|@preact\/signals-core|@radix-ui|aria-hidden|detect-node-es|get-nonce|react-remove-scroll|react-remove-scroll-bar|react-style-singleton|tslib|use-callback-ref|use-sidecar)\//,
+              test: /node_modules\/(?:@dnd-kit|@preact\/signals-core|@radix-ui|aria-hidden|detect-node-es|get-nonce|react-remove-scroll|react-remove-scroll-bar|react-style-singleton|use-callback-ref|use-sidecar)\//,
             },
             {
               name: "react-vendor",

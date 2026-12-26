@@ -63,6 +63,7 @@ import {
   normalizeShareCode,
   reorderTasksByIds,
   resolveTaskInput,
+  sha256Hex,
 } from "./model";
 import { isAbortError, isCodedError } from "./i18n";
 import {
@@ -940,11 +941,6 @@ function assertApiTokenStore(data: unknown, id: string): ApiTokenStore {
   return { id, name: data.name, createdAt: data.createdAt };
 }
 
-const toHex = (buffer: ArrayBuffer): string =>
-  Array.from(new Uint8Array(buffer), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
-
 const truncateApiTokenName = (name: string): string => {
   let result = "";
   for (const char of name.trim()) {
@@ -979,9 +975,7 @@ export async function createApiToken(
     .replace(/\+/g, "-")
     .replace(/\//g, "_")
     .replace(/=+$/, "")}`;
-  const id = toHex(
-    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)),
-  );
+  const id = await sha256Hex(token);
   const apiToken = {
     id,
     name: truncateApiTokenName(name),

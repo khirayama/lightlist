@@ -262,16 +262,37 @@ class ErrorBoundaryBase extends Component<
 
 export const ErrorBoundary = withTranslation()(ErrorBoundaryBase);
 
+const onlineListeners = new Set<() => void>();
+let currentOnline = navigator.onLine;
+let onlineListenerRegistered = false;
+
+const handleOnlineStatusChange = () => {
+  const next = navigator.onLine;
+  if (next === currentOnline) return;
+  currentOnline = next;
+  for (const listener of onlineListeners) listener();
+};
+
 export function useIsOnline() {
   const [isOnline, setIsOnline] = useState(() => navigator.onLine);
 
   useEffect(() => {
-    const update = () => setIsOnline(navigator.onLine);
-    window.addEventListener("online", update);
-    window.addEventListener("offline", update);
+    currentOnline = navigator.onLine;
+    setIsOnline(currentOnline);
+    const update = () => setIsOnline(currentOnline);
+    onlineListeners.add(update);
+    if (!onlineListenerRegistered) {
+      onlineListenerRegistered = true;
+      window.addEventListener("online", handleOnlineStatusChange);
+      window.addEventListener("offline", handleOnlineStatusChange);
+    }
     return () => {
-      window.removeEventListener("online", update);
-      window.removeEventListener("offline", update);
+      onlineListeners.delete(update);
+      if (onlineListeners.size === 0 && onlineListenerRegistered) {
+        onlineListenerRegistered = false;
+        window.removeEventListener("online", handleOnlineStatusChange);
+        window.removeEventListener("offline", handleOnlineStatusChange);
+      }
     };
   }, []);
 
@@ -424,12 +445,11 @@ export const AppIcon = ({
   size?: string | number;
   color?: string;
 }) => {
-  const isRtl = document.documentElement.dir.toLowerCase() === "rtl";
   const shouldMirrorArrow =
     (name === "arrow-back" ||
       name === "chevron-right" ||
       name === "menu-open") &&
-    isRtl;
+    document.documentElement.dir.toLowerCase() === "rtl";
   const style = props.style as SVGProps<SVGSVGElement>["style"];
 
   return (

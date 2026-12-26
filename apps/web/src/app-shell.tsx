@@ -874,14 +874,15 @@ function AppShellContent() {
   }, [selectedTaskListId, taskLists]);
 
   useEffect(() => {
+    const mediaQuery = window.matchMedia("(min-width: 1024px)");
     const updateLayout = () => {
-      setIsWideLayout(window.innerWidth >= 1024);
+      setIsWideLayout(mediaQuery.matches);
     };
 
     updateLayout();
-    window.addEventListener("resize", updateLayout);
+    mediaQuery.addEventListener("change", updateLayout);
     return () => {
-      window.removeEventListener("resize", updateLayout);
+      mediaQuery.removeEventListener("change", updateLayout);
     };
   }, []);
 
@@ -1480,6 +1481,65 @@ function AppShellContent() {
     );
   };
 
+  const taskListsRef = useRef(taskLists);
+  taskListsRef.current = taskLists;
+  const focusedNewTaskListIdRef = useRef(focusedNewTaskListId);
+  focusedNewTaskListIdRef.current = focusedNewTaskListId;
+  const selectedTaskListIdRef = useRef(selectedTaskListId);
+  selectedTaskListIdRef.current = selectedTaskListId;
+
+  const handleCarouselScrollStart = useCallback(() => {
+    setIsCarouselScrolling(true);
+    moveNewTaskFocusOnCarouselScrollRef.current =
+      focusedNewTaskListIdRef.current === selectedTaskListIdRef.current;
+  }, []);
+
+  const handleCarouselScrollEnd = useCallback((index: number) => {
+    setIsCarouselScrolling(false);
+    const taskList = taskListsRef.current[index];
+    if (moveNewTaskFocusOnCarouselScrollRef.current && taskList) {
+      setFocusedNewTaskListId(taskList.id);
+    }
+    moveNewTaskFocusOnCarouselScrollRef.current = false;
+  }, []);
+
+  const handleCarouselIndexChange = useCallback(
+    (index: number) => {
+      const taskList = taskListsRef.current[index];
+      if (taskList) {
+        openTaskList(taskList.id);
+      }
+    },
+    [openTaskList],
+  );
+
+  const getCarouselIndicatorLabel = useCallback(
+    (index: number, total: number) => {
+      const taskList = taskListsRef.current[index];
+      const position = t("a11y.listPosition", {
+        index: index + 1,
+        total,
+      });
+      return taskList ? `${taskList.name}, ${position}` : position;
+    },
+    [t],
+  );
+
+  const calendarTaskSettings = useMemo(
+    () => ({
+      autoSort: settings?.autoSort ?? true,
+      language: normalizeLanguage(i18n.language),
+      taskInsertPosition: settings?.taskInsertPosition ?? ("top" as const),
+    }),
+    [i18n.language, settings?.autoSort, settings?.taskInsertPosition],
+  );
+
+  const handleSelectCalendarTaskList = useCallback(
+    (taskListId: string) =>
+      openTaskList(taskListId, isWideLayout ? "replace" : "push"),
+    [isWideLayout, openTaskList],
+  );
+
   const detailContent = (
     <div
       className={clsx(
@@ -1510,35 +1570,12 @@ function AppShellContent() {
           index={selectedTaskListIndex}
           direction={carouselDirection}
           scrollEnabled={!isTaskSorting && !isTaskDragInteracting}
-          onScrollStart={() => {
-            setIsCarouselScrolling(true);
-            moveNewTaskFocusOnCarouselScrollRef.current =
-              focusedNewTaskListId === selectedTaskListId;
-          }}
-          onScrollEnd={(index) => {
-            setIsCarouselScrolling(false);
-            const taskList = taskLists[index];
-            if (moveNewTaskFocusOnCarouselScrollRef.current && taskList) {
-              setFocusedNewTaskListId(taskList.id);
-            }
-            moveNewTaskFocusOnCarouselScrollRef.current = false;
-          }}
-          onIndexChange={(index) => {
-            const taskList = taskLists[index];
-            if (taskList) {
-              openTaskList(taskList.id);
-            }
-          }}
+          onScrollStart={handleCarouselScrollStart}
+          onScrollEnd={handleCarouselScrollEnd}
+          onIndexChange={handleCarouselIndexChange}
           showIndicators={!isWideLayout}
           ariaLabel={t("app.taskListLocator.label")}
-          getIndicatorLabel={(index, total) => {
-            const taskList = taskLists[index];
-            const position = t("a11y.listPosition", {
-              index: index + 1,
-              total,
-            });
-            return taskList ? `${taskList.name}, ${position}` : position;
-          }}
+          getIndicatorLabel={getCarouselIndicatorLabel}
         >
           {taskLists.map((taskList) => (
             <div
@@ -1602,15 +1639,9 @@ function AppShellContent() {
       isLoading={showsTaskListsSkeleton}
       hasLoadError={hasStartupError}
       taskLists={taskLists}
-      taskSettings={{
-        autoSort: settings?.autoSort ?? true,
-        language: normalizeLanguage(i18n.language),
-        taskInsertPosition: settings?.taskInsertPosition ?? "top",
-      }}
+      taskSettings={calendarTaskSettings}
       defaultTaskListId={selectedTaskListId}
-      onSelectTaskList={(taskListId) =>
-        openTaskList(taskListId, isWideLayout ? "replace" : "push")
-      }
+      onSelectTaskList={handleSelectCalendarTaskList}
     />
   );
 

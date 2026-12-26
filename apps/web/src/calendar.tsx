@@ -1,5 +1,6 @@
 import {
   Fragment,
+  memo,
   useCallback,
   useEffect,
   useRef,
@@ -14,6 +15,7 @@ import {
   type TaskList,
   compareStringIds,
   formatDate,
+  generateUuid,
   getDisplayOrderedTaskArray,
   hasTaskContent,
   normalizeLanguage,
@@ -99,21 +101,21 @@ type CalendarTaskItemProps = {
   showDate: boolean;
   onOpenTaskList: (taskListId: string) => void;
   onSelectDate: (date: Date) => void;
-  onToggleComplete: () => void;
-  onOpenActions: () => void;
-  itemRef: (element: HTMLDivElement | null) => void;
+  onToggleComplete: (task: DatedTask) => void;
+  onOpenActions: (task: DatedTask) => void;
+  onRegisterRef: (taskId: string, element: HTMLDivElement | null) => void;
   isHighlighted: boolean;
   isExiting: boolean;
 };
 
-function CalendarTaskItem({
+const CalendarTaskItem = memo(function CalendarTaskItem({
   task,
   showDate,
   onOpenTaskList,
   onSelectDate,
   onToggleComplete,
   onOpenActions,
-  itemRef,
+  onRegisterRef,
   isHighlighted,
   isExiting,
 }: CalendarTaskItemProps) {
@@ -137,9 +139,23 @@ function CalendarTaskItem({
     </span>
   );
 
+  const datedTaskId = `${task.taskListId}:${task.task.id}`;
+  const handleRef = useCallback(
+    (element: HTMLDivElement | null) => onRegisterRef(datedTaskId, element),
+    [datedTaskId, onRegisterRef],
+  );
+  const handleToggle = useCallback(
+    () => onToggleComplete(task),
+    [onToggleComplete, task],
+  );
+  const handleOpenActions = useCallback(
+    () => onOpenActions(task),
+    [onOpenActions, task],
+  );
+
   return (
     <div
-      ref={itemRef}
+      ref={handleRef}
       data-highlighted={isHighlighted ? "true" : undefined}
       className={clsx("ll-calendar-task-row", isExiting && "ll-anim-task-exit")}
     >
@@ -148,7 +164,7 @@ function CalendarTaskItem({
           <input
             type="checkbox"
             checked={task.task.completed}
-            onChange={onToggleComplete}
+            onChange={handleToggle}
             aria-label={taskLabel}
             className="ll-peer ll-absolute ll-inset-0 ll-z-10 ll-h-full ll-w-full ll-cursor-pointer ll-opacity-0"
           />
@@ -211,7 +227,7 @@ function CalendarTaskItem({
           type="button"
           aria-label={`${t("a11y.editTask")}, ${taskLabel}`}
           title={t("a11y.editTask")}
-          onClick={onOpenActions}
+          onClick={handleOpenActions}
           className="ll-calendar-task-edit ll-pressable ll-muted-icon ll-flex ll-h-12 ll-w-12 ll-justify-center ll-rounded-lg ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-dark-focus-visible-outline-gray-300"
         >
           <AppIcon name="edit" size={20} aria-hidden="true" focusable="false" />
@@ -219,7 +235,7 @@ function CalendarTaskItem({
       </div>
     </div>
   );
-}
+});
 
 type CalendarScreenProps = {
   showCompactHeaderOffset?: boolean;
@@ -374,7 +390,7 @@ export function CalendarScreen({
         return;
       }
       triggerHaptic("light");
-      const taskId = crypto.randomUUID();
+      const taskId = generateUuid();
       const optimisticTask = toInsertedDatedTask(targetTaskList, {
         id: taskId,
         text: input.text,
@@ -699,6 +715,22 @@ export function CalendarScreen({
   const calendarDotColors =
     calendarDotColorsByMonth[displayedMonthKey] ?? NO_CALENDAR_DOT_COLORS;
 
+  const handleOpenCalendarTaskActions = useCallback((task: DatedTask) => {
+    setTaskSheet({ mode: "edit", task });
+    setTaskSheetError(null);
+  }, []);
+
+  const registerDatedTaskRef = useCallback(
+    (taskId: string, element: HTMLDivElement | null) => {
+      if (element) {
+        datedTaskRefs.current[taskId] = element;
+      } else {
+        delete datedTaskRefs.current[taskId];
+      }
+    },
+    [],
+  );
+
   const renderCalendarTask = (task: DatedTask, showDate: boolean) => {
     const taskId = getDatedTaskId(task);
     return (
@@ -710,20 +742,11 @@ export function CalendarScreen({
         onSelectDate={(date) =>
           handleSelectCalendarDate(date, visibleDatedTasks)
         }
-        onToggleComplete={() => completeTask(task)}
-        onOpenActions={() => {
-          setTaskSheet({ mode: "edit", task });
-          setTaskSheetError(null);
-        }}
+        onToggleComplete={completeTask}
+        onOpenActions={handleOpenCalendarTaskActions}
         isHighlighted={selectedCalendarDateKey === task.dateKey}
         isExiting={exitingCalendarTaskIds.has(taskId)}
-        itemRef={(element) => {
-          if (element) {
-            datedTaskRefs.current[taskId] = element;
-          } else {
-            delete datedTaskRefs.current[taskId];
-          }
-        }}
+        onRegisterRef={registerDatedTaskRef}
       />
     );
   };

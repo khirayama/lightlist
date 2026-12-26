@@ -30,7 +30,7 @@ import type {
   FirestoreError,
   SnapshotMetadata,
 } from "firebase/firestore";
-import { type Settings, isRecord } from "./model";
+import { type Settings, generateUuid, isRecord, sha256Hex } from "./model";
 import { resolveErrorMessage } from "./i18n";
 
 export type User = {
@@ -121,7 +121,7 @@ export function releaseStaleWebNotificationToken(
 function getWebNotificationDeviceId(): string {
   const storedId = readStorageItem(WEB_NOTIFICATION_DEVICE_ID_KEY);
   if (storedId) return storedId;
-  const deviceId = crypto.randomUUID();
+  const deviceId = generateUuid();
   if (!writeStorageItem(WEB_NOTIFICATION_DEVICE_ID_KEY, deviceId)) {
     throw new Error("notification-unavailable");
   }
@@ -531,13 +531,7 @@ const memberKeyRequests = new Map<string, Promise<string>>();
 export const getMemberKey = (uid: string): Promise<string> => {
   const pendingRequest = memberKeyRequests.get(uid);
   if (pendingRequest) return pendingRequest;
-  const request = crypto.subtle
-    .digest("SHA-256", new TextEncoder().encode(`${MEMBER_KEY_PREFIX}${uid}`))
-    .then((digest) =>
-      Array.from(new Uint8Array(digest), (byte) =>
-        byte.toString(16).padStart(2, "0"),
-      ).join(""),
-    );
+  const request = sha256Hex(`${MEMBER_KEY_PREFIX}${uid}`);
   memberKeyRequests.set(uid, request);
   return request;
 };

@@ -1,4 +1,11 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { init, type ModuleInfos } from "license-checker-rseidelsohn";
@@ -19,7 +26,17 @@ const syncLocales = () => {
   rmSync(localesDir, { recursive: true, force: true });
   mkdirSync(localesDir, { recursive: true });
   for (const [language, translation] of Object.entries(locales)) {
-    writeJson(resolve(localesDir, `${language}.json`), translation);
+    const { pushNotifications: _pushNotifications, ...rest } = translation;
+    const pages = rest.pages;
+    if (pages && typeof pages === "object") {
+      const { index: _index, docs: _docs, ...appPages } = pages;
+      writeJson(resolve(localesDir, `${language}.json`), {
+        ...rest,
+        pages: appPages,
+      });
+    } else {
+      writeJson(resolve(localesDir, `${language}.json`), rest);
+    }
   }
   writeJson(
     resolve(webRoot, "src/english-date-patterns.json"),
@@ -28,6 +45,27 @@ const syncLocales = () => {
 };
 
 const generateLicenses = async () => {
+  const outputDir = resolve(webRoot, "public/licenses");
+  const outputPath = resolve(outputDir, "licenses.json");
+  const manualLicensesPath = resolve(
+    sharedRoot,
+    "licenses/manual-licenses.json",
+  );
+  if (existsSync(outputPath)) {
+    const outputMtime = statSync(outputPath).mtimeMs;
+    const inputs = [
+      resolve(webRoot, "package-lock.json"),
+      manualLicensesPath,
+      resolve(webRoot, "scripts/prepare.ts"),
+    ];
+    if (
+      inputs.every(
+        (path) => existsSync(path) && statSync(path).mtimeMs <= outputMtime,
+      )
+    ) {
+      return;
+    }
+  }
   const packages: ModuleInfos = await promisify(init)({
     start: webRoot,
     production: true,
@@ -55,16 +93,10 @@ const generateLicenses = async () => {
         : [],
     )
     .sort((left, right) => left.name.localeCompare(right.name));
-  const outputDir = resolve(webRoot, "public/licenses");
   mkdirSync(outputDir, { recursive: true });
-  writeJson(resolve(outputDir, "licenses.json"), {
+  writeJson(outputPath, {
     openSourceLicenses,
-    bundledLicenses: JSON.parse(
-      readFileSync(
-        resolve(sharedRoot, "licenses/manual-licenses.json"),
-        "utf8",
-      ),
-    ),
+    bundledLicenses: JSON.parse(readFileSync(manualLicensesPath, "utf8")),
   });
 };
 
@@ -73,4 +105,10 @@ export const prepareAssets = async () => {
   await generateLicenses();
 };
 
-if (import.meta.main) await prepareAssets();
+if (import.meta.main) {
+  if (process.argv.includes("--locales-only")) {
+    syncLocales();
+  } else {
+    await prepareAssets();
+  }
+}

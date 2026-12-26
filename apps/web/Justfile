@@ -25,7 +25,7 @@ unit:
 # production build を emulator に接続し、Chrome で操作する。引数でテスト名を絞れる
 e2e pattern='':
   {{node}} node scripts/prepare.ts
-  cd ../../firebase && just build
+  cd ../../firebase && just _build-functions
   cd ../../firebase && just with-emulators auth,firestore,functions "cd ../apps/web && {{node}} node tests/e2e/run.ts {{quote(pattern)}}"
 
 build:

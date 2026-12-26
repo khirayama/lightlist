@@ -23,6 +23,7 @@ import {
   type Task,
   type TaskInsertPosition,
   type TaskList,
+  generateUuid,
   canReorderTasks,
   formatDate,
   getAutoSortedTasks,
@@ -1050,7 +1051,7 @@ function TaskListCardComponent({
       normalizeLanguage(i18n.language),
     );
     const optimisticTask = {
-      id: crypto.randomUUID(),
+      id: generateUuid(),
       text: parsed.text,
       completed: false,
       date: parsed.date,

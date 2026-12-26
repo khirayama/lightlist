@@ -3,6 +3,7 @@ import {
   useContext,
   type ReactNode,
   useEffect,
+  useRef,
   useState,
   useMemo,
 } from "react";
@@ -235,14 +236,36 @@ const getReminderWeekdayOrder = (language: Language): number[] => {
   return Array.from({ length: 7 }, (_, index) => ((start - 1 + index) % 7) + 1);
 };
 
+const weekdayFormatterCache = new Map<string, Intl.DateTimeFormat>();
+const getWeekdayFormatter = (language: Language, width: "short" | "long") => {
+  const key = `${language}:${width}`;
+  let formatter = weekdayFormatterCache.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(language, { weekday: width });
+    weekdayFormatterCache.set(key, formatter);
+  }
+  return formatter;
+};
+
+const monthDayFormatterCache = new Map<string, Intl.DateTimeFormat>();
+const getMonthDayFormatter = (language: Language) => {
+  let formatter = monthDayFormatterCache.get(language);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(language, {
+      month: "long",
+      day: "numeric",
+    });
+    monthDayFormatterCache.set(language, formatter);
+  }
+  return formatter;
+};
+
 const getReminderWeekdayLabel = (
   language: Language,
   weekday: number,
   width: "short" | "long",
 ): string =>
-  new Intl.DateTimeFormat(language, { weekday: width }).format(
-    new Date(2024, 0, weekday),
-  );
+  getWeekdayFormatter(language, width).format(new Date(2024, 0, weekday));
 
 const getPresetRepeat = (
   preset: Exclude<RepeatPreset, "custom">,
@@ -320,10 +343,7 @@ const describeRepeat = (
         : t(NTH_WEEKDAY_KEYS[Math.min(Math.ceil(date.getDate() / 7), 5) - 1], {
             weekday: weekdayName,
           }),
-    date: new Intl.DateTimeFormat(language, {
-      month: "long",
-      day: "numeric",
-    }).format(date),
+    date: getMonthDayFormatter(language).format(date),
   });
 };
 
@@ -612,6 +632,16 @@ export function ReminderSheetContent({
   const [time, setTime] = useState(reminder?.time ?? "09:00");
   const [date, setDate] = useState<Date>(initialDate);
   const [showsCalendar, setShowsCalendar] = useState(false);
+  const dateFieldRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!showsCalendar) return;
+    dateFieldRef.current?.scrollIntoView({
+      block: "start",
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "auto"
+        : "smooth",
+    });
+  }, [showsCalendar]);
   const [displayedMonth, setDisplayedMonth] = useState<Date>(initialDate);
   const [preset, setPreset] = useState<RepeatPreset>(initialPreset);
   const [customFreq, setCustomFreq] = useState<CustomRepeatFreq>(
@@ -815,10 +845,13 @@ export function ReminderSheetContent({
                 </div>
               ) : null}
               <button
+                ref={dateFieldRef}
                 type="button"
                 aria-expanded={showsCalendar}
                 aria-label={`${dateLabel}, ${getTaskDateFormatter(language).format(date)}`}
-                onClick={() => {
+                onClick={(event) => {
+                  // iOS Safari はボタンのタップで入力欄のフォーカスを外さず、キーボードが残る
+                  event.currentTarget.focus();
                   setDisplayedMonth(date);
                   setShowsCalendar((current) => !current);
                 }}
@@ -1009,10 +1042,12 @@ export function RemindersView({ onBack }: { onBack?: () => void }) {
     return { schedule, taskList, isPast, pausedLabel, accessibleLabel };
   };
 
-  const endedReminders = reminders.filter(isPastReminder);
-  const activeReminders = reminders.filter(
-    (reminder) => !endedReminders.includes(reminder),
-  );
+  const endedReminders: Reminder[] = [];
+  const activeReminders: Reminder[] = [];
+  for (const reminder of reminders) {
+    if (isPastReminder(reminder)) endedReminders.push(reminder);
+    else activeReminders.push(reminder);
+  }
 
   const renderReminderList = (items: Reminder[]) => (
     <ul className="ll-reminder-list">

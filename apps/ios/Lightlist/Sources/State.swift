@@ -212,6 +212,10 @@ final class SettingsViewModel: ObservableObject {
     var taskInsertPosition: String { settings?.taskInsertPosition ?? "top" }
     @Published private(set) var isLoading = true
     @Published private(set) var hasError = false
+    @Published private var isCreatingInitialData = false
+
+    // 初期データの作成が終わるまで、タスクリストが 0 件でも「リストがない」とは扱わない
+    var isInitialDataReady: Bool { !isLoading && !isCreatingInitialData }
 
     private let db = Firestore.firestore()
     private var settingsListener: ListenerRegistration?
@@ -277,6 +281,7 @@ final class SettingsViewModel: ObservableObject {
         settingsMutationRevision = 0
         isLoading = false
         hasError = false
+        isCreatingInitialData = false
     }
 
     private func installSettingsListener(uid: String) {
@@ -305,19 +310,21 @@ final class SettingsViewModel: ObservableObject {
                 }
                 if snapshot?.metadata.isServerConfirmed == true {
                     self.retry.markHealthy()
-                    if snapshot?.exists == false, Auth.auth().currentUser?.uid == uid {
-                        let language = self.initialLanguage
-                        Task { @MainActor in
-                            await ensureInitialUserData(uid: uid, language: language)
-                        }
+                }
+                let isMissing = snapshot?.metadata.isServerConfirmed == true && snapshot?.exists == false
+                if !self.isCreatingInitialData, Auth.auth().currentUser?.uid == uid,
+                    isMissing || InitialUserData.isCreating(uid: uid)
+                {
+                    let language = self.initialLanguage
+                    self.isCreatingInitialData = true
+                    Task { @MainActor in
+                        await ensureInitialUserData(uid: uid, language: language)
+                        if self.currentUid == uid { self.isCreatingInitialData = false }
                     }
                 }
                 guard let data = decodeSettingsRecord(from: snapshot),
                     let settings = self.resolveSettings(data)
                 else {
-                    if self.settings != nil {
-                        self.settings = nil
-                    }
                     self.setLoadState(isLoading: false, hasError: true)
                     return
                 }

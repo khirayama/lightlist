@@ -26,6 +26,8 @@ func generateRandomShareCode() throws -> String {
 enum InitialUserData {
     private static var requests: [String: Task<Void, Error>] = [:]
 
+    static func isCreating(uid: String) -> Bool { requests[uid] != nil }
+
     static func ensure(uid: String, language: String) async throws {
         if let request = requests[uid] {
             return try await request.value

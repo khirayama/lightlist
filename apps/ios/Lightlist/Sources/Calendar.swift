@@ -226,87 +226,77 @@ final class CalendarViewModel: OrderedTaskListViewModel<TaskListDetail> {
         onSuccess: @escaping @MainActor @Sendable () -> Void = {},
         onFailure: @escaping @MainActor @Sendable () -> Void = {}
     ) {
-        let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
-        if taskListId != task.taskListId && hasTaskContent(text: trimmed, date: dateStr, pinned: pinned) {
-            moveTask(
-                task,
-                toTaskListId: taskListId,
-                rawText: trimmed,
-                pinned: pinned,
-                dateStr: dateStr,
-                taskInsertPosition: taskInsertPosition,
-                autoSort: autoSort,
-                translations: translations,
-                onSuccess: onSuccess,
-                onFailure: onFailure
-            )
-            return
-        }
-        logAppEvent("task_update", ["fields": "text,date,pinned"])
-        mutateTask(
-            taskListId: task.taskListId, taskId: task.taskId, autoSort: autoSort, translations: translations, onSuccess: onSuccess,
-            onFailure: onFailure
-        ) { current, taskList in
-            let input = resolveTaskSheetInput(
-                trimmed, date: dateStr, pinned: pinned, translations: translations, currentTask: current)
-            var additionalUpdates: [String: Any] = [:]
-            if input.text != current.text {
-                additionalUpdates["history"] = buildHistory(
-                    newText: input.text,
-                    history: displayedHistory(for: taskList),
-                    oldText: current.text
-                )
-            }
-            return (current.updating(text: input.text, date: input.date, pinned: input.pinned), additionalUpdates)
-        }
-    }
-
-    private func moveTask(
-        _ task: CalendarTask,
-        toTaskListId targetTaskListId: String,
-        rawText: String,
-        pinned: Bool,
-        dateStr: String,
-        taskInsertPosition: String,
-        autoSort: Bool,
-        translations: Translations,
-        onSuccess: @escaping @MainActor @Sendable () -> Void = {},
-        onFailure: @escaping @MainActor @Sendable () -> Void = {}
-    ) {
-        guard let sourceTaskList = taskLists.first(where: { $0.id == task.taskListId }),
-            let targetTaskList = taskLists.first(where: { $0.id == targetTaskListId })
-        else {
-            return fail(translations, onFailure)
-        }
-        let sourceTasks = displayedTasks(for: sourceTaskList)
-        let targetTasks = displayedTasks(for: targetTaskList)
-        guard let currentTask = sourceTasks.first(where: { $0.id == task.taskId }),
-            !targetTasks.contains(where: { $0.id == task.taskId })
+        guard let taskList = taskLists.first(where: { $0.id == task.taskListId }),
+            let currentTask = displayedTasks(for: taskList).first(where: { $0.id == task.taskId })
         else {
             return fail(translations, onFailure)
         }
         let input = resolveTaskSheetInput(
-            rawText, date: dateStr, pinned: pinned, translations: translations, currentTask: currentTask)
-        let nextText = input.text
-        let movedTask = currentTask.updating(text: nextText, date: input.date, pinned: input.pinned)
-        let nextSourceTasks = normalizeTasks(sourceTasks.filter { $0.id != task.taskId }, autoSort: autoSort)
+            rawText.trimmingCharacters(in: .whitespacesAndNewlines),
+            date: dateStr, pinned: pinned, translations: translations, currentTask: currentTask)
+        let textChanged = input.text != currentTask.text
+        let isMove = taskListId != task.taskListId && hasTaskContent(text: input.text, date: input.date, pinned: input.pinned)
+        let changedFields = [
+            textChanged ? "text" : nil,
+            input.date != currentTask.date ? "date" : nil,
+            input.pinned != currentTask.pinned ? "pinned" : nil,
+            isMove ? "taskList" : nil,
+        ].compactMap { $0 }
+        guard !changedFields.isEmpty else { return onSuccess() }
+        let nextTask = currentTask.updating(text: input.text, date: input.date, pinned: input.pinned)
+        if isMove {
+            guard
+                moveTask(
+                    nextTask, from: taskList, toTaskListId: taskListId, taskInsertPosition: taskInsertPosition, autoSort: autoSort,
+                    onSuccess: onSuccess)
+            else {
+                return fail(translations, onFailure)
+            }
+        } else {
+            let history =
+                textChanged
+                ? ["history": buildHistory(newText: input.text, history: displayedHistory(for: taskList), oldText: currentTask.text)]
+                : [:]
+            mutateTask(
+                taskListId: task.taskListId, taskId: task.taskId, autoSort: autoSort, translations: translations,
+                onSuccess: onSuccess, onFailure: onFailure
+            ) { _, _ in (nextTask, history) }
+        }
+        logAppEvent("task_update", ["fields": changedFields.joined(separator: ",")])
+    }
+
+    private func moveTask(
+        _ movedTask: TaskSummary,
+        from sourceTaskList: TaskListDetail,
+        toTaskListId targetTaskListId: String,
+        taskInsertPosition: String,
+        autoSort: Bool,
+        onSuccess: @escaping @MainActor @Sendable () -> Void
+    ) -> Bool {
+        guard let targetTaskList = taskLists.first(where: { $0.id == targetTaskListId }) else { return false }
+        let targetTasks = displayedTasks(for: targetTaskList)
+        guard !targetTasks.contains(where: { $0.id == movedTask.id }) else { return false }
         let nextTargetTasks = normalizeTasks(
             insertTask(movedTask, into: targetTasks, position: taskInsertPosition),
             autoSort: autoSort
         )
-        var sourceUpdates = buildTaskUpdateData(previousTasks: sourceTasks, tasks: nextSourceTasks)
-        var targetUpdates = buildTaskUpdateData(previousTasks: targetTasks, tasks: nextTargetTasks)
         let targetHistory = buildHistory(
-            newText: nextText,
+            newText: movedTask.text,
             history: displayedHistory(for: targetTaskList),
             normalizeWhenEmpty: true
         )
+        var targetUpdates = buildTaskUpdateData(previousTasks: targetTasks, tasks: nextTargetTasks)
         targetUpdates["history"] = targetHistory
-        sourceUpdates["updatedAt"] = nowMillis()
-        let sourceTaskListId = task.taskListId
-        logAppEvent("task_update", ["fields": "text,date,pinned,taskList"])
+        let sourceUpdates: [String: Any] = [
+            "tasks.\(movedTask.id)": FieldValue.delete(),
+            "updatedAt": nowMillis(),
+        ]
+        let sourceTaskListId = sourceTaskList.id
         enqueueMutation(
-            taskLists: [sourceTaskListId: nextSourceTasks, targetTaskListId: nextTargetTasks],
+            taskLists: [
+                sourceTaskListId: displayedTasks(for: sourceTaskList).filter { $0.id != movedTask.id },
+                targetTaskListId: nextTargetTasks,
+            ],
             histories: [targetTaskListId: targetHistory],
             operation: { [db] completion in
                 let batch = db.batch()
@@ -316,6 +306,7 @@ final class CalendarViewModel: OrderedTaskListViewModel<TaskListDetail> {
             },
             onSuccess: onSuccess
         )
+        return true
     }
 
     func completeTask(_ task: CalendarTask, autoSort: Bool, translations: Translations, animated: Bool) {
@@ -549,7 +540,7 @@ struct CalendarTaskSheet: View {
             _ taskListId: String, _ text: String, _ pinned: Bool, _ dateStr: String, _ onSuccess: @escaping @MainActor @Sendable () -> Void,
             _ onFailure: @escaping @MainActor @Sendable () -> Void
         ) -> Void
-    var onSubmitReminder: ((ReminderDraft, ReminderValues) -> Void)? = nil
+    var onAddReminder: ((ReminderDraft) -> Void)? = nil
     @Binding var errorMessage: String?
     @State private var taskListId: String
     @State private var text: String
@@ -557,7 +548,6 @@ struct CalendarTaskSheet: View {
     @State private var selectedDate: Date?
     @State private var isSubmitting = false
     @EnvironmentObject private var reminders: RemindersViewModel
-    @State private var reminderDraft: ReminderDraft? = nil
     @FocusState private var isTextFieldFocused: Bool
 
     init(
@@ -574,14 +564,14 @@ struct CalendarTaskSheet: View {
                 _ taskListId: String, _ text: String, _ pinned: Bool, _ dateStr: String,
                 _ onSuccess: @escaping @MainActor @Sendable () -> Void, _ onFailure: @escaping @MainActor @Sendable () -> Void
             ) -> Void,
-        onSubmitReminder: ((ReminderDraft, ReminderValues) -> Void)? = nil
+        onAddReminder: ((ReminderDraft) -> Void)? = nil
     ) {
         self.mode = mode
         self.sourceTaskKey = sourceTaskKey
         self.taskLists = taskLists
         self._errorMessage = errorMessage
         self.onSubmit = onSubmit
-        self.onSubmitReminder = onSubmitReminder
+        self.onAddReminder = onAddReminder
         _taskListId = State(
             initialValue: initialTaskListId.flatMap { id in
                 taskLists.contains(where: { $0.id == id }) ? id : nil
@@ -649,13 +639,15 @@ struct CalendarTaskSheet: View {
                         selectedDate = date
                     }
 
-                    if let sourceTaskKey, onSubmitReminder != nil {
+                    if let sourceTaskKey, let onAddReminder {
                         let reminder = reminders.byTask[sourceTaskKey]
                         AddReminderButton(editing: reminder != nil) {
-                            reminderDraft = ReminderDraft(
-                                sourceTaskKey: sourceTaskKey, reminder: reminder,
-                                text: text.trimmingCharacters(in: .whitespacesAndNewlines),
-                                date: selectedDate.map { formatTaskInputDate($0) } ?? ""
+                            onAddReminder(
+                                ReminderDraft(
+                                    sourceTaskKey: sourceTaskKey, reminder: reminder,
+                                    text: text.trimmingCharacters(in: .whitespacesAndNewlines),
+                                    date: selectedDate.map { formatTaskInputDate($0) } ?? ""
+                                )
                             )
                         }
                         .disabled(isSubmitting)
@@ -691,20 +683,6 @@ struct CalendarTaskSheet: View {
         .presentationDetents([.large])
         .presentationBackground(AppPalette.cardSurface)
         .presentationCornerRadius(28)
-        .sheet(item: $reminderDraft) { draft in
-            ReminderEditorSheet(
-                reminder: draft.reminder,
-                draft: draft,
-                taskLists: taskLists.map(\.summary),
-                onSubmit: { values in onSubmitReminder?(draft, values) },
-                onDelete: {
-                    if let reminder = draft.reminder { deleteReminder(reminder) }
-                    reminderDraft = nil
-                },
-                onCancel: { reminderDraft = nil }
-            )
-            .environmentObject(translations)
-        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(title)
     }
@@ -777,6 +755,8 @@ struct CalendarScreenView: View {
     @State private var selectedDate: Date?
     @State private var addSheetRequest: CalendarAddSheetRequest?
     @State private var editingTask: CalendarTask?
+    @State private var reminderDraft: ReminderDraft?
+    @State private var pendingReminderDraft: ReminderDraft?
     @State private var reminderNotificationError: String?
     @State private var contentWidth: CGFloat = 0
 
@@ -844,7 +824,13 @@ struct CalendarScreenView: View {
                     }
                 )
             }
-            .sheet(item: $editingTask) { task in
+            .sheet(
+                item: $editingTask,
+                onDismiss: {
+                    reminderDraft = pendingReminderDraft
+                    pendingReminderDraft = nil
+                }
+            ) { task in
                 CalendarTaskSheet(
                     mode: .edit,
                     sourceTaskKey: task.id,
@@ -869,8 +855,30 @@ struct CalendarScreenView: View {
                             onFailure: onFailure
                         )
                     },
-                    onSubmitReminder: currentUserId == nil ? nil : { submitReminder($0, $1) }
+                    onAddReminder: currentUserId == nil
+                        ? nil
+                        : { draft in
+                            pendingReminderDraft = draft
+                            editingTask = nil
+                        }
                 )
+            }
+            .sheet(item: $reminderDraft) { draft in
+                ReminderEditorSheet(
+                    reminder: draft.reminder,
+                    draft: draft,
+                    taskLists: viewModel.taskLists.map(\.summary),
+                    onSubmit: { values in
+                        submitReminder(draft, values)
+                        reminderDraft = nil
+                    },
+                    onDelete: {
+                        if let reminder = draft.reminder { deleteReminder(reminder) }
+                        reminderDraft = nil
+                    },
+                    onCancel: { reminderDraft = nil }
+                )
+                .environmentObject(translations)
             }
             .reminderNotificationAlert($reminderNotificationError)
     }
@@ -878,10 +886,9 @@ struct CalendarScreenView: View {
     private func submitReminder(_ draft: ReminderDraft, _ values: ReminderValues) {
         guard let uid = currentUserId else { return }
         saveReminder(uid: uid, reminder: draft.reminder, values: values, sourceTaskKey: draft.sourceTaskKey)
-        editingTask = nil
         guard settingsViewModel.settings.map({ !$0.notifyReminders }) ?? false else { return }
         Task { @MainActor in
-            if let messageKey = await enableNotificationPreference(uid: uid, preference: "notifyReminders") {
+            if let messageKey = await enableReminderNotifications(uid: uid) {
                 reminderNotificationError = translations.t(messageKey)
             }
         }
@@ -1095,7 +1102,7 @@ struct CalendarScreenView: View {
             }
             if viewModel.status == .loading && viewModel.taskLists.isEmpty {
                 TaskLoadingPlaceholder()
-            } else if viewModel.status == .error && viewModel.taskLists.isEmpty {
+            } else if isEmpty && viewModel.status == .error {
                 AppAlert(message: translations.t("app.loadError"))
             } else if isEmpty {
                 TaskStateNotice(

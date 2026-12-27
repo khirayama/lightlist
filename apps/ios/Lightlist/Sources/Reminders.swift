@@ -47,12 +47,12 @@ private let reminderTextMaxLength = 200
 
 private func truncateReminderText(_ value: String) -> String {
     var result = ""
-    var scalarCount = 0
+    var length = 0
     for character in value {
-        let count = character.unicodeScalars.count
-        if scalarCount + count > reminderTextMaxLength { break }
+        let count = character.utf16.count
+        if length + count > reminderTextMaxLength { break }
         result.append(character)
-        scalarCount += count
+        length += count
     }
     return result
 }
@@ -658,7 +658,7 @@ struct RemindersView: View {
         errorMessage = nil
         Task { @MainActor in
             defer { isEnablingNotifications = false }
-            if let messageKey = await enableNotificationPreference(uid: uid, preference: "notifyReminders") {
+            if let messageKey = await enableReminderNotifications(uid: uid) {
                 errorMessage = translations.t(messageKey)
             }
         }
@@ -800,12 +800,17 @@ struct ReminderEditorSheet: View {
                 )
                 .accessibilityLabel(translations.t("reminders.textPlaceholder"))
                 .onChange(of: text) { _, nextText in
-                    if nextText.unicodeScalars.count > reminderTextMaxLength {
+                    if nextText.utf16.count > reminderTextMaxLength {
                         text = truncateReminderText(nextText)
                     }
                 }
                 .focused($isTextFocused)
                 .appField()
+                .onAppear {
+                    if reminder == nil && text.isEmpty {
+                        isTextFocused = true
+                    }
+                }
 
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 8) {

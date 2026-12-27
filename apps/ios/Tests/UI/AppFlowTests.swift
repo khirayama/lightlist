@@ -33,8 +33,12 @@ final class AppFlowTests: XCTestCase {
         return try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
     }
 
+    private func newEmail() -> String {
+        "ios-\(UUID().uuidString.lowercased())@e2e.lightlist.app"
+    }
+
     private func createAccount() async throws -> String {
-        let email = "ios-\(UUID().uuidString.lowercased())@e2e.lightlist.app"
+        let email = newEmail()
         _ = try await send(
             "POST", "http://\(host):9199/identitytoolkit.googleapis.com/v1/accounts:signUp?key=e2e",
             body: ["email": email, "password": password, "returnSecureToken": true])
@@ -74,10 +78,7 @@ final class AppFlowTests: XCTestCase {
         return app
     }
 
-    func testSignInAddCompleteAndPersist() async throws {
-        let email = try await createAccount()
-        let app = launch()
-
+    private func signIn(_ app: XCUIApplication, email: String) throws {
         let emailField = app.textFields[try text("auth.form.email")]
         tap(emailField)
         emailField.typeText(email)
@@ -86,9 +87,28 @@ final class AppFlowTests: XCTestCase {
         passwordField.typeText(password + "\n")
         let declineSavingPassword = app.buttons.matching(NSPredicate(format: "label IN {'Not Now', '今はしない'}")).firstMatch
         if declineSavingPassword.waitForExistence(timeout: 20) { tap(declineSavingPassword) }
+    }
 
-        let list = app.buttons["\(try text("app.initialTaskListName")), 未完了 0件"]
-        tap(list)
+    private func signUp(_ app: XCUIApplication, email: String) throws {
+        tap(app.buttons[try text("auth.tabs.signup")])
+        let emailField = app.textFields[try text("auth.form.email")]
+        tap(emailField)
+        emailField.typeText(email)
+        let passwordField = app.secureTextFields[try text("auth.form.password")]
+        tap(passwordField)
+        // 最初の入力は「強力なパスワード」の提案に割り込まれて欠けるため、確認欄の後で入れ直す
+        passwordField.typeText(password + "\n")
+        let confirmField = app.secureTextFields[try text("auth.form.confirmPassword")]
+        confirmField.typeText(password)
+        tap(passwordField)
+        passwordField.typeText(password + "\n")
+        confirmField.typeText("\n")
+    }
+
+    func testSignInAddCompleteAndPersist() async throws {
+        let email = try await createAccount()
+        let app = launch()
+        try signIn(app, email: email)
 
         let input = app.textFields[try text("pages.tasklist.addTaskPlaceholder")]
         let addButton = app.buttons[try text("common.add")]
@@ -111,8 +131,21 @@ final class AppFlowTests: XCTestCase {
         wait(milk)
         XCTAssertEqual(milk.value as? String, "1")
 
+        try assertReminderReplacesTaskActions(app)
         tap(app.navigationBars.buttons.firstMatch)
         try await assertReminderCalendarIsFullyVisible(app)
+    }
+
+    private func assertReminderReplacesTaskActions(_ app: XCUIApplication) throws {
+        let addReminder = app.buttons[try text("reminders.add")]
+        tap(app.buttons[try text("pages.tasklist.setDate")].firstMatch)
+        tap(addReminder)
+        let input = app.textFields[try text("reminders.textPlaceholder")]
+        wait(input)
+        XCTAssertTrue(["milk", "eggs"].contains(input.value as? String ?? ""))
+        XCTAssertFalse(addReminder.exists, "元のシートが残っている")
+        tap(app.buttons[try text("common.close")])
+        XCTAssertTrue(input.waitForNonExistence(timeout: 20))
     }
 
     private func assertReminderCalendarIsFullyVisible(_ app: XCUIApplication) async throws {
@@ -138,6 +171,26 @@ final class AppFlowTests: XCTestCase {
         let result = await XCTWaiter().fulfillment(of: [isRevealed], timeout: 10)
         add(XCTAttachment(screenshot: app.screenshot()))
         XCTAssertEqual(result, .completed, "月カレンダーが見切れている")
+    }
+
+    func testDeletesAccountAfterWrongPassword() async throws {
+        let email = newEmail()
+        let app = launch()
+        try signUp(app, email: email)
+        wait(app.textFields[try text("pages.tasklist.addTaskPlaceholder")])
+        tap(app.navigationBars.buttons.firstMatch)
+        tap(app.buttons[try text("settings.title")])
+        wait(app.staticTexts[email])
+        app.swipeUp()
+        tap(app.buttons[try text("settings.danger.deleteAccount")])
+
+        let passwordField = app.secureTextFields[try text("auth.form.password")]
+        tap(passwordField)
+        passwordField.typeText("wrong-password\n")
+        wait(app.staticTexts[try text("auth.error.invalidCredential")])
+        tap(passwordField)
+        passwordField.typeText(password + "\n")
+        wait(app.textFields[try text("auth.form.email")])
     }
 
     func testRejectsWrongPassword() async throws {

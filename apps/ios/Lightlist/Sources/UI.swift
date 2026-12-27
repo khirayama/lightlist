@@ -44,6 +44,7 @@ enum AppPalette {
     static let todayRing = dynamicColor(0x6B7280, 0x6B7280)
     static let outsideDay = subtleText
     static let danger = dynamicColor(0xDC2626, 0xF87171)
+    static let destructive = dynamicColor(0xDC2626, 0xDC2626)
 }
 
 enum AppMetrics {
@@ -84,6 +85,7 @@ enum AppButtonVariant {
     case tonal
     case ghost
     case danger
+    case destructive
 }
 
 enum AppMotion {
@@ -283,6 +285,7 @@ struct AppButtonStyle: ButtonStyle {
         case .secondary, .tonal: return .primary
         case .ghost: return AppPalette.mutedText
         case .danger: return AppPalette.danger
+        case .destructive: return .white
         }
     }
 
@@ -292,6 +295,7 @@ struct AppButtonStyle: ButtonStyle {
         case .secondary: return isPressed ? AppPalette.pageBackground : AppPalette.cardSurface
         case .tonal: return isPressed ? AppPalette.rowActive.opacity(1.6) : AppPalette.rowActive
         case .ghost, .danger: return isPressed ? AppPalette.rowHover : .clear
+        case .destructive: return AppPalette.destructive.opacity(isPressed ? 0.88 : 1)
         }
     }
 }
@@ -443,6 +447,7 @@ struct AppAlert: View {
 struct AppDialogAction {
     let title: String
     var disabled = false
+    var variant = AppButtonVariant.primary
     let action: () -> Void
 }
 
@@ -483,7 +488,7 @@ struct AppDialog<Content: View>: View {
 
             if let confirm {
                 Button(confirm.title, action: confirm.action)
-                    .buttonStyle(AppButtonStyle(variant: .primary, fullWidth: true))
+                    .buttonStyle(AppButtonStyle(variant: confirm.variant, fullWidth: true))
                     .disabled(confirm.disabled)
                     .padding(.horizontal, 16)
             }

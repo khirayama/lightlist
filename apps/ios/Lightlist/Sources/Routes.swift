@@ -2,7 +2,6 @@ import Foundation
 
 enum PendingDeepLink: Equatable {
     case shareCode(String)
-    case taskList(String)
 }
 
 func parseDeepLink(_ url: URL) -> PendingDeepLink? {
@@ -12,11 +11,6 @@ func parseDeepLink(_ url: URL) -> PendingDeepLink? {
     let queryItems = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
 
     if scheme == "https", host == "lightlist.app", url.port == nil || url.port == 443 {
-        if let taskListId = queryItems?.first(where: { $0.name == "taskListId" })?.value,
-            isSafeId(taskListId)
-        {
-            return .taskList(taskListId)
-        }
         if pathComponents.count == 1,
             pathComponents[0].lowercased() == "sharecodes",
             let shareCode = normalizedShareCode(queryItems?.first(where: { $0.name == "code" })?.value ?? "")

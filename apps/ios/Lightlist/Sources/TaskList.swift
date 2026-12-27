@@ -362,7 +362,9 @@ struct TaskListDetailPagerBody: View {
 
     var body: some View {
         Group {
-            if viewModel.status == .loading {
+            if viewModel.status == .loading
+                || (viewModel.status == .ready && viewModel.taskLists.isEmpty && !settingsViewModel.isInitialDataReady)
+            {
                 TaskLoadingPlaceholder(detail: true)
             } else if viewModel.status == .error {
                 VStack {
@@ -404,7 +406,7 @@ struct TaskListDetailPagerBody: View {
         saveReminder(uid: uid, reminder: draft.reminder, values: values, sourceTaskKey: draft.sourceTaskKey)
         guard settingsViewModel.settings.map({ !$0.notifyReminders }) ?? false else { return }
         Task { @MainActor in
-            if let messageKey = await enableNotificationPreference(uid: uid, preference: "notifyReminders") {
+            if let messageKey = await enableReminderNotifications(uid: uid) {
                 reminderNotificationError = translations.t(messageKey)
             }
         }
@@ -434,10 +436,15 @@ struct TaskListDetailPagerView: View {
     let initialTaskListId: String
     let currentUserId: String?
     let onSelectedTaskListChange: (String) -> Void
+    @EnvironmentObject private var settingsViewModel: SettingsViewModel
     @Environment(\.dismiss) private var dismiss
     @State private var selectedTaskListId: String
     @State private var missingTaskListId: String? = nil
     @StateObject private var viewModel = OrderedTaskListViewModel<TaskListDetail>(mapper: mapTaskListDetail)
+
+    private var hasNoTaskLists: Bool {
+        viewModel.status == .ready && viewModel.taskLists.isEmpty && settingsViewModel.isInitialDataReady
+    }
 
     private var navigationBarBackground: String? {
         viewModel.status == .loading || viewModel.status == .error
@@ -470,10 +477,7 @@ struct TaskListDetailPagerView: View {
             if taskListId != "__initial__" { onSelectedTaskListChange(taskListId) }
         }
         .onChange(of: viewModel.taskLists) { _, taskLists in
-            guard !taskLists.isEmpty else {
-                if viewModel.status == .ready { dismiss() }
-                return
-            }
+            guard !taskLists.isEmpty else { return }
 
             selectedTaskListId = resolveSelectedTaskListId(
                 selectedTaskListId,
@@ -482,8 +486,8 @@ struct TaskListDetailPagerView: View {
                 taskLists: taskLists
             )
         }
-        .onChange(of: viewModel.status) { _, status in
-            if status == .ready && viewModel.taskLists.isEmpty { dismiss() }
+        .onChange(of: hasNoTaskLists) { _, hasNoTaskLists in
+            if hasNoTaskLists { dismiss() }
         }
     }
 }
@@ -646,6 +650,7 @@ struct TaskListDetailPage: View {
     @State private var actionSheetState: ActionSheetState? = nil
     @EnvironmentObject private var reminders: RemindersViewModel
     @State private var reminderDraft: ReminderDraft? = nil
+    @State private var pendingReminderDraft: ReminderDraft? = nil
     @State private var showDeleteCompletedAlert = false
     @State private var draggingTaskId: String? = nil
     @State private var taskDragOffset: CGFloat = 0
@@ -1391,10 +1396,28 @@ struct TaskListDetailPage: View {
         .sheet(
             item: $actionSheetState,
             onDismiss: {
-                reminderDraft = nil
+                reminderDraft = pendingReminderDraft
+                pendingReminderDraft = nil
             }
         ) { actionState in
             taskActionSheet(actionState)
+        }
+        .sheet(item: $reminderDraft) { draft in
+            ReminderEditorSheet(
+                reminder: draft.reminder,
+                draft: draft,
+                taskLists: reminderTaskLists,
+                onSubmit: { values in
+                    onSubmitReminder?(draft, values)
+                    reminderDraft = nil
+                },
+                onDelete: {
+                    if let reminder = draft.reminder { deleteReminder(reminder) }
+                    reminderDraft = nil
+                },
+                onCancel: { reminderDraft = nil }
+            )
+            .environmentObject(translations)
         }
         .sheet(isPresented: $showShareSheet) {
             shareSheet
@@ -1641,7 +1664,8 @@ struct TaskListDetailPage: View {
                     let key = "\(taskList.id):\(task.id)"
                     let reminder = reminders.byTask[key]
                     AddReminderButton(editing: reminder != nil) {
-                        reminderDraft = ReminderDraft(sourceTaskKey: key, reminder: reminder, text: trimmedText, date: task.date)
+                        pendingReminderDraft = ReminderDraft(sourceTaskKey: key, reminder: reminder, text: trimmedText, date: task.date)
+                        actionSheetState = nil
                     }
                 }
             }
@@ -1649,23 +1673,6 @@ struct TaskListDetailPage: View {
             .padding(.top, 12)
             .padding(.bottom, 24)
             .modifier(FittedSheetModifier())
-            .sheet(item: $reminderDraft) { draft in
-                ReminderEditorSheet(
-                    reminder: draft.reminder,
-                    draft: draft,
-                    taskLists: reminderTaskLists,
-                    onSubmit: { values in
-                        onSubmitReminder?(draft, values)
-                        actionSheetState = nil
-                    },
-                    onDelete: {
-                        if let reminder = draft.reminder { deleteReminder(reminder) }
-                        reminderDraft = nil
-                    },
-                    onCancel: { reminderDraft = nil }
-                )
-                .environmentObject(translations)
-            }
             .accessibilityElement(children: .contain)
             .accessibilityLabel(translations.t("pages.tasklist.setDate"))
         }

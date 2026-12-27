@@ -372,6 +372,15 @@ func enableNotificationPreference(uid: String, preference: String) async -> Stri
     }
 }
 
+@MainActor
+func enableReminderNotifications(uid: String) async -> String? {
+    let messageKey = await enableNotificationPreference(uid: uid, preference: "notifyReminders")
+    if messageKey == nil {
+        logAppEvent("settings_reminder_notifications_change", ["enabled": true])
+    }
+    return messageKey
+}
+
 func disabledNotificationFields(key: String, settings: SettingsViewModel.Settings) -> [String: Any] {
     let otherEnabled = key == "notifyReminders" ? settings.notifySharedListUpdates : settings.notifyReminders
     var fields: [String: Any] = [key: false]

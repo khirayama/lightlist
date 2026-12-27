@@ -109,8 +109,9 @@ struct SettingsView: View {
     @EnvironmentObject private var viewModel: SettingsViewModel
     @ObservedObject private var autoSortOverrides = AutoSortOverrideStore.shared
     @State private var showSignOutAlert = false
-    @State private var showDeleteAlert = false
+    @State private var showDeleteSheet = false
     @State private var deletePassword = ""
+    @State private var deleteError: String? = nil
     @State private var showEmailChangeForm = false
     @State private var showLicenses = false
     @State private var showApiTokens = false
@@ -190,7 +191,7 @@ struct SettingsView: View {
                 ProgressView()
                     .frame(maxWidth: .infinity, minHeight: 120)
                     .settingsPlainRow()
-            } else if let settings = viewModel.settings {
+            } else {
                 if viewModel.hasError {
                     AppAlert(message: translations.t("app.loadError"))
                         .settingsPlainRow()
@@ -215,100 +216,102 @@ struct SettingsView: View {
                         showApiTokens = true
                     }
                 }
-                SettingsSection(title: translations.t("settings.preferences.title")) {
-                    selectRow(
-                        label: translations.t("settings.language.title"),
-                        value: settings.language,
-                        options: supportedLanguages.map { ($0.code, $0.name) }
-                    ) { language in
-                        logAppEvent("settings_language_change", ["language": language])
-                        viewModel.updateSettings(["language": language])
-                    }
-                    selectRow(
-                        label: translations.t("settings.theme.title"),
-                        value: settings.theme,
-                        options: [
-                            ("system", translations.t("settings.theme.system")),
-                            ("light", translations.t("settings.theme.light")),
-                            ("dark", translations.t("settings.theme.dark")),
-                        ]
-                    ) { theme in
-                        logAppEvent("settings_theme_change", ["theme": theme])
-                        viewModel.updateSettings(["theme": theme])
-                    }
-                    selectRow(
-                        label: translations.t("settings.startupView.title"),
-                        value: normalizedStartupView(settings.startupView),
-                        options: [
-                            ("taskList", translations.t("settings.startupView.taskList")),
-                            ("calendar", translations.t("settings.startupView.calendar")),
-                            ("taskLists", translations.t("settings.startupView.taskLists")),
-                        ]
-                    ) { startupView in
-                        logAppEvent("settings_startup_view_change", ["view": startupView])
-                        viewModel.updateSettings(["startupView": startupView])
-                    }
-                    selectRow(
-                        label: translations.t("settings.taskInsertPosition.title"),
-                        value: settings.taskInsertPosition == "bottom" ? "bottom" : "top",
-                        options: [
-                            ("top", translations.t("settings.taskInsertPosition.top")),
-                            ("bottom", translations.t("settings.taskInsertPosition.bottom")),
-                        ]
-                    ) { position in
-                        logAppEvent("settings_task_insert_position_change", ["position": position])
-                        viewModel.updateSettings(["taskInsertPosition": position])
-                    }
-                    Toggle(
-                        isOn: Binding(
-                            get: { autoSortOverrides.value(for: currentUserId, fallback: settings.autoSort) },
-                            set: { enabled in
-                                guard let uid = currentUserId else { return }
-                                autoSortOverrides.set(enabled, for: uid)
-                                logAppEvent("settings_auto_sort_change", ["enabled": enabled])
-                                viewModel.updateSettings(
-                                    ["autoSort": enabled],
-                                    onFailure: {
-                                        autoSortOverrides.clear(for: uid)
-                                    }
-                                )
-                            }
+                if let settings = viewModel.settings {
+                    SettingsSection(title: translations.t("settings.preferences.title")) {
+                        selectRow(
+                            label: translations.t("settings.language.title"),
+                            value: settings.language,
+                            options: supportedLanguages.map { ($0.code, $0.name) }
+                        ) { language in
+                            logAppEvent("settings_language_change", ["language": language])
+                            viewModel.updateSettings(["language": language])
+                        }
+                        selectRow(
+                            label: translations.t("settings.theme.title"),
+                            value: settings.theme,
+                            options: [
+                                ("system", translations.t("settings.theme.system")),
+                                ("light", translations.t("settings.theme.light")),
+                                ("dark", translations.t("settings.theme.dark")),
+                            ]
+                        ) { theme in
+                            logAppEvent("settings_theme_change", ["theme": theme])
+                            viewModel.updateSettings(["theme": theme])
+                        }
+                        selectRow(
+                            label: translations.t("settings.startupView.title"),
+                            value: normalizedStartupView(settings.startupView),
+                            options: [
+                                ("taskList", translations.t("settings.startupView.taskList")),
+                                ("calendar", translations.t("settings.startupView.calendar")),
+                                ("taskLists", translations.t("settings.startupView.taskLists")),
+                            ]
+                        ) { startupView in
+                            logAppEvent("settings_startup_view_change", ["view": startupView])
+                            viewModel.updateSettings(["startupView": startupView])
+                        }
+                        selectRow(
+                            label: translations.t("settings.taskInsertPosition.title"),
+                            value: settings.taskInsertPosition == "bottom" ? "bottom" : "top",
+                            options: [
+                                ("top", translations.t("settings.taskInsertPosition.top")),
+                                ("bottom", translations.t("settings.taskInsertPosition.bottom")),
+                            ]
+                        ) { position in
+                            logAppEvent("settings_task_insert_position_change", ["position": position])
+                            viewModel.updateSettings(["taskInsertPosition": position])
+                        }
+                        Toggle(
+                            isOn: Binding(
+                                get: { autoSortOverrides.value(for: currentUserId, fallback: settings.autoSort) },
+                                set: { enabled in
+                                    guard let uid = currentUserId else { return }
+                                    autoSortOverrides.set(enabled, for: uid)
+                                    logAppEvent("settings_auto_sort_change", ["enabled": enabled])
+                                    viewModel.updateSettings(
+                                        ["autoSort": enabled],
+                                        onFailure: {
+                                            autoSortOverrides.clear(for: uid)
+                                        }
+                                    )
+                                }
+                            )
+                        ) {
+                            toggleLabel(titleKey: "settings.autoSort.title", descriptionKey: "settings.autoSort.enable")
+                        }
+                        .tint(AppPalette.toggleTint)
+                        Toggle(
+                            isOn: Binding(
+                                get: { settings.hapticsEnabled },
+                                set: { enabled in
+                                    logAppEvent("settings_haptics_change", ["enabled": enabled])
+                                    viewModel.updateSettings(
+                                        ["hapticsEnabled": enabled],
+                                        onFailure: { errorMessage = translations.t("auth.error.general") }
+                                    )
+                                }
+                            )
+                        ) {
+                            toggleLabel(titleKey: "settings.haptics.title", descriptionKey: "settings.haptics.enable")
+                        }
+                        .tint(AppPalette.toggleTint)
+                        notificationToggle(
+                            settings: settings,
+                            key: "notifySharedListUpdates",
+                            titleKey: "settings.notifications.title",
+                            descriptionKey: "settings.notifications.enable",
+                            log: { logAppEvent("settings_shared_notifications_change", ["enabled": $0]) }
                         )
-                    ) {
-                        toggleLabel(titleKey: "settings.autoSort.title", descriptionKey: "settings.autoSort.enable")
-                    }
-                    .tint(AppPalette.toggleTint)
-                    Toggle(
-                        isOn: Binding(
-                            get: { settings.hapticsEnabled },
-                            set: { enabled in
-                                logAppEvent("settings_haptics_change", ["enabled": enabled])
-                                viewModel.updateSettings(
-                                    ["hapticsEnabled": enabled],
-                                    onFailure: { errorMessage = translations.t("auth.error.general") }
-                                )
-                            }
+                        notificationToggle(
+                            settings: settings,
+                            key: "notifyReminders",
+                            titleKey: "settings.reminderNotifications.title",
+                            descriptionKey: "settings.reminderNotifications.enable",
+                            log: { logAppEvent("settings_reminder_notifications_change", ["enabled": $0]) }
                         )
-                    ) {
-                        toggleLabel(titleKey: "settings.haptics.title", descriptionKey: "settings.haptics.enable")
-                    }
-                    .tint(AppPalette.toggleTint)
-                    notificationToggle(
-                        settings: settings,
-                        key: "notifySharedListUpdates",
-                        titleKey: "settings.notifications.title",
-                        descriptionKey: "settings.notifications.enable",
-                        log: { logAppEvent("settings_shared_notifications_change", ["enabled": $0]) }
-                    )
-                    notificationToggle(
-                        settings: settings,
-                        key: "notifyReminders",
-                        titleKey: "settings.reminderNotifications.title",
-                        descriptionKey: "settings.reminderNotifications.enable",
-                        log: { logAppEvent("settings_reminder_notifications_change", ["enabled": $0]) }
-                    )
-                    if !networkStatus.isOnline {
-                        ConnectionRequiredNote()
+                        if !networkStatus.isOnline {
+                            ConnectionRequiredNote()
+                        }
                     }
                 }
                 SettingsSection(title: translations.t("settings.legal.title")) {
@@ -332,15 +335,12 @@ struct SettingsView: View {
                         color: AppPalette.danger,
                         disabled: actionsDisabled || !networkStatus.isOnline
                     ) {
-                        showDeleteAlert = true
+                        showDeleteSheet = true
                     }
                     if !networkStatus.isOnline {
                         ConnectionRequiredNote()
                     }
                 }
-            } else {
-                AppAlert(message: translations.t("app.loadError"))
-                    .settingsPlainRow()
             }
         }
         .navigationDestination(isPresented: $showLicenses) {
@@ -359,7 +359,7 @@ struct SettingsView: View {
         }
         .alert(translations.t("auth.signOutConfirm.title"), isPresented: $showSignOutAlert) {
             Button(translations.t("common.cancel"), role: .cancel) {}
-            Button(translations.t("auth.button.signOut"), role: .destructive) {
+            Button(translations.t("auth.button.signOut")) {
                 isSigningOut = true
                 errorMessage = nil
                 let uid = currentUserId
@@ -382,31 +382,63 @@ struct SettingsView: View {
                 translations.t(hasUnsyncedChanges ? "auth.signOutConfirm.unsyncedMessage" : "auth.signOutConfirm.message")
             )
         }
-        .alert(translations.t("auth.deleteAccountConfirm.title"), isPresented: $showDeleteAlert) {
-            SecureField(translations.t("auth.form.password"), text: $deletePassword)
-                .textContentType(.password)
-            Button(translations.t("common.cancel"), role: .cancel) { deletePassword = "" }
-            Button(translations.t("auth.button.delete"), role: .destructive) {
-                isDeletingAccount = true
-                errorMessage = nil
-                let password = deletePassword
+        .sheet(
+            isPresented: $showDeleteSheet,
+            onDismiss: {
                 deletePassword = ""
-                viewModel.deleteAccount(
-                    password: password,
-                    onSuccess: {
-                        logAppEvent("delete_account")
-                        isDeletingAccount = false
-                    },
-                    onError: { err in
-                        isDeletingAccount = false
-                        errorMessage = resolveAuthErrorMessage(translations: translations, error: err)
-                    }
+                deleteError = nil
+            },
+            content: { deleteAccountSheet }
+        )
+    }
+
+    private var deleteAccountSheet: some View {
+        AppDialog(
+            title: translations.t("auth.deleteAccountConfirm.title"),
+            description: translations.t("auth.deleteAccountConfirm.message"),
+            cancel: AppDialogAction(title: translations.t("common.cancel"), disabled: isDeletingAccount) {
+                showDeleteSheet = false
+            },
+            confirm: AppDialogAction(
+                title: translations.t(isDeletingAccount ? "settings.deletingAccount" : "auth.button.delete"),
+                disabled: deletePassword.isEmpty || isDeletingAccount || !networkStatus.isOnline,
+                variant: .destructive,
+                action: deleteAccount
+            )
+        ) {
+            AppFormField(label: translations.t("auth.form.password"), error: deleteError) {
+                SecureField(
+                    "",
+                    text: $deletePassword,
+                    prompt: Text(translations.t("auth.form.password")).foregroundStyle(AppPalette.placeholder)
                 )
+                .accessibilityLabel(translations.t("auth.form.password"))
+                .textContentType(.password)
+                .submitLabel(.done)
+                .onSubmit(deleteAccount)
+                .disabled(isDeletingAccount)
+                .appField()
             }
-            .disabled(deletePassword.isEmpty || isDeletingAccount || !networkStatus.isOnline)
-        } message: {
-            Text(translations.t("auth.deleteAccountConfirm.message"))
         }
+        .interactiveDismissDisabled(isDeletingAccount)
+    }
+
+    private func deleteAccount() {
+        guard !deletePassword.isEmpty, !isDeletingAccount, networkStatus.isOnline else { return }
+        isDeletingAccount = true
+        deleteError = nil
+        viewModel.deleteAccount(
+            password: deletePassword,
+            onSuccess: {
+                logAppEvent("delete_account")
+                isDeletingAccount = false
+                showDeleteSheet = false
+            },
+            onError: { error in
+                isDeletingAccount = false
+                deleteError = resolveAuthErrorMessage(translations: translations, error: error)
+            }
+        )
     }
 
     private var emailChangeForm: some View {

@@ -426,8 +426,6 @@ struct RootView: View {
         switch deepLink {
         case .shareCode(let shareCode):
             pendingSharePreviewCode = shareCode
-        case .taskList(let taskListId):
-            openTaskListFromExternalFlow(taskListId)
         }
 
         pendingDeepLink = nil

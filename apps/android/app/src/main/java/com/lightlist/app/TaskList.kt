@@ -46,7 +46,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -99,7 +98,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberUpdatedState
@@ -1941,8 +1939,8 @@ fun TaskListDetailContent(
         val copyScope = rememberCoroutineScope()
         val code = currentShareCode
         val qrCode by produceState<android.graphics.Bitmap?>(initialValue = null, code) {
-        value = code?.let { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { shareQRCodeBitmap(it) } }
-    }
+            value = code?.let { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { shareQRCodeBitmap(it) } }
+        }
         var shareCopyRevision by remember(code) { mutableIntStateOf(0) }
         LaunchedEffect(shareCopyRevision, code) {
             if (shareCopyRevision == 0) return@LaunchedEffect

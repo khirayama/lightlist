@@ -104,10 +104,12 @@ internal suspend fun saveSharedListNotificationToken(
             "token" to token,
             "platform" to "android",
             "updatedAt" to System.currentTimeMillis()
-        ),
-        "updatedAt" to System.currentTimeMillis()
+        )
     )
-    if (enablePreference != null) fields[enablePreference] = true
+    if (enablePreference != null) {
+        fields[enablePreference] = true
+        fields["updatedAt"] = System.currentTimeMillis()
+    }
     Firebase.firestore.collection("settings").document(uid).update(fields).await()
 }
 

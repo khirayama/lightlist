@@ -14,6 +14,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.firestore
 import androidx.core.content.edit
@@ -98,6 +99,7 @@ data class SettingsState(
     val userEmail: String = "",
     val isLoading: Boolean = true,
     val hasError: Boolean = false,
+    val hasValues: Boolean = false,
     val isStartupCached: Boolean = false
 ) {
     val isStartupPending: Boolean get() = isLoading && !isStartupCached
@@ -196,7 +198,8 @@ private fun validatedSettingsState(
         notifySharedListUpdates = notifySharedListUpdates,
         notifyReminders = notifyReminders,
         hapticsEnabled = hapticsEnabled,
-        startupView = normalizeStartupView(startupView)
+        startupView = normalizeStartupView(startupView),
+        hasValues = true
     )
 }
 
@@ -235,6 +238,30 @@ fun rememberSettingsState(userId: String?): SettingsState {
             onDispose {}
         } else {
             var settingsExisted = false
+            fun publish(snapshot: DocumentSnapshot) {
+                val rawSettings = snapshot.data.orEmpty()
+                val currentEmail = Firebase.auth.currentUser?.email ?: ""
+                val nextSettings = if (isValidSettingsDocument(rawSettings)) {
+                    resolveSettingsState(settingsRecordFromMap(rawSettings), currentEmail)
+                } else {
+                    null
+                }
+                if (nextSettings != null) {
+                    val override = autoSortOverrides[userId]
+                    if (override != null && override == nextSettings.autoSort) {
+                        autoSortOverrides.remove(userId)
+                    }
+                    uiState = nextSettings.copy(
+                        autoSort = autoSortOverrides[userId] ?: nextSettings.autoSort,
+                        notificationToken = registeredSharedListNotificationToken(context, snapshot)
+                    )
+                    if (snapshot.exists()) {
+                        StartupSettingsCache.write(context, userId, nextSettings)
+                    }
+                } else {
+                    uiState = uiState.copy(userEmail = currentEmail, isLoading = false, hasError = true)
+                }
+            }
             val listener = SyncListenerRetryController("settings") { retry ->
                 Firebase.firestore.collection("settings").document(userId)
                     .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
@@ -249,38 +276,18 @@ fun rememberSettingsState(userId: String?): SettingsState {
                         } else if (settingsExisted) {
                             return@addSnapshotListener
                         }
-                        val rawSettings = snapshot.data.orEmpty()
-                        val currentEmail = Firebase.auth.currentUser?.email ?: ""
-                        val nextSettings = if (isValidSettingsDocument(rawSettings)) {
-                            resolveSettingsState(settingsRecordFromMap(rawSettings), currentEmail)
-                        } else {
-                            null
-                        }
-                        if (nextSettings != null) {
-                            val override = autoSortOverrides[userId]
-                            if (override != null && override == nextSettings.autoSort) {
-                                autoSortOverrides.remove(userId)
-                            }
-                            uiState = nextSettings.copy(
-                                autoSort = autoSortOverrides[userId] ?: nextSettings.autoSort,
-                                notificationToken = registeredSharedListNotificationToken(context, snapshot)
-                            )
-                            if (snapshot.exists()) {
-                                StartupSettingsCache.write(context, userId, nextSettings)
-                            }
-                        } else {
-                            uiState = SettingsState(userEmail = currentEmail, isLoading = false, hasError = true)
-                        }
                         retry.markHealthy(snapshot.metadata.isServerConfirmed)
-                        if (snapshot.metadata.isServerConfirmed) {
-                            if (!snapshot.exists() && Firebase.auth.currentUser?.uid == userId) {
-                                val language = authScreenLanguage ?: resolveDeviceLanguage(context)
-                                val initialTaskListName = Translations.from(context, language)
-                                    .t("app.initialTaskListName")
-                                retry.scope.launch {
-                                    ensureInitialUserData(userId, language, initialTaskListName)
-                                }
-                            }
+                        if (snapshot.exists() || !snapshot.metadata.isServerConfirmed || Firebase.auth.currentUser?.uid != userId) {
+                            publish(snapshot)
+                            return@addSnapshotListener
+                        }
+                        // 初期データが届く前に読み込み完了にすると、起動時の自動遷移が 0 件のリストを開いて一覧へ戻る
+                        val language = authScreenLanguage ?: resolveDeviceLanguage(context)
+                        val initialTaskListName = Translations.from(context, language)
+                            .t("app.initialTaskListName")
+                        retry.scope.launch {
+                            ensureInitialUserData(userId, language, initialTaskListName)
+                            if (!settingsExisted) publish(snapshot)
                         }
                     }
             }.start()

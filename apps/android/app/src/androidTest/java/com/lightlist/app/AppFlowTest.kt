@@ -1,10 +1,12 @@
 package com.lightlist.app
 
 import android.content.Intent
+import android.graphics.Rect
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
@@ -115,6 +117,20 @@ class AppFlowTest {
         find(By.desc(t.t("common.add"))).click()
     }
 
+    // 画面切り替えの途中のタップは届かないため、一覧の位置が止まるまで待つ
+    private fun returnToTaskLists() {
+        find(By.desc(t.t("taskList.share")))
+        find(By.desc(t.t("common.back"))).click()
+        var lastBounds: Rect? = null
+        val isSettled = device.wait({
+            val bounds = it.findObject(By.desc(t.t("settings.title")))?.visibleBounds
+            val settled = bounds != null && bounds == lastBounds && !it.hasObject(By.desc(t.t("taskList.share")))
+            lastBounds = bounds
+            settled
+        }, TIMEOUT_MS)
+        assertTrue("タスクリスト詳細が閉じない", isSettled)
+    }
+
     // Compose は contentDescription を子の node として公開する
     private fun checkbox(text: String) = By.checkable(true).hasDescendant(By.desc(text))
 
@@ -144,10 +160,7 @@ class AppFlowTest {
         val email = createAccount()
         launch()
         signIn(email, PASSWORD)
-        val shareButton = By.desc(t.t("taskList.share"))
-        find(shareButton)
-        find(By.desc(t.t("common.back"))).click()
-        assertTrue("タスクリスト詳細が閉じない", device.wait(Until.gone(shareButton), TIMEOUT_MS))
+        returnToTaskLists()
         find(By.text(t.t("reminders.title"))).click()
         find(By.text(t.t("reminders.add"))).click()
         find(By.clazz("android.widget.EditText")).click()
@@ -159,6 +172,25 @@ class AppFlowTest {
         // 見切れた日付は、見えている部分だけの大きさになる
         val isRevealed = device.wait({ it.findObject(lastDayCell)?.visibleBounds?.run { width() == height() } == true }, TIMEOUT_MS)
         assertTrue("月カレンダーが見切れている", isRevealed)
+    }
+
+    @Test
+    fun deletesAccountAfterWrongPassword() {
+        val email = createAccount()
+        launch()
+        signIn(email, PASSWORD)
+        returnToTaskLists()
+        find(By.desc(t.t("settings.title"))).click()
+        find(By.text(t.t("settings.theme.title")))
+        val deleteRow = By.text(t.t("settings.danger.deleteAccount"))
+        find(By.scrollable(true)).scrollUntil(Direction.DOWN, Until.findObject(deleteRow)).click()
+
+        find(By.clazz("android.widget.EditText")).text = "wrong-password"
+        find(By.text(t.t("auth.button.delete"))).click()
+        find(By.text(t.t("auth.error.invalidCredential")))
+        find(By.clazz("android.widget.EditText")).text = PASSWORD
+        find(By.text(t.t("auth.button.delete"))).click()
+        find(By.desc(t.t("auth.form.email")))
     }
 
     @Test

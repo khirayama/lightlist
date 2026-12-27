@@ -32,7 +32,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -45,7 +44,9 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.expand
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
@@ -814,7 +815,10 @@ fun SettingsView(
     fun updateNotifications(key: String, enabled: Boolean) {
         val uid = userId ?: return
         if (!enabled) {
-            updateSettings(disabledNotificationFields(key, uiState))
+            updateSettings(
+                disabledNotificationFields(key, uiState),
+                onFailure = { errorMessage = t.t("auth.error.general") }
+            )
             logNotificationsChange(key, false)
             return
         }
@@ -950,58 +954,60 @@ fun SettingsView(
                         showApiTokensDialog = true
                     }
                 }
-                SettingsSectionCard(title = t.t("settings.preferences.title")) {
-                    SettingsSelectRow(
-                        label = t.t("settings.language.title"),
-                        value = supportedLanguages.firstOrNull { it.first == uiState.language }?.second ?: uiState.language
-                    ) { showLanguageDialog = true }
-                    SettingsDivider()
-                    SettingsSelectRow(
-                        t.t("settings.theme.title"),
-                        t.t("settings.theme.${uiState.theme}")
-                    ) { showThemeDialog = true }
-                    SettingsDivider()
-                    SettingsSelectRow(
-                        t.t("settings.startupView.title"),
-                        t.t("settings.startupView.${uiState.startupView}")
-                    ) { showStartupViewDialog = true }
-                    SettingsDivider()
-                    SettingsSelectRow(
-                        t.t("settings.taskInsertPosition.title"),
-                        t.t("settings.taskInsertPosition.${uiState.taskInsertPosition}")
-                    ) { showPositionDialog = true }
-                    SettingsDivider()
-                    SettingsSwitchRow(
-                        title = t.t("settings.autoSort.title"),
-                        description = t.t("settings.autoSort.enable"),
-                        checked = uiState.autoSort,
-                        onCheckedChange = ::updateAutoSort
-                    )
-                    SettingsDivider()
-                    SettingsSwitchRow(
-                        title = t.t("settings.haptics.title"),
-                        description = t.t("settings.haptics.enable"),
-                        checked = uiState.hapticsEnabled,
-                        onCheckedChange = ::updateHapticsEnabled
-                    )
-                    SettingsDivider()
-                    SettingsSwitchRow(
-                        title = t.t("settings.notifications.title"),
-                        description = t.t("settings.notifications.enable"),
-                        checked = uiState.notifySharedListUpdates || updatingNotificationKey == "notifySharedListUpdates",
-                        enabled = updatingNotificationKey == null && isOnline,
-                        onCheckedChange = { updateNotifications("notifySharedListUpdates", it) }
-                    )
-                    SettingsDivider()
-                    SettingsSwitchRow(
-                        title = t.t("settings.reminderNotifications.title"),
-                        description = t.t("settings.reminderNotifications.enable"),
-                        checked = uiState.notifyReminders || updatingNotificationKey == "notifyReminders",
-                        enabled = updatingNotificationKey == null && isOnline,
-                        onCheckedChange = { updateNotifications("notifyReminders", it) }
-                    )
-                    if (!isOnline) {
-                        ConnectionRequiredNote(Modifier.padding(bottom = 12.dp))
+                if (uiState.hasValues) {
+                    SettingsSectionCard(title = t.t("settings.preferences.title")) {
+                        SettingsSelectRow(
+                            label = t.t("settings.language.title"),
+                            value = supportedLanguages.firstOrNull { it.first == uiState.language }?.second ?: uiState.language
+                        ) { showLanguageDialog = true }
+                        SettingsDivider()
+                        SettingsSelectRow(
+                            t.t("settings.theme.title"),
+                            t.t("settings.theme.${uiState.theme}")
+                        ) { showThemeDialog = true }
+                        SettingsDivider()
+                        SettingsSelectRow(
+                            t.t("settings.startupView.title"),
+                            t.t("settings.startupView.${uiState.startupView}")
+                        ) { showStartupViewDialog = true }
+                        SettingsDivider()
+                        SettingsSelectRow(
+                            t.t("settings.taskInsertPosition.title"),
+                            t.t("settings.taskInsertPosition.${uiState.taskInsertPosition}")
+                        ) { showPositionDialog = true }
+                        SettingsDivider()
+                        SettingsSwitchRow(
+                            title = t.t("settings.autoSort.title"),
+                            description = t.t("settings.autoSort.enable"),
+                            checked = uiState.autoSort,
+                            onCheckedChange = ::updateAutoSort
+                        )
+                        SettingsDivider()
+                        SettingsSwitchRow(
+                            title = t.t("settings.haptics.title"),
+                            description = t.t("settings.haptics.enable"),
+                            checked = uiState.hapticsEnabled,
+                            onCheckedChange = ::updateHapticsEnabled
+                        )
+                        SettingsDivider()
+                        SettingsSwitchRow(
+                            title = t.t("settings.notifications.title"),
+                            description = t.t("settings.notifications.enable"),
+                            checked = uiState.notifySharedListUpdates || updatingNotificationKey == "notifySharedListUpdates",
+                            enabled = updatingNotificationKey == null && isOnline,
+                            onCheckedChange = { updateNotifications("notifySharedListUpdates", it) }
+                        )
+                        SettingsDivider()
+                        SettingsSwitchRow(
+                            title = t.t("settings.reminderNotifications.title"),
+                            description = t.t("settings.reminderNotifications.enable"),
+                            checked = uiState.notifyReminders || updatingNotificationKey == "notifyReminders",
+                            enabled = updatingNotificationKey == null && isOnline,
+                            onCheckedChange = { updateNotifications("notifyReminders", it) }
+                        )
+                        if (!isOnline) {
+                            ConnectionRequiredNote(Modifier.padding(bottom = 12.dp))
+                        }
                     }
                 }
                 SettingsSectionCard(title = t.t("settings.legal.title")) {
@@ -1088,13 +1094,12 @@ fun SettingsView(
 
     if (showDeleteDialog) {
         var deletePassword by remember { mutableStateOf("") }
+        var deleteError by remember { mutableStateOf<String?>(null) }
         fun deleteAccount() {
             if (deletePassword.isEmpty() || isDeletingAccount || !isOnline) return
             val password = deletePassword
-            deletePassword = ""
-            showDeleteDialog = false
             isDeletingAccount = true
-            errorMessage = null
+            deleteError = null
             accountDeletionScope.launch {
                 try {
                     val user = Firebase.auth.currentUser ?: throw IllegalStateException("Missing user")
@@ -1131,10 +1136,11 @@ fun SettingsView(
                     }.commit().await()
                     user.delete().await()
                     logAppEvent("delete_account")
+                    showDeleteDialog = false
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    errorMessage = resolveAuthErrorMessage(t, e)
+                    deleteError = resolveAuthErrorMessage(t, e)
                 } finally {
                     isDeletingAccount = false
                 }
@@ -1175,6 +1181,14 @@ fun SettingsView(
                     keyboardActions = KeyboardActions(onDone = { deleteAccount() }),
                     modifier = Modifier.semantics { contentType = ContentType.Password }
                 )
+                deleteError?.let { message ->
+                    Text(
+                        message,
+                        style = AppCaptionRegularTextStyle,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive }
+                    )
+                }
             }
         }
     }

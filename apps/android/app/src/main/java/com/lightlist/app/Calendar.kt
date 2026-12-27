@@ -169,7 +169,6 @@ fun CalendarScreen(
         mutableStateOf(CalendarMonth.fromDateKey(selectedDateKey) ?: CalendarMonth.current())
     }
     var showAddTaskSheet by rememberSaveable { mutableStateOf(false) }
-    var addTaskError by remember { mutableStateOf<String?>(null) }
     var editingTask by remember { mutableStateOf<CalendarTask?>(null) }
     var reminderDraft by remember { mutableStateOf<ReminderDraft?>(null) }
     val reminderNotifications = rememberReminderNotificationState(userId)
@@ -204,13 +203,11 @@ fun CalendarScreen(
         write: () -> com.google.android.gms.tasks.Task<Void>
     ) {
         val mutationRevision = setPendingCalendarTasks(pendingValues, histories)
-        addTaskError = null
         TaskListMutationQueues.enqueueFor(
             pendingValues.keys.toList(),
             onIdle = { clearPendingCalendarTasks(pendingValues.keys, mutationRevision) },
             onError = { error ->
                 clearPendingCalendarTasks(pendingValues.keys, mutationRevision)
-                addTaskError = t.t("common.error")
                 recordNonFatalException(operation, error)
             },
             block = write
@@ -464,9 +461,6 @@ fun CalendarScreen(
         ?: calendarTaskLists.firstOrNull()?.id.orEmpty()
     val calendarBlock: @Composable () -> Unit = {
         Column(modifier = Modifier.fillMaxWidth()) {
-            if (hasLoadError && calendarTaskLists.isNotEmpty()) {
-                AppAlert(t.t("app.loadError"), isError = true, modifier = Modifier.padding(bottom = 8.dp))
-            }
             AppMonthCalendar(
                 month = displayedMonth,
                 onMonthChange = {
@@ -483,21 +477,14 @@ fun CalendarScreen(
                 } else {
                     t.t("a11y.addTask")
                 },
-                onClick = {
-                    addTaskError = null
-                    showAddTaskSheet = true
-                },
+                onClick = { showAddTaskSheet = true },
                 style = AppButtonStyle.Tonal,
-                enabled = calendarTaskLists.isNotEmpty(),
                 icon = Icons.Default.Add,
                 iconSize = AppIconMetrics.compactActionIconSize,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 8.dp)
             )
-            addTaskError?.let { message ->
-                AppAlert(message, isError = true, modifier = Modifier.padding(top = 8.dp))
-            }
         }
     }
 

@@ -38,6 +38,8 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
@@ -120,11 +122,7 @@ private const val ReminderTextMaxLength = 200
 
 private fun truncateReminderText(text: String): String {
     if (text.length <= ReminderTextMaxLength) return text
-    return if (text.codePointCount(0, text.length) <= ReminderTextMaxLength) {
-        text
-    } else {
-        text.substring(0, text.offsetByCodePoints(0, ReminderTextMaxLength))
-    }
+    return text.take(ReminderTextMaxLength).dropLastWhile { it.isHighSurrogate() }
 }
 
 private val reminderTimePattern = Regex("^([01][0-9]|2[0-3]):[0-5][0-9]$")
@@ -915,6 +913,10 @@ private fun ReminderEditorSheet(
         val focusManager = LocalFocusManager.current
         val reduceMotion = LocalReduceMotion.current
         val scrollState = rememberScrollState()
+        val textFocusRequester = remember { FocusRequester() }
+        LaunchedEffect(Unit) {
+            if (reminder == null && text.isEmpty()) textFocusRequester.requestFocus()
+        }
         var scheduleTop by remember { mutableIntStateOf(0) }
         var dateFieldTop by remember { mutableIntStateOf(0) }
         LaunchedEffect(showsCalendar) {
@@ -936,7 +938,9 @@ private fun ReminderEditorSheet(
                 onValueChange = { text = truncateReminderText(it) },
                 placeholder = t.t("reminders.textPlaceholder"),
                 contentDescription = t.t("reminders.textPlaceholder"),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(textFocusRequester)
             )
             Column(
                 modifier = Modifier.onPlaced { scheduleTop = it.positionInParent().y.roundToInt() },

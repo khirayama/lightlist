@@ -59,7 +59,7 @@ Task ID は `^[A-Za-z0-9_-]{1,128}$` を満たすものだけを表示対象に�
 
 Web は `settings` / `taskListOrder` / `taskLists` / `shareCodes` の購読・単発取得を共通の境界検証へ通し、トップレベルfieldと動的mapの全要素を検証してからドメインモデルへ渡す。不正な `settings` と `taskListOrder` の必須時刻 field は読み込みエラーとし、不正な `taskLists` document は当該documentだけを表示対象から外す。3 プラットフォームの `taskListOrder` の動的要素は、有効な document ID（空文字・`/` を含む ID は除外）と有限の数値 `order` を持つ map だけを採用し、不正な要素やドットを含む余分な数値 field は無視する。bool は数値として扱わない。task map 内の不正要素はリスト全体を無効にせず除外し、server確定snapshotで自動削除する。
 
-iOS / Android の `taskLists` と `settings` の読み取りは型付きのレコード（iOS は `settings` を `Codable`、`taskLists` を手組みの record、Android は map から手で組み立てる record）へ変換してからドメインモデルへ渡す。トップレベルの `taskLists` ドキュメントが型不正の場合は当該リストを表示対象から外し、空レコードへ劣化させない。動的なキーを持つ `taskListOrder`、部分mapの検証・削除、ドット記法の差分更新だけはFirestore APIの境界で動的データを使う。`theme` / `language` / `taskInsertPosition` / `autoSort` が不正な型・値の場合は設定画面を読み込みエラーとして扱い、`startupView` の不正値だけは `taskList` に正規化する。
+iOS / Android の `taskLists` と `settings` の読み取りは型付きのレコード（iOS は `settings` を `Codable`、`taskLists` を手組みの record、Android は map から手で組み立てる record）へ変換してからドメインモデルへ渡す。トップレベルの `taskLists` ドキュメントが型不正の場合は当該リストを表示対象から外し、空レコードへ劣化させない。動的なキーを持つ `taskListOrder`、部分mapの検証・削除、ドット記法の差分更新だけはFirestore APIの境界で動的データを使う。`theme` / `language` / `taskInsertPosition` / `autoSort` が不正な型・値の場合は、直前まで読み込めていた設定を保ったまま設定画面を読み込みエラーとして扱い（[authentication.md](./authentication.md)）、`startupView` の不正値だけは `taskList` に正規化する。
 
 - Android はリフレクション変換（`toObject()`）を使わないため、release の R8 keep 指定（`apps/android/app/proguard-rules.pro`）は Firebase component registrar の no-arg constructor だけを保持する。
 

@@ -31,7 +31,7 @@
 
 - `sign_up`, `login`: `method: "email"`
 - `app_task_add`: `has_date: boolean`
-- `app_task_update`: `fields: string`（ピン留め切替は `fields: "pinned"`）
+- `app_task_update`: `fields: string`（変わった項目だけを `text,date,pinned,taskList` の順に `,` でつなぐ。完了の切替は `completed`、ピン留め切替は `pinned`。何も変わらない編集では書き込みも送信もしない）
 - `app_task_delete_completed`: `count: number`
 - `share`: `method: "share_code"`, `content_type: "task_list"`
 - `app_settings_theme_change`: `theme: "system" | "light" | "dark"`
@@ -40,7 +40,7 @@
 - `app_settings_auto_sort_change`: `enabled: boolean`
 - `app_settings_haptics_change`: `enabled: boolean`
 - `app_settings_shared_notifications_change`: `enabled: boolean`
-- `app_settings_reminder_notifications_change`: `enabled: boolean`
+- `app_settings_reminder_notifications_change`: `enabled: boolean`（設定画面のほか、リマインダー画面とリマインダーの保存時に有効にした場合も送る）
 - `app_reminder_create`, `app_reminder_update`: `repeat: "none" | "daily" | "weekly" | "monthly" | "yearly"`
 - `app_reminder_toggle`: `enabled: boolean`
 - `app_settings_startup_view_change`: `view: "taskList" | "calendar" | "taskLists"`

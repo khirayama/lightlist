@@ -22,7 +22,7 @@
 
 リポジトリルートの `just dev` で、手元の状態をまとめて動かす。`just firebase deploy dev` で Rules・indexes・Functions を dev へ反映した後、Web の dev server（`apps/web/.env.development.local` の `lightlist-dev`）、MCP の Functions emulator（`http://127.0.0.1:5001/lightlist-dev/asia-northeast1/mcp`）、Functions の `tsc --watch` を同時に起動し、Ctrl-C でまとめて止める。Firestore / Auth は emulator ではなく dev の実プロジェクトを使い、prod には接続しない。iOS / Android の Debug ビルドも同じ dev とローカルの MCP URL を使う。詳細は [api.md](./api.md)。
 
-Web の dev server（`just web dev`。`just dev` からも起動される）は全ネットワークインターフェースで待ち受け、同じネットワークの別端末から `http://<マシンの IP>:5173` で開ける。localhost 以外の http は secure context にならず、`crypto.subtle`（memberKey の計算）と `crypto.randomUUID`（タスクの追加）が使えないため、別端末ではタスクリストの購読とタスクの追加が動かない。
+Web の dev server（`just web dev`。`just dev` からも起動される）は全ネットワークインターフェースで待ち受け、同じネットワークの別端末から `http://<マシンの IP>:5173` で開ける。localhost 以外の http は secure context にならない。`crypto.subtle` / `crypto.randomUUID` が使えない環境では `model.ts` の代替実装を使うため、タスクリストの購読とタスクの追加は動くが、service worker を使う機能（通知・オフライン起動）は動かない。
 
 ## ローカル検証
 

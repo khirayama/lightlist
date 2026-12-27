@@ -7,7 +7,7 @@ Web は `apps/web` をアプリケーション実装の正とし、Cloudflare Wo
 - Vite root は `apps/web/html`、env dir は `apps/web`、public dir は `apps/web/public`。`base` は `/` で、subpath 配信はサポートしない。build 出力は `apps/web/dist`。
 - multi-page input は `index` / `docs` / `legal` / `login` / `app` / `sharecodes` / `404` / `500`。
 - dev server は `/app` / `/login` / `/sharecodes` を末尾スラッシュ付き URL へ redirect する。本番も canonical な導線はスラッシュ付き URL を使う。
-- `vite.config.ts` の `build-assets` plugin が、dev / build の開始時に `scripts/prepare.ts`（`shared/locales/locales.json` から言語別の `src/locales/<lang>.json`・`src/english-date-patterns.json` を、依存ライセンスと `shared/licenses/manual-licenses.json` から `public/licenses/licenses.json` を生成）を実行し、build 後に `dist/sw.js` の cache version を埋め込む。生成物は commit しない。`npm run lint` も最初に同じ前処理を実行する。
+- `vite.config.ts` の `build-assets` plugin が、dev / build の開始時に `scripts/prepare.ts`（`shared/locales/locales.json` から言語別の `src/locales/<lang>.json`・`src/english-date-patterns.json` を、依存ライセンスと `shared/licenses/manual-licenses.json` から `public/licenses/licenses.json` を生成）を実行し、build 後に `dist/sw.js` の cache version を埋め込む。ライセンスは入力が生成済みの JSON より新しいときだけ生成し直す。生成物は commit しない。`npm run lint` も最初に同じ前処理を、`npm test` は文言だけの前処理（`prepare.ts --locales-only`）を実行する。
 
 ## HTML entry
 

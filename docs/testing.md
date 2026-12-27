@@ -11,8 +11,8 @@
 | `just web unit` | 入力解析・並び順・保存差分・繰り返し規則・Worker・全言語の文言 |
 | `just web e2e [名前]` | production build を実際の Worker と `_headers`（CSP）で配信し、Chrome で操作する。引数でテスト名を絞る |
 | `just firebase test` | Firestore Rules の許可 / 拒否、Functions の trigger・通知・リマインダー配信・MCP |
-| `just ios test [機種]` | 共通ベクタと、simulator でのログイン → 追加 → 完了 → 再起動、リマインダーの日付選択で月カレンダーが見切れないこと |
-| `just android test` | 共通ベクタと、同じ画面操作。R8 を通した release build の起動 |
+| `just ios test [機種]` | 共通ベクタと、simulator でのログイン → 追加 → 完了 → 再起動、リマインダーの日付選択で月カレンダーが見切れないこと、タスクの操作 sheet を閉じてからリマインダーの sheet が開くこと、アプリ内での新規登録と退会 |
+| `just android test` | 共通ベクタと、同じ画面操作（操作 sheet からのリマインダーを除く）。R8 を通した release build の起動 |
 
 必要なもの: `firebase` CLI、Java（Firestore emulator）、Google Chrome、Xcode の simulator、Android SDK。Android の端末は Gradle Managed Devices が作り、初回だけ system image を取得する。
 
@@ -36,4 +36,4 @@
 
 - 実機への push 通知の到達、Universal Links / App Links の OS による検証、ストアの審査。
 - 本番の環境変数・secret・indexes の内容（`preflight` と `just verify-release` が一部を確認する）。
-- 見た目の崩れ、iOS / Android の共有・リマインダー（日付選択の表示を除く）・設定画面の操作。iOS の Release build は作成だけを確認する。
+- 見た目の崩れ、iOS / Android の共有・リマインダー（日付選択の表示を除く）・設定画面（退会を除く）の操作。iOS の Release build は作成だけを確認する。

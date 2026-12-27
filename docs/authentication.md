@@ -20,6 +20,7 @@
 - 言語・テーマ・起動画面（`settings.startupView.*`）・追加位置は同じ行 + ピッカー / ダイアログ形式で選ぶ。autoSort は本文 `settings.autoSort.title` + muted の説明 `settings.autoSort.enable` + スイッチの行とする。触覚フィードバックは本文 `settings.haptics.title` + muted の説明 `settings.haptics.enable` + スイッチの行とし、既定はオフにする。Web は `navigator.vibrate` を持つ環境だけこの行を表示する。
 - アカウント操作は塗り・枠線のボタンにせず、他の設定行と同じテキスト行で表す（ログアウト `settings.danger.signOut` は通常の文字色、アカウント削除 `settings.danger.deleteAccount` は error 色）。実行中は `settings.signingOut` / `settings.deletingAccount` を表示する。
 - `settings/{uid}` が存在しない場合も永久に読み込み中にせず、既定値で表示する。
+- 設定を読み込めない場合は先頭に `app.loadError` を表示する。直前まで読み込めていた設定（端末に保存した設定を含む）があれば全項目をそのまま使え、なければ「表示と動作」だけを隠して、アカウント・法的情報・アカウント操作（ログアウトなど）は使えるようにする。
 
 ## Web の必須環境変数
 
@@ -39,7 +40,7 @@ Firebase Auth ユーザー作成後、Firestore へ初期データを batch 作�
 
 - サーバーから `settings/{uid}` を読み、存在すれば何もしない。`taskListOrder/{uid}` が既にあれば `settings` だけを作成する。
 - 初期データ作成に失敗しても Auth ユーザーは削除せず、サインアップは完了扱いにして失敗を匿名の例外ログに残す。
-- ログイン中の settings listener がサーバー確定（`fromCache == false` かつ `hasPendingWrites == false`）で `settings/{uid}` の不在を受け取ったら、同じ処理で初期データを作成して自己修復する。言語は端末（Web は現在の UI 言語）から解決する。
+- ログイン中の settings listener がサーバー確定（`fromCache == false` かつ `hasPendingWrites == false`）で `settings/{uid}` の不在を受け取ったら、同じ処理で初期データを作成して自己修復する。言語は端末（Web は現在の UI 言語）から解決する。作成が終わるまではタスクリストが 0 件でも読み込み中として扱い、起動時の自動遷移は作成した初期リストを開く。作成に失敗したときは既定値で表示する。
 - 同じ listener が一度でも `settings/{uid}` の存在を受け取った後の不在は、退会（他端末を含む）による削除として扱い、自己修復も既定値への切り替えも行わない。自己修復すると Auth 削除と競合して、退会済み uid の `settings` / `taskListOrder` / 初期リストが残る。
 - 同一プロセス内の同時実行は uid 単位で 1 本にまとめる。
 
@@ -52,7 +53,7 @@ Firebase Auth ユーザー作成後、Firestore へ初期データを batch 作�
 
 - `signIn()`: `signInWithEmailAndPassword()` を使う。
 - `signOut()`: Firebase Auth のセッションを破棄する。
-- 退会は Web / iOS / Android ともに確認画面で現在のパスワードを入力し、Firebase Auth の再認証に成功してからデータ削除を開始する。空のパスワードでは実行できず、再認証失敗時はデータを変更せず認証エラーを表示する。入力したパスワードは保存・ログ出力しない。
+- 退会は Web / iOS / Android ともに確認画面で現在のパスワードを入力し、Firebase Auth の再認証に成功してからデータ削除を開始する。空のパスワードでは実行できず、再認証失敗時はデータを変更せず認証エラーを表示する。入力したパスワードは保存・ログ出力しない。確認画面は完了まで閉じず、処理中は閉じる操作も無効にして、失敗時は同じ画面のパスワード入力欄の直下にエラーを表示する。
 - 削除は次の順で行う。Auth 削除後は Rules で書き込めないため、Auth ユーザーの削除は最後にする。
   1. 現在のユーザーをメールアドレスと入力パスワードで再認証する。
   2. `taskListOrder/{uid}` から所属リストを列挙する。
@@ -76,7 +77,7 @@ Firebase Auth ユーザー作成後、Firestore へ初期データを batch 作�
 
 ## deep link
 
-- 共有コードと、通知 / Web の URL ハッシュ・`?taskListId=` によるタスクリスト指定を扱う（[sharing.md](./sharing.md)）。custom scheme は持たない。
+- 共有コードと、通知 / Web の URL ハッシュ・`?taskListId=` によるタスクリスト指定を扱う（[sharing.md](./sharing.md)）。iOS / Android がアプリで開く URL は共有コードだけとする。custom scheme は持たない。
 
 ## サポート言語
 

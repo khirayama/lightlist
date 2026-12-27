@@ -2,7 +2,6 @@ import { getFirestore, type DocumentSnapshot } from "firebase-admin/firestore";
 import type { MulticastMessage } from "firebase-admin/messaging";
 import * as logger from "firebase-functions/logger";
 import {
-  deleteDocuments,
   errorCodeOf,
   isFailedPrecondition,
   isNotFound,
@@ -480,13 +479,4 @@ export const deliverDueReminders = async () => {
       failureCodes,
     });
   }
-};
-
-export const deleteRemindersOf = async (uid: string) => {
-  const snapshot = await getFirestore()
-    .collection("reminders")
-    .where("ownerUid", "==", uid)
-    .select()
-    .get();
-  await deleteDocuments(snapshot.docs);
 };

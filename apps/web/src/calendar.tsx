@@ -17,6 +17,7 @@ import {
   formatDate,
   generateUuid,
   getDisplayOrderedTaskArray,
+  getChangedTaskFields,
   hasTaskContent,
   normalizeLanguage,
   parseTaskDateValue,
@@ -446,7 +447,14 @@ export function CalendarScreen({
       pinned: nextTask.pinned,
     };
     const shouldKeepTask = hasTaskContent(nextTask);
+    const changedFields = getChangedTaskFields(editedTask.task, nextTask);
+    if (isMove && shouldKeepTask) changedFields.push("taskList");
     triggerHaptic("light");
+    if (changedFields.length === 0) {
+      setTaskSheetSaving(false);
+      setTaskSheet(null);
+      return;
+    }
     const sourceTaskId = getDatedTaskId(editedTask);
     const revision = nextOptimisticDatedTaskRevision();
     const optimisticOverrides: Record<string, OptimisticDatedTaskOverride> = {
@@ -475,15 +483,7 @@ export function CalendarScreen({
       ...current,
       ...optimisticOverrides,
     }));
-    const changedFields: string[] = [];
-    if (input.textChanged) changedFields.push("text");
-    if (nextTask.date !== editedTask.task.date) changedFields.push("date");
-    if (nextTask.pinned !== editedTask.task.pinned)
-      changedFields.push("pinned");
-    if (isMove) changedFields.push("taskList");
-    logAppEvent("task_update", {
-      fields: changedFields.length > 0 ? changedFields.join(",") : "text",
-    });
+    logAppEvent("task_update", { fields: changedFields.join(",") });
     const taskWrite = isMove
       ? moveTask(
           editedTask.taskListId,

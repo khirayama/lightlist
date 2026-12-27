@@ -725,7 +725,8 @@ function AppShellContent() {
   const isSessionActive =
     authStatus === "authenticated" ||
     (authStatus === "loading" && activeUid !== null);
-  const { settings, settingsStatus } = useSettingsState();
+  const { settings, settingsStatus, isCreatingInitialData } =
+    useSettingsState();
   const {
     hasStartupError,
     taskListDocsStatus,
@@ -911,7 +912,8 @@ function AppShellContent() {
   const isSessionPending = !isSessionActive && authStatus === "loading";
   const isTaskListsHydrating =
     taskListOrderStatus !== "ready" ||
-    (stateTaskLists.length === 0 && taskListDocsStatus === "loading");
+    (stateTaskLists.length === 0 &&
+      (taskListDocsStatus === "loading" || isCreatingInitialData));
   const hasResolvedTaskLists = !isTaskListsHydrating;
   const showsTaskListsSkeleton =
     isSessionPending || (!hasStartupError && isTaskListsHydrating);

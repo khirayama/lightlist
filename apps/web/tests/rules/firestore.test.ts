@@ -412,6 +412,8 @@ describe("reminders", () => {
     const ref = doc(alice, "reminders", "r1");
     await allowed(setDoc(ref, reminder));
     await allowed(updateDoc(ref, { text: "水", enabled: false }));
+    await allowed(updateDoc(ref, { text: "薬".repeat(200) }));
+    await allowed(updateDoc(ref, { text: "💊".repeat(100) }));
     await allowed(
       getDocs(
         query(collection(alice, "reminders"), where("ownerUid", "==", "alice")),

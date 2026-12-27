@@ -100,6 +100,7 @@ i18next
 
 const ERROR_KEY_MAP = {
   "auth/invalid-credential": "auth.error.invalidCredential",
+  "auth/wrong-password": "auth.error.invalidCredential",
   "auth/user-not-found": "auth.error.invalidCredential",
   "auth/email-already-in-use": "auth.error.emailAlreadyInUse",
   "auth/weak-password": "auth.error.weakPassword",

@@ -22,11 +22,13 @@ import {
 } from "firebase/firestore";
 import {
   type Language,
+  REMINDER_TEXT_MAX_LENGTH,
   formatDate,
   isRecord,
   isSafeId,
   normalizeLanguage,
   parseTaskDateValue,
+  truncateReminderText,
 } from "./model";
 import {
   getDbInstance,
@@ -106,8 +108,6 @@ type RepeatPreset =
   | "monthlyWeekday"
   | "yearly"
   | "custom";
-
-export const REMINDER_TEXT_MAX_LENGTH = 200;
 
 const REMINDER_TIME_PATTERN = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
 
@@ -627,7 +627,7 @@ export function ReminderSheetContent({
           monthlyBy: "day" as const,
         };
   const [text, setText] = useState(
-    reminder?.text ?? draft?.text.slice(0, REMINDER_TEXT_MAX_LENGTH) ?? "",
+    reminder?.text ?? truncateReminderText(draft?.text ?? ""),
   );
   const [time, setTime] = useState(reminder?.time ?? "09:00");
   const [date, setDate] = useState<Date>(initialDate);

@@ -780,279 +780,273 @@ export function SettingsView({
 
         {error && <Alert variant="error">{error}</Alert>}
 
-        {settingsStatus === "error" ? (
-          <Alert variant="error">{t("auth.error.general")}</Alert>
-        ) : (
-          <>
-            <SettingsSection>
-              <div className="ll-flex ll-flex-col">
-                <h2 className="ll-settings-heading">
-                  {t("settings.userInfo.title")}
-                </h2>
-                <div className="ll-flex ll-flex-col">
-                  <div className="ll-settings-row">
-                    {user ? (
-                      <p className="ll-m-0 ll-min-w-0 ll-break-all">
-                        {user.email}
-                      </p>
-                    ) : (
-                      <div className="ll-h-5 ll-w-48 ll-animate-pulse ll-rounded ll-bg-gray-300 ll-dark-bg-gray-700" />
-                    )}
-                  </div>
-                  <div className="ll-border-t ll-border-gray-300 ll-dark-border-gray-700" />
-                  {!showEmailChangeForm && (
-                    <SettingsNavRow
-                      onClick={() => setShowEmailChangeForm(true)}
-                      disabled={actionsDisabled || !isOnline}
+        {settingsStatus === "error" && (
+          <Alert variant="error">{t("app.loadError")}</Alert>
+        )}
+
+        <SettingsSection>
+          <div className="ll-flex ll-flex-col">
+            <h2 className="ll-settings-heading">
+              {t("settings.userInfo.title")}
+            </h2>
+            <div className="ll-flex ll-flex-col">
+              <div className="ll-settings-row">
+                {user ? (
+                  <p className="ll-m-0 ll-min-w-0 ll-break-all">{user.email}</p>
+                ) : (
+                  <div className="ll-h-5 ll-w-48 ll-animate-pulse ll-rounded ll-bg-gray-300 ll-dark-bg-gray-700" />
+                )}
+              </div>
+              <div className="ll-border-t ll-border-gray-300 ll-dark-border-gray-700" />
+              {!showEmailChangeForm && (
+                <SettingsNavRow
+                  onClick={() => setShowEmailChangeForm(true)}
+                  disabled={actionsDisabled || !isOnline}
+                >
+                  {t("settings.emailChange.title")}
+                </SettingsNavRow>
+              )}
+              {!isOnline && <ConnectionRequiredNote />}
+              {showEmailChangeForm && (
+                <div className="ll-flex ll-flex-col ll-gap-3 ll-pb-3 ll-pt-1">
+                  {emailChangeSuccess ? (
+                    <Alert variant="success">
+                      {t("settings.emailChange.successMessage")}
+                    </Alert>
+                  ) : (
+                    <form
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void handleEmailChangeSubmit();
+                      }}
+                      className="ll-flex ll-flex-col ll-gap-3"
                     >
-                      {t("settings.emailChange.title")}
-                    </SettingsNavRow>
-                  )}
-                  {!isOnline && <ConnectionRequiredNote />}
-                  {showEmailChangeForm && (
-                    <div className="ll-flex ll-flex-col ll-gap-3 ll-pb-3 ll-pt-1">
-                      {emailChangeSuccess ? (
-                        <Alert variant="success">
-                          {t("settings.emailChange.successMessage")}
-                        </Alert>
-                      ) : (
-                        <form
-                          onSubmit={(event) => {
-                            event.preventDefault();
-                            void handleEmailChangeSubmit();
-                          }}
-                          className="ll-flex ll-flex-col ll-gap-3"
-                        >
-                          {emailChangeError && (
-                            <Alert variant="error">{emailChangeError}</Alert>
-                          )}
-                          <div>
-                            <label
-                              htmlFor="new-email"
-                              className="ll-field-label ll-mb-1 ll-block"
-                            >
-                              {t("settings.emailChange.newEmailLabel")}
-                            </label>
-                            <input
-                              id="new-email"
-                              type="email"
-                              value={newEmail}
-                              onChange={(e) => setNewEmail(e.target.value)}
-                              disabled={isChangingEmail}
-                              placeholder={t(
-                                "settings.emailChange.newEmailPlaceholder",
-                              )}
-                              className="ll-field"
-                            />
-                          </div>
-                          <div className="ll-flex ll-justify-end ll-gap-2">
-                            <button
-                              type="button"
-                              onClick={handleEmailChangeClose}
-                              disabled={isChangingEmail}
-                              className={BUTTON_SECONDARY_CLASS}
-                            >
-                              {t("common.cancel")}
-                            </button>
-                            <button
-                              type="submit"
-                              disabled={
-                                isChangingEmail || !newEmail.trim() || !isOnline
-                              }
-                              className={BUTTON_PRIMARY_CLASS}
-                            >
-                              {isChangingEmail
-                                ? t("settings.emailChange.submitting")
-                                : t("settings.emailChange.submitButton")}
-                            </button>
-                          </div>
-                        </form>
+                      {emailChangeError && (
+                        <Alert variant="error">{emailChangeError}</Alert>
                       )}
-                      {emailChangeSuccess && (
+                      <div>
+                        <label
+                          htmlFor="new-email"
+                          className="ll-field-label ll-mb-1 ll-block"
+                        >
+                          {t("settings.emailChange.newEmailLabel")}
+                        </label>
+                        <input
+                          id="new-email"
+                          type="email"
+                          value={newEmail}
+                          onChange={(e) => setNewEmail(e.target.value)}
+                          disabled={isChangingEmail}
+                          placeholder={t(
+                            "settings.emailChange.newEmailPlaceholder",
+                          )}
+                          className="ll-field"
+                        />
+                      </div>
+                      <div className="ll-flex ll-justify-end ll-gap-2">
                         <button
                           type="button"
                           onClick={handleEmailChangeClose}
-                          className="ll-text-xs ll-text-gray-600 ll-underline ll-hover-text-gray-900 ll-dark-text-gray-300 ll-dark-hover-text-gray-50"
+                          disabled={isChangingEmail}
+                          className={BUTTON_SECONDARY_CLASS}
                         >
-                          {t("common.close")}
+                          {t("common.cancel")}
                         </button>
-                      )}
-                    </div>
-                  )}
-                  <div className="ll-border-t ll-border-gray-300 ll-dark-border-gray-700" />
-                  <SettingsNavRow
-                    onClick={() => {
-                      setApiTokensDialogKey((key) => key + 1);
-                      setShowApiTokens(true);
-                    }}
-                    disabled={actionsDisabled}
-                  >
-                    {t("settings.apiTokens.title")}
-                  </SettingsNavRow>
-                  <ApiTokensDialog
-                    key={apiTokensDialogKey}
-                    open={showApiTokens}
-                    onOpenChange={setShowApiTokens}
-                  />
-                </div>
-              </div>
-            </SettingsSection>
-
-            <SettingsSection>
-              <fieldset className="ll-flex ll-flex-col ll-gap-0">
-                <legend className="ll-settings-heading">
-                  {t("settings.preferences.title")}
-                </legend>
-                <div className="ll-divide-y ll-divide-gray-300 ll-dark-divide-gray-700">
-                  {settings ? (
-                    <>
-                      <SelectRow
-                        id="settings-language"
-                        label={t("settings.language.title")}
-                        value={settings.language}
-                        disabled={actionsDisabled}
-                        options={languageOptions}
-                        onChange={handleLanguageChange}
-                      />
-                      <SelectRow
-                        id="settings-theme"
-                        label={t("settings.theme.title")}
-                        value={settings.theme}
-                        disabled={actionsDisabled}
-                        options={themeOptions}
-                        onChange={handleThemeChange}
-                      />
-                      <SelectRow
-                        id="settings-startup-view"
-                        label={t("settings.startupView.title")}
-                        value={settings.startupView}
-                        disabled={actionsDisabled}
-                        options={startupViewOptions}
-                        onChange={handleStartupViewChange}
-                      />
-                      <SelectRow
-                        id="settings-task-insert-position"
-                        label={t("settings.taskInsertPosition.title")}
-                        value={settings.taskInsertPosition}
-                        disabled={actionsDisabled}
-                        options={taskInsertPositionOptions}
-                        onChange={handleTaskInsertPositionChange}
-                      />
-                    </>
-                  ) : (
-                    [
-                      ["language", t("settings.language.title")],
-                      ["theme", t("settings.theme.title")],
-                      ["startupView", t("settings.startupView.title")],
-                      [
-                        "taskInsertPosition",
-                        t("settings.taskInsertPosition.title"),
-                      ],
-                    ].map(([key, label]) => (
-                      <div key={key} className="ll-settings-row">
-                        <span>{label}</span>
-                        {skeletonSelect}
+                        <button
+                          type="submit"
+                          disabled={
+                            isChangingEmail || !newEmail.trim() || !isOnline
+                          }
+                          className={BUTTON_PRIMARY_CLASS}
+                        >
+                          {isChangingEmail
+                            ? t("settings.emailChange.submitting")
+                            : t("settings.emailChange.submitButton")}
+                        </button>
                       </div>
-                    ))
+                    </form>
+                  )}
+                  {emailChangeSuccess && (
+                    <button
+                      type="button"
+                      onClick={handleEmailChangeClose}
+                      className="ll-text-xs ll-text-gray-600 ll-underline ll-hover-text-gray-900 ll-dark-text-gray-300 ll-dark-hover-text-gray-50"
+                    >
+                      {t("common.close")}
+                    </button>
                   )}
                 </div>
-                <SettingsSwitchRow
-                  name="autoSort"
-                  title={t("settings.autoSort.title")}
-                  description={t("settings.autoSort.enable")}
-                  checked={settings?.autoSort ?? true}
-                  disabled={actionsDisabled}
-                  onChange={handleAutoSortChange}
-                />
-                {supportsHaptics() ? (
-                  <SettingsSwitchRow
-                    name="hapticsEnabled"
-                    title={t("settings.haptics.title")}
-                    description={t("settings.haptics.enable")}
-                    checked={settings?.hapticsEnabled ?? false}
-                    disabled={actionsDisabled}
-                    onChange={handleHapticsChange}
-                  />
-                ) : null}
-                <SettingsSwitchRow
-                  name="notifySharedListUpdates"
-                  title={t("settings.notifications.title")}
-                  description={t("settings.notifications.enable")}
-                  checked={settings?.notifySharedListUpdates ?? false}
-                  disabled={notificationsDisabled}
-                  onChange={(enabled) =>
-                    void handleNotificationsChange(
-                      "notifySharedListUpdates",
-                      enabled,
-                    )
-                  }
-                />
-                <SettingsSwitchRow
-                  name="notifyReminders"
-                  title={t("settings.reminderNotifications.title")}
-                  description={t("settings.reminderNotifications.enable")}
-                  checked={settings?.notifyReminders ?? false}
-                  disabled={notificationsDisabled}
-                  onChange={(enabled) =>
-                    void handleNotificationsChange("notifyReminders", enabled)
-                  }
-                />
-                {!isOnline && <ConnectionRequiredNote />}
-              </fieldset>
-            </SettingsSection>
+              )}
+              <div className="ll-border-t ll-border-gray-300 ll-dark-border-gray-700" />
+              <SettingsNavRow
+                onClick={() => {
+                  setApiTokensDialogKey((key) => key + 1);
+                  setShowApiTokens(true);
+                }}
+                disabled={actionsDisabled}
+              >
+                {t("settings.apiTokens.title")}
+              </SettingsNavRow>
+              <ApiTokensDialog
+                key={apiTokensDialogKey}
+                open={showApiTokens}
+                onOpenChange={setShowApiTokens}
+              />
+            </div>
+          </div>
+        </SettingsSection>
 
-            <SettingsSection>
-              <div className="ll-flex ll-flex-col">
-                <h2 className="ll-settings-heading">
-                  {t("settings.legal.title")}
-                </h2>
-                {(["openSource", "bundledAssets"] as const).map(
-                  (key, index) => (
-                    <Fragment key={key}>
-                      {index > 0 ? (
-                        <div className="ll-border-t ll-border-gray-300 ll-dark-border-gray-700" />
-                      ) : null}
-                      <SettingsNavRow
-                        onClick={onOpenLicenses}
-                        disabled={!onOpenLicenses}
-                      >
-                        {t(`settings.licenses.${key}`)}
-                      </SettingsNavRow>
-                    </Fragment>
-                  ),
+        {settings || isLoading ? (
+          <SettingsSection>
+            <fieldset className="ll-flex ll-flex-col ll-gap-0">
+              <legend className="ll-settings-heading">
+                {t("settings.preferences.title")}
+              </legend>
+              <div className="ll-divide-y ll-divide-gray-300 ll-dark-divide-gray-700">
+                {settings ? (
+                  <>
+                    <SelectRow
+                      id="settings-language"
+                      label={t("settings.language.title")}
+                      value={settings.language}
+                      disabled={actionsDisabled}
+                      options={languageOptions}
+                      onChange={handleLanguageChange}
+                    />
+                    <SelectRow
+                      id="settings-theme"
+                      label={t("settings.theme.title")}
+                      value={settings.theme}
+                      disabled={actionsDisabled}
+                      options={themeOptions}
+                      onChange={handleThemeChange}
+                    />
+                    <SelectRow
+                      id="settings-startup-view"
+                      label={t("settings.startupView.title")}
+                      value={settings.startupView}
+                      disabled={actionsDisabled}
+                      options={startupViewOptions}
+                      onChange={handleStartupViewChange}
+                    />
+                    <SelectRow
+                      id="settings-task-insert-position"
+                      label={t("settings.taskInsertPosition.title")}
+                      value={settings.taskInsertPosition}
+                      disabled={actionsDisabled}
+                      options={taskInsertPositionOptions}
+                      onChange={handleTaskInsertPositionChange}
+                    />
+                  </>
+                ) : (
+                  [
+                    ["language", t("settings.language.title")],
+                    ["theme", t("settings.theme.title")],
+                    ["startupView", t("settings.startupView.title")],
+                    [
+                      "taskInsertPosition",
+                      t("settings.taskInsertPosition.title"),
+                    ],
+                  ].map(([key, label]) => (
+                    <div key={key} className="ll-settings-row">
+                      <span>{label}</span>
+                      {skeletonSelect}
+                    </div>
+                  ))
                 )}
               </div>
-            </SettingsSection>
+              <SettingsSwitchRow
+                name="autoSort"
+                title={t("settings.autoSort.title")}
+                description={t("settings.autoSort.enable")}
+                checked={settings?.autoSort ?? true}
+                disabled={actionsDisabled}
+                onChange={handleAutoSortChange}
+              />
+              {supportsHaptics() ? (
+                <SettingsSwitchRow
+                  name="hapticsEnabled"
+                  title={t("settings.haptics.title")}
+                  description={t("settings.haptics.enable")}
+                  checked={settings?.hapticsEnabled ?? false}
+                  disabled={actionsDisabled}
+                  onChange={handleHapticsChange}
+                />
+              ) : null}
+              <SettingsSwitchRow
+                name="notifySharedListUpdates"
+                title={t("settings.notifications.title")}
+                description={t("settings.notifications.enable")}
+                checked={settings?.notifySharedListUpdates ?? false}
+                disabled={notificationsDisabled}
+                onChange={(enabled) =>
+                  void handleNotificationsChange(
+                    "notifySharedListUpdates",
+                    enabled,
+                  )
+                }
+              />
+              <SettingsSwitchRow
+                name="notifyReminders"
+                title={t("settings.reminderNotifications.title")}
+                description={t("settings.reminderNotifications.enable")}
+                checked={settings?.notifyReminders ?? false}
+                disabled={notificationsDisabled}
+                onChange={(enabled) =>
+                  void handleNotificationsChange("notifyReminders", enabled)
+                }
+              />
+              {!isOnline && <ConnectionRequiredNote />}
+            </fieldset>
+          </SettingsSection>
+        ) : null}
 
-            <SettingsSection>
-              <div className="ll-flex ll-flex-col">
-                <h2 className="ll-settings-heading">
-                  {t("settings.actions.title")}
-                </h2>
-                <div className="ll-flex ll-flex-col">
-                  <button
-                    type="button"
-                    onClick={() => void handleSignOutRequest()}
-                    disabled={actionsDisabled || checkingPendingWrites}
-                    className="ll-settings-row"
-                  >
-                    {signOutLabel}
-                  </button>
+        <SettingsSection>
+          <div className="ll-flex ll-flex-col">
+            <h2 className="ll-settings-heading">{t("settings.legal.title")}</h2>
+            {(["openSource", "bundledAssets"] as const).map((key, index) => (
+              <Fragment key={key}>
+                {index > 0 ? (
                   <div className="ll-border-t ll-border-gray-300 ll-dark-border-gray-700" />
-                  <button
-                    type="button"
-                    onClick={() => setShowDeleteConfirm(true)}
-                    disabled={actionsDisabled || !isOnline}
-                    className="ll-settings-row ll-settings-row-danger"
-                  >
-                    {deleteAccountLabel}
-                  </button>
-                  {!isOnline && <ConnectionRequiredNote />}
-                </div>
-              </div>
-            </SettingsSection>
-          </>
-        )}
+                ) : null}
+                <SettingsNavRow
+                  onClick={onOpenLicenses}
+                  disabled={!onOpenLicenses}
+                >
+                  {t(`settings.licenses.${key}`)}
+                </SettingsNavRow>
+              </Fragment>
+            ))}
+          </div>
+        </SettingsSection>
+
+        <SettingsSection>
+          <div className="ll-flex ll-flex-col">
+            <h2 className="ll-settings-heading">
+              {t("settings.actions.title")}
+            </h2>
+            <div className="ll-flex ll-flex-col">
+              <button
+                type="button"
+                onClick={() => void handleSignOutRequest()}
+                disabled={actionsDisabled || checkingPendingWrites}
+                className="ll-settings-row"
+              >
+                {signOutLabel}
+              </button>
+              <div className="ll-border-t ll-border-gray-300 ll-dark-border-gray-700" />
+              <button
+                type="button"
+                onClick={() => setShowDeleteConfirm(true)}
+                disabled={actionsDisabled || !isOnline}
+                className="ll-settings-row ll-settings-row-danger"
+              >
+                {deleteAccountLabel}
+              </button>
+              {!isOnline && <ConnectionRequiredNote />}
+            </div>
+          </div>
+        </SettingsSection>
 
         <ConfirmDialog
           isOpen={showSignOutConfirm}

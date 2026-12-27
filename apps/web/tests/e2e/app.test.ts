@@ -4,6 +4,7 @@ import {
   PASSWORD,
   addTask,
   button,
+  createAccountWithoutData,
   createText,
   eventually,
   expectTasks,
@@ -355,11 +356,17 @@ it("退会するとサーバーのデータが消え、ログインできなく�
   );
   await openView(page, "settings.title");
   await button(page, t("settings.danger.deleteAccount")).click();
-  await page.locator("#delete-password").fill(PASSWORD);
+  const confirmDelete = page
+    .getByRole("dialog")
+    .getByRole("button", { name: t("auth.button.delete"), exact: true });
+  await page.locator("#delete-password").fill("wrong-password");
+  await confirmDelete.click();
   await page
     .getByRole("dialog")
-    .getByRole("button", { name: t("auth.button.delete"), exact: true })
-    .click();
+    .getByText(t("auth.error.invalidCredential"))
+    .waitFor();
+  await page.locator("#delete-password").fill(PASSWORD);
+  await confirmDelete.click();
   await waitForSignedOut(page);
   assert.equal(
     JSON.stringify(await readServer("taskLists")).includes(
@@ -370,6 +377,20 @@ it("退会するとサーバーのデータが消え、ログインできなく�
   await page.goto("/login/");
   await signIn(page, email, PASSWORD);
   await page.getByRole("alert").first().waitFor();
+});
+
+it("初期データがないアカウントでも、ログインすると作成した初期リストを開く", async () => {
+  const email = await createAccountWithoutData("heal");
+  const page = await openPage("/login/", {
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  await signIn(page, email, PASSWORD);
+  await page.waitForURL("**/app/**");
+  await button(page, t("common.back")).waitFor();
+  await addTask(page, "牛乳");
+  await expectTasks(page, ["牛乳"]);
 });
 
 it("スマートフォンの幅で、一覧と詳細を行き来できる", async () => {

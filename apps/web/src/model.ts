@@ -499,6 +499,19 @@ export function resolveTaskSheetInput(
   };
 }
 
+export const REMINDER_TEXT_MAX_LENGTH = 200;
+
+export const truncateReminderText = (text: string) =>
+  text.slice(0, REMINDER_TEXT_MAX_LENGTH).replace(/[\uD800-\uDBFF]$/, "");
+
+export const getChangedTaskFields = (
+  previous: Pick<Task, "text" | "date" | "pinned">,
+  next: Pick<Task, "text" | "date" | "pinned">,
+): string[] =>
+  (["text", "date", "pinned"] as const).filter(
+    (field) => previous[field] !== next[field],
+  );
+
 export function resolveTaskInput(
   text: string,
   language: Language,

@@ -28,6 +28,7 @@ import {
   formatDate,
   getAutoSortedTasks,
   getDisplayOrderedTaskArray,
+  getChangedTaskFields,
   hasTaskContent,
   holdTaskPositions,
   normalizeLanguage,
@@ -82,7 +83,6 @@ import {
   TaskStateNotice,
 } from "./ui";
 import {
-  REMINDER_TEXT_MAX_LENGTH,
   ReminderSheetContent,
   ReminderBell,
   useTaskReminder,
@@ -1145,6 +1145,11 @@ function TaskListCardComponent({
         normalizeLanguage(i18n.language),
         task,
       );
+      const changedFields = getChangedTaskFields(task, resolved);
+      if (changedFields.length === 0) {
+        setEditingTaskId(null);
+        return;
+      }
       void runTaskMutation({
         buildNextTasks: (currentTasks) =>
           currentTasks.map((currentTask) =>
@@ -1168,9 +1173,7 @@ function TaskListCardComponent({
           ),
         onSuccess: () => {
           setEditingTaskId((current) => (current === task.id ? null : current));
-          const fields = ["text", "date"];
-          if (resolved.pinnedChanged) fields.push("pinned");
-          logAppEvent("task_update", { fields: fields.join(",") });
+          logAppEvent("task_update", { fields: changedFields.join(",") });
         },
         onError: showTaskError,
       });
@@ -1912,7 +1915,7 @@ export function TaskSheetContent({
                 disabled={submitting}
                 onClick={() =>
                   onAddReminder({
-                    text: text.trim().slice(0, REMINDER_TEXT_MAX_LENGTH),
+                    text: text.trim(),
                     date: date ? formatDate(date) : "",
                   })
                 }

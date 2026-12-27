@@ -115,6 +115,7 @@ type StartupLiveSource = "settings" | "taskListOrder" | "taskLists";
 type SettingsState = Pick<AppState, "settings" | "settingsStatus">;
 
 type SettingsContextValue = SettingsState & {
+  isCreatingInitialData: boolean;
   setOptimisticAutoSort: (autoSort: boolean) => void;
 };
 
@@ -414,6 +415,7 @@ export function AppStateProvider({
       ? { settings: startupSnapshot.settings, settingsStatus: "ready" }
       : initialSettingsState,
   );
+  const [isCreatingInitialData, setIsCreatingInitialData] = useState(false);
   const optimisticAutoSortRef = useRef<boolean | null>(null);
   const [taskListsState, dispatchTaskLists] = useReducer(
     taskListsReducer,
@@ -461,6 +463,7 @@ export function AppStateProvider({
 
   useEffect(() => {
     optimisticAutoSortRef.current = null;
+    setIsCreatingInitialData(false);
     if (!loadAppData || !activeUid) {
       setSettingsState(initialSettingsState);
       return;
@@ -477,6 +480,7 @@ export function AppStateProvider({
         : { settings: current.settings, settingsStatus: "loading" },
     );
 
+    let disposed = false;
     let settingsExisted = false;
     let failed = false;
     const listener = listenWithRetry({
@@ -534,12 +538,17 @@ export function AppStateProvider({
                 !snapshot.exists() &&
                 getAuthInstance().currentUser?.uid === activeUid
               ) {
+                setIsCreatingInitialData(true);
                 void ensureInitialUserData(
                   activeUid,
                   normalizeLanguage(i18next.language),
-                ).catch((error: unknown) => {
-                  logException("initial_user_data", error);
-                });
+                )
+                  .catch((error: unknown) => {
+                    logException("initial_user_data", error);
+                  })
+                  .finally(() => {
+                    if (!disposed) setIsCreatingInitialData(false);
+                  });
               }
             } catch (error) {
               reportError("settings_decode", error);
@@ -552,7 +561,10 @@ export function AppStateProvider({
           onError,
         ),
     });
-    return listener.dispose;
+    return () => {
+      disposed = true;
+      listener.dispose();
+    };
   }, [activeUid, loadAppData, markStartupLive, startupSnapshot]);
 
   useEffect(() => {
@@ -831,8 +843,8 @@ export function AppStateProvider({
   );
 
   const settingsContextValue = useMemo<SettingsContextValue>(
-    () => ({ ...settingsState, setOptimisticAutoSort }),
-    [settingsState, setOptimisticAutoSort],
+    () => ({ ...settingsState, isCreatingInitialData, setOptimisticAutoSort }),
+    [settingsState, isCreatingInitialData, setOptimisticAutoSort],
   );
 
   useEffect(() => {

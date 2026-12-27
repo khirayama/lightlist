@@ -21,7 +21,7 @@
 
 - LP は `html/index.html` + `src/lp.ts`（React / Firebase / i18next に依存しない）。法的ページは `html/legal/index.html` を唯一のテンプレートとし、`scripts/pages.ts` の `staticPages` plugin が LP・使い方・法的ページを言語別に書き出す（文言は `shared/locales/locales.json` を直接読む）。
 - 言語正規化は `model.ts` / `lp.ts` / `public/theme.js` に意図的に複製しているため、変えるときは 3 つを揃える。
-- 生成物（`src/locales/*.json`・`src/english-date-patterns.json`・`public/licenses/licenses.json`）は `scripts/prepare.ts` が dev / build / `npm run lint` の開始時に生成する。commit・手編集しない（Prettier は `.gitignore` で除外される）。英語相対日付の parser は `english-date-patterns.json` を静的に読み、UI 翻訳の dynamic import に依存させない。
+- 生成物（`src/locales/*.json`・`src/english-date-patterns.json`・`public/licenses/licenses.json`）は `scripts/prepare.ts` が dev / build / `npm run lint` の開始時に生成する（`npm test` は `--locales-only` で文言だけ）。ライセンスは入力が生成済みの JSON より新しいときだけ作り直す。アプリ用の文言からは `pushNotifications` / `pages.index` / `pages.docs` を除くため、アプリのコードでこれらの key を使わない。commit・手編集しない（Prettier は `.gitignore` で除外される）。英語相対日付の parser は `english-date-patterns.json` を静的に読み、UI 翻訳の dynamic import に依存させない。
 - `scripts/*.ts` は Node.js の型 strip でそのまま実行し、`vite.config.ts` からは `.ts` 拡張子付きで import する。
 - Worker は `worker/index.ts` 1 本で `/mcp` の中継だけを担う（`assets.run_worker_first` は `/mcp` のみ）。Cloudflare Pages へ戻さない（理由は `docs/deployment.md`）。
 - env は `.env.development.local` / `.env.production.local` だけにし、`.env.local` は置かない（production mode も読むため dev の値が本番 build に混入する）。ドメイン・URL などの固定値は env にしない。

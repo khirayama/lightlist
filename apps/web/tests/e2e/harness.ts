@@ -13,8 +13,12 @@ import type {
 } from "playwright-core";
 import { readLocales } from "../unit/load.ts";
 
-const { LIGHTLIST_E2E_URL, LIGHTLIST_E2E_PROXY_PORT, FIRESTORE_EMULATOR_HOST } =
-  process.env;
+const {
+  LIGHTLIST_E2E_URL,
+  LIGHTLIST_E2E_PROXY_PORT,
+  FIREBASE_AUTH_EMULATOR_HOST,
+  FIRESTORE_EMULATOR_HOST,
+} = process.env;
 assert.ok(LIGHTLIST_E2E_URL, "`just web e2e` で実行してください");
 export const BASE_URL = LIGHTLIST_E2E_URL;
 export const PASSWORD = "e2e-Passw0rd!";
@@ -142,6 +146,21 @@ export const openSignedUp = async (
   const page = await openPage("/login/", options);
   await signUp(page, email);
   return { page, email };
+};
+
+// 初期データの作成に失敗したままのアカウントを作る
+export const createAccountWithoutData = async (name: string) => {
+  const email = createEmail(name);
+  const response = await fetch(
+    `http://${FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=e2e`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email, password: PASSWORD }),
+    },
+  );
+  assert.equal(response.status, 200);
+  return email;
 };
 
 export const taskInput = (page: Page) =>

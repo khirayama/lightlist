@@ -226,6 +226,10 @@ private fun validateConfirmPasswordField(
     }
 }
 
+fun validateNewPassword(translations: Translations, password: String, confirmPassword: String): String? =
+    validatePasswordField(translations, password, requireLength = true)
+        ?: validateConfirmPasswordField(translations, password, confirmPassword)
+
 var authScreenLanguage: String? = null
 
 @Composable

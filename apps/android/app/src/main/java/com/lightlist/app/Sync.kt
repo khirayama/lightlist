@@ -9,7 +9,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.google.firebase.Firebase
 import com.google.firebase.analytics.FirebaseAnalytics
+import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuthException
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
@@ -230,6 +232,13 @@ suspend fun <T> withAuthLanguage(language: String, block: suspend () -> T): T {
     } finally {
         if (previousLanguageCode == null) auth.useAppLanguage() else auth.setLanguageCode(previousLanguageCode)
     }
+}
+
+suspend fun reauthenticateCurrentUser(password: String): FirebaseUser {
+    val user = Firebase.auth.currentUser ?: throw IllegalStateException("Missing user")
+    val email = user.email ?: throw IllegalStateException("Missing email")
+    user.reauthenticate(EmailAuthProvider.getCredential(email, password)).await()
+    return user
 }
 
 suspend fun sendPasswordResetEmail(email: String, language: String) {

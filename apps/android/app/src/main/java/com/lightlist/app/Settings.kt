@@ -66,7 +66,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation.NavController
 import com.google.firebase.Firebase
-import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Source
@@ -713,6 +712,8 @@ fun SettingsView(
     var showBundledLicensesSheet by remember { mutableStateOf(false) }
     var showApiTokensDialog by remember { mutableStateOf(false) }
     var newEmail by remember { mutableStateOf("") }
+    var emailChangePassword by remember { mutableStateOf("") }
+    var showPasswordChangeForm by remember { mutableStateOf(false) }
     var emailChangeError by remember { mutableStateOf<String?>(null) }
     var emailChangeSuccess by remember { mutableStateOf(false) }
     var isChangingEmail by remember { mutableStateOf(false) }
@@ -833,12 +834,13 @@ fun SettingsView(
     fun closeEmailChange() {
         showEmailChangeDialog = false
         newEmail = ""
+        emailChangePassword = ""
         emailChangeError = null
         emailChangeSuccess = false
     }
 
     fun submitEmailChange() {
-        if (isChangingEmail || !isOnline || newEmail.isBlank()) return
+        if (isChangingEmail || !isOnline || newEmail.isBlank() || emailChangePassword.isEmpty()) return
         val trimmedEmail = newEmail.trim()
         emailChangeError = validateEmailField(t, trimmedEmail, rejectBlockedDomain = true)
         if (emailChangeError != null) return
@@ -846,11 +848,12 @@ fun SettingsView(
         isChangingEmail = true
         scope.launch {
             try {
-                val user = Firebase.auth.currentUser ?: return@launch
+                val user = reauthenticateCurrentUser(emailChangePassword)
                 withAuthLanguage(uiState.language) { user.verifyBeforeUpdateEmail(trimmedEmail).await() }
                 logAppEvent("email_change_requested")
                 emailChangeSuccess = true
                 newEmail = ""
+                emailChangePassword = ""
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -922,14 +925,20 @@ fun SettingsView(
                                         enabled = !isChangingEmail,
                                         keyboardOptions = KeyboardOptions(
                                             keyboardType = KeyboardType.Email,
-                                            imeAction = ImeAction.Done
+                                            imeAction = ImeAction.Next
                                         ),
-                                        keyboardActions = KeyboardActions(onDone = { submitEmailChange() }),
                                         modifier = Modifier.semantics {
                                             contentType = ContentType.NewUsername + ContentType.EmailAddress
                                         }
                                     )
                                 }
+                                SettingsPasswordField(
+                                    label = t.t("settings.passwordChange.currentPasswordLabel"),
+                                    value = emailChangePassword,
+                                    onValueChange = { emailChangePassword = it },
+                                    enabled = !isChangingEmail,
+                                    onDone = { submitEmailChange() }
+                                )
                                 Row(
                                     modifier = Modifier.align(Alignment.End),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -943,10 +952,18 @@ fun SettingsView(
                                     AppButton(
                                         if (isChangingEmail) t.t("settings.emailChange.submitting") else t.t("settings.emailChange.submitButton"),
                                         onClick = { submitEmailChange() },
-                                        enabled = !isChangingEmail && newEmail.isNotBlank() && isOnline
+                                        enabled = !isChangingEmail && newEmail.isNotBlank() && emailChangePassword.isNotEmpty() && isOnline
                                     )
                                 }
                             }
+                        }
+                    }
+                    SettingsDivider()
+                    if (showPasswordChangeForm) {
+                        PasswordChangeForm(isOnline = isOnline, onClose = { showPasswordChangeForm = false })
+                    } else {
+                        SettingsNavigationRow(label = t.t("settings.passwordChange.title"), enabled = isOnline) {
+                            showPasswordChangeForm = true
                         }
                     }
                     SettingsDivider()
@@ -955,17 +972,18 @@ fun SettingsView(
                     }
                 }
                 if (uiState.hasValues) {
-                    SettingsSectionCard(title = t.t("settings.preferences.title")) {
-                        SettingsSelectRow(
-                            label = t.t("settings.language.title"),
-                            value = supportedLanguages.firstOrNull { it.first == uiState.language }?.second ?: uiState.language
-                        ) { showLanguageDialog = true }
-                        SettingsDivider()
+                    SettingsSectionCard(title = t.t("settings.display.title")) {
                         SettingsSelectRow(
                             t.t("settings.theme.title"),
                             t.t("settings.theme.${uiState.theme}")
                         ) { showThemeDialog = true }
                         SettingsDivider()
+                        SettingsSelectRow(
+                            label = t.t("settings.language.title"),
+                            value = supportedLanguages.firstOrNull { it.first == uiState.language }?.second ?: uiState.language
+                        ) { showLanguageDialog = true }
+                    }
+                    SettingsSectionCard(title = t.t("settings.behavior.title")) {
                         SettingsSelectRow(
                             t.t("settings.startupView.title"),
                             t.t("settings.startupView.${uiState.startupView}")
@@ -1102,9 +1120,7 @@ fun SettingsView(
             deleteError = null
             accountDeletionScope.launch {
                 try {
-                    val user = Firebase.auth.currentUser ?: throw IllegalStateException("Missing user")
-                    val email = user.email ?: throw IllegalStateException("Missing email")
-                    user.reauthenticate(EmailAuthProvider.getCredential(email, password)).await()
+                    val user = reauthenticateCurrentUser(password)
                     val uid = user.uid
                     val db = Firebase.firestore
                     val ownMemberKey = memberKey(uid)
@@ -1306,5 +1322,125 @@ fun SettingsView(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PasswordChangeForm(isOnline: Boolean, onClose: () -> Unit) {
+    val t = LocalTranslations.current
+    val scope = rememberCoroutineScope()
+    var currentPassword by remember { mutableStateOf("") }
+    var newPassword by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var isChanged by remember { mutableStateOf(false) }
+    var isSubmitting by remember { mutableStateOf(false) }
+    val canSubmit = currentPassword.isNotEmpty() && newPassword.isNotEmpty() && confirmPassword.isNotEmpty() &&
+        !isSubmitting && isOnline
+
+    fun submit() {
+        if (!canSubmit) return
+        error = validateNewPassword(t, newPassword, confirmPassword)
+        if (error != null) return
+        isSubmitting = true
+        scope.launch {
+            try {
+                reauthenticateCurrentUser(currentPassword).updatePassword(newPassword).await()
+                logAppEvent("password_changed")
+                isChanged = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = resolveAuthErrorMessage(t, e)
+            } finally {
+                isSubmitting = false
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (isChanged) {
+            AppAlert(t.t("settings.passwordChange.successMessage"), isError = false)
+            AppButton(
+                t.t("common.close"),
+                onClick = onClose,
+                style = AppButtonStyle.Ghost,
+                modifier = Modifier.align(Alignment.CenterHorizontally)
+            )
+            return@Column
+        }
+        Text(
+            t.t("settings.passwordChange.description"),
+            style = AppCaptionRegularTextStyle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        error?.let { AppAlert(it, isError = true) }
+        SettingsPasswordField(
+            label = t.t("settings.passwordChange.currentPasswordLabel"),
+            value = currentPassword,
+            onValueChange = { currentPassword = it },
+            enabled = !isSubmitting
+        )
+        SettingsPasswordField(
+            label = t.t("settings.passwordChange.newPasswordLabel"),
+            value = newPassword,
+            onValueChange = { newPassword = it },
+            enabled = !isSubmitting,
+            isNewPassword = true
+        )
+        SettingsPasswordField(
+            label = t.t("settings.passwordChange.confirmPasswordLabel"),
+            value = confirmPassword,
+            onValueChange = { confirmPassword = it },
+            enabled = !isSubmitting,
+            isNewPassword = true,
+            onDone = { submit() }
+        )
+        Row(
+            modifier = Modifier.align(Alignment.End),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            AppButton(
+                t.t("common.cancel"),
+                onClick = onClose,
+                style = AppButtonStyle.Secondary,
+                enabled = !isSubmitting
+            )
+            AppButton(
+                t.t(if (isSubmitting) "settings.passwordChange.submitting" else "settings.passwordChange.submitButton"),
+                onClick = { submit() },
+                enabled = canSubmit
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsPasswordField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    enabled: Boolean,
+    isNewPassword: Boolean = false,
+    onDone: (() -> Unit)? = null
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        AppFieldLabel(label)
+        AppTextField(
+            value = value,
+            onValueChange = onValueChange,
+            placeholder = "",
+            contentDescription = label,
+            enabled = enabled,
+            password = true,
+            keyboardOptions = KeyboardOptions(imeAction = if (onDone == null) ImeAction.Next else ImeAction.Done),
+            keyboardActions = if (onDone == null) KeyboardActions.Default else KeyboardActions(onDone = { onDone() }),
+            modifier = Modifier.semantics {
+                contentType = if (isNewPassword) ContentType.NewPassword else ContentType.Password
+            }
+        )
     }
 }

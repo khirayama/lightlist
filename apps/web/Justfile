@@ -11,6 +11,9 @@ dev:
   {{node}} npm run dev &
   wait $!
 
+setup:
+  {{node}} npm ci
+
 format:
   {{node}} npm run format
 

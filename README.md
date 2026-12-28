@@ -21,8 +21,8 @@
 ## セットアップ
 
 ```bash
-cd apps/web && npm ci
-cp .env.production.sample .env.development.local  # lightlist-dev の値に書き換える
+just setup            # Web と Functions の依存を lockfile どおりに npm ci
+cd apps/web && cp .env.production.sample .env.development.local  # lightlist-dev の値に書き換える
 ```
 
 Web の env は Firebase の Web アプリ設定（`VITE_FIREBASE_*`）と Web Push の `VITE_FIREBASE_VAPID_KEY` だけ。dev は `.env.development.local`、本番は `.env.production.local` に置く。

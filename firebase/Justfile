@@ -14,8 +14,14 @@ dev:
   {{node}} firebase emulators:start --only functions --project lightlist-dev &
   wait
 
+setup:
+  {{node}} npm --prefix functions ci
+  {{billing_node}} npm --prefix functions-billing ci
+
 build: _build-functions
   {{billing_node}} npm --prefix functions-billing run build
+
+check: build
 
 [private]
 _build-functions:

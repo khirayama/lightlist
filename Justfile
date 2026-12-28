@@ -8,6 +8,10 @@ mod firebase
 default:
   @just --list --list-submodules
 
+setup:
+  just web setup
+  just firebase setup
+
 dev:
   #!/usr/bin/env zsh
   set -eu
@@ -20,7 +24,7 @@ dev:
 
 check:
   just web check
-  just firebase build
+  just firebase check
   just ios check
   just android check
 

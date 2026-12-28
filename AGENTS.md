@@ -97,10 +97,11 @@ Web（`apps/web/src/`）をアプリ仕様の正とし、iOS / Android は同じ
 | recipe | web | ios | android | firebase |
 | --- | --- | --- | --- | --- |
 | 起動（既定） | `dev`（Vite dev server） | `run [端末]`（build → simulator へインストール・起動） | `run` / `run-clean`（build → 接続端末へインストール・起動） | `dev`（`tsc --watch` + MCP の Functions emulator） |
+| 依存の導入 | `setup`（npm ci） | — | — | `setup`（両 codebase の npm ci） |
 | 整形 | `format` | `format` | — | — |
 | 静的検査 | `lint`（前処理 + eslint / tsc / knip） | `lint`（swift-format `--strict`） | `lint`（`lintDebug`） | — |
 | ビルド | `build`（production） | `build` / `build-release`（simulator） | `build` / `build-release`（内部確認用 APK） | `build`（両 codebase） |
-| ローカル検証 | `check` = `lint` + `build` | `check` = `lint` + `build` + `build-release` | `check` = `lint` + `build` | `build` |
+| ローカル検証 | `check` = `lint` + `build` | `check` = `lint` + `build` + `build-release` | `check` = `lint` + `build` | `check` = `build` |
 | 自動テスト | `test` = `unit` + `e2e` | `test`（専用 simulator） | `test`（専用 emulator） | `test`（Rules + Functions） |
 | 提出物の作成と検証 | — | `archive`（IPA）→ `verify` | `bundle`（AAB）→ `verify` | — |
 | 配信 | `deploy`（`cf deploy`） | `upload`（App Store Connect） | `upload [track] [status]`（Play） | `deploy [dev\|prod]`、`deploy-billing` |
@@ -111,6 +112,7 @@ Web（`apps/web/src/`）をアプリ仕様の正とし、iOS / Android は同じ
 
 | recipe | 内容 |
 | --- | --- |
+| `just setup` | web と firebase の `setup` |
 | `just dev` | dev へ Firebase を配信した後、`just firebase dev` と `just web dev` を同時に起動 |
 | `just check` / `just test` / `just audit` | 全 module の `check` / `test` / `audit` |
 | `just release [track]` | 事前チェック（各 `preflight`）・依存監査・自動テスト → iOS / Android の版数 +1 → 全成果物の作成と検証 → Firebase dev → prod → Web → `/mcp` の 401 確認 → iOS は TestFlight のグループへ配布（外部グループは Beta App Review へ提出）、Android は Play の closed testing（既定 track `alpha`）へ公開。App Store 審査提出と Play の production 公開は含まない（`docs/deployment.md`） |
@@ -123,4 +125,4 @@ Web（`apps/web/src/`）をアプリ仕様の正とし、iOS / Android は同じ
 
 1. 無駄な変数・関数・分割がないか見直す。
 2. `docs/` と、恒久的な知見があれば `AGENTS.md` を更新する。
-3. 変更した module ごとに検証する（ビルドは重いので 1 つずつ実行する）: `just web format && just web check`、`just ios format && just ios check`、`just android check`、`just firebase build`。挙動を変えたら同じ module の `just <module> test` も実行する。
+3. 変更した module ごとに検証する（ビルドは重いので 1 つずつ実行する）: `just web format && just web check`、`just ios format && just ios check`、`just android check`、`just firebase check`。挙動を変えたら同じ module の `just <module> test` も実行する。

@@ -8,7 +8,7 @@
 | 通知 Functions | `firebase/functions/.node-version` の 22.23.5 | 12.2.2 |
 | 課金停止 Functions | `firebase/functions-billing/.node-version` の 22.23.5 | 12.2.2 |
 
-各ディレクトリで Node.js を切り替えてから `npm ci` を実行する。fnm を使う場合は `fnm use --install-if-missing` で `.node-version` を適用し、必要なら選択した Node.js に `npm install --global npm@12.2.2` で npm を導入する。
+依存はリポジトリルートの `just setup` で入れる（fnm があれば各ディレクトリの Node.js で `npm ci` を実行する）。個別に入れるときは、各ディレクトリで Node.js を切り替えてから `npm ci` を実行する。fnm を使う場合は `fnm use --install-if-missing` で `.node-version` を適用し、必要なら選択した Node.js に `npm install --global npm@12.2.2` で npm を導入する。
 
 `devEngines` は `npm install` / `npm ci` / `npm run` の実行前に Node.js と npm を検証する。Web は Node.js `^24.22.3 || >=26.0.0`、Functions は major の `22` だけを指定し（Cloud Build の Node.js 22 の patch 版は選べず、ローカルより古いことがあるため。2026-11 に 22.23.4 で `EBADDEVENGINES` になった）、npm は 12.2.2 に固定する。Functions の配信 runtime は Node.js 22 とし、Cloud Build にも `engines.npm` で npm 12.2.2 を指定する。
 
@@ -33,7 +33,7 @@ Web の dev server（`just web dev`。`just dev` からも起動される）は�
 | `just web check` | locale・license 生成、lint、アプリ・Vite 設定の型チェック、未使用コード、production build |
 | `just ios check` | swift-format lint、simulator 向け Debug / Release build |
 | `just android check` | Android lint、debug APK build |
-| `just firebase build` | 通知 Functions と課金停止 Functions の TypeScript build |
+| `just firebase check` | 通知 Functions と課金停止 Functions の TypeScript build |
 | `just check` | 上の 4 つを順に実行 |
 | `just test` | 全モジュールの自動テスト（[testing.md](./testing.md)）。個別には `just web test` など |
 | `just web audit` / `just firebase audit` | Web（開発用依存を含む）と両 Functions の npm 監査 |

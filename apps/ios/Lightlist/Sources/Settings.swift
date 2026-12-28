@@ -116,6 +116,14 @@ struct SettingsView: View {
     @State private var showLicenses = false
     @State private var showApiTokens = false
     @State private var newEmail = ""
+    @State private var emailChangePassword = ""
+    @State private var showPasswordChangeForm = false
+    @State private var currentPassword = ""
+    @State private var newPassword = ""
+    @State private var confirmPassword = ""
+    @State private var passwordChangeError: String? = nil
+    @State private var passwordChangeSuccess = false
+    @State private var isChangingPassword = false
     @State private var emailChangeError: String? = nil
     @State private var emailChangeSuccess = false
     @State private var isChangingEmail = false
@@ -212,20 +220,22 @@ struct SettingsView: View {
                             ConnectionRequiredNote()
                         }
                     }
+                    if showPasswordChangeForm {
+                        passwordChangeForm
+                    } else {
+                        navigationRow(
+                            label: translations.t("settings.passwordChange.title"),
+                            disabled: actionsDisabled || !networkStatus.isOnline
+                        ) {
+                            showPasswordChangeForm = true
+                        }
+                    }
                     navigationRow(label: translations.t("settings.apiTokens.title"), disabled: actionsDisabled) {
                         showApiTokens = true
                     }
                 }
                 if let settings = viewModel.settings {
-                    SettingsSection(title: translations.t("settings.preferences.title")) {
-                        selectRow(
-                            label: translations.t("settings.language.title"),
-                            value: settings.language,
-                            options: supportedLanguages.map { ($0.code, $0.name) }
-                        ) { language in
-                            logAppEvent("settings_language_change", ["language": language])
-                            viewModel.updateSettings(["language": language])
-                        }
+                    SettingsSection(title: translations.t("settings.display.title")) {
                         selectRow(
                             label: translations.t("settings.theme.title"),
                             value: settings.theme,
@@ -238,6 +248,16 @@ struct SettingsView: View {
                             logAppEvent("settings_theme_change", ["theme": theme])
                             viewModel.updateSettings(["theme": theme])
                         }
+                        selectRow(
+                            label: translations.t("settings.language.title"),
+                            value: settings.language,
+                            options: supportedLanguages.map { ($0.code, $0.name) }
+                        ) { language in
+                            logAppEvent("settings_language_change", ["language": language])
+                            viewModel.updateSettings(["language": language])
+                        }
+                    }
+                    SettingsSection(title: translations.t("settings.behavior.title")) {
                         selectRow(
                             label: translations.t("settings.startupView.title"),
                             value: normalizedStartupView(settings.startupView),
@@ -466,6 +486,12 @@ struct SettingsView: View {
                     .disabled(isChangingEmail)
                     .appField()
                 }
+                passwordField(
+                    labelKey: "settings.passwordChange.currentPasswordLabel",
+                    text: $emailChangePassword,
+                    contentType: .password,
+                    disabled: isChangingEmail
+                )
                 HStack(spacing: 8) {
                     Spacer(minLength: 0)
                     Button(translations.t("common.cancel")) { closeEmailChangeForm() }
@@ -480,12 +506,82 @@ struct SettingsView: View {
                     .buttonStyle(AppButtonStyle(variant: .primary))
                     .disabled(
                         isChangingEmail || newEmail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            || emailChangePassword.isEmpty || !networkStatus.isOnline
+                    )
+                }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var passwordChangeForm: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if passwordChangeSuccess {
+                AppAlert(message: translations.t("settings.passwordChange.successMessage"), variant: .success)
+                Button(translations.t("common.close")) { closePasswordChangeForm() }
+                    .buttonStyle(AppButtonStyle(variant: .ghost))
+                    .frame(maxWidth: .infinity)
+            } else {
+                Text(translations.t("settings.passwordChange.description"))
+                    .font(AppTypography.caption)
+                    .foregroundStyle(AppPalette.mutedText)
+                if let passwordChangeError {
+                    AppAlert(message: passwordChangeError)
+                }
+                passwordField(
+                    labelKey: "settings.passwordChange.currentPasswordLabel",
+                    text: $currentPassword,
+                    contentType: .password,
+                    disabled: isChangingPassword
+                )
+                passwordField(
+                    labelKey: "settings.passwordChange.newPasswordLabel",
+                    text: $newPassword,
+                    contentType: .newPassword,
+                    disabled: isChangingPassword
+                )
+                passwordField(
+                    labelKey: "settings.passwordChange.confirmPasswordLabel",
+                    text: $confirmPassword,
+                    contentType: .newPassword,
+                    disabled: isChangingPassword
+                )
+                HStack(spacing: 8) {
+                    Spacer(minLength: 0)
+                    Button(translations.t("common.cancel")) { closePasswordChangeForm() }
+                        .buttonStyle(AppButtonStyle(variant: .secondary))
+                        .disabled(isChangingPassword)
+                    Button(
+                        translations.t(
+                            isChangingPassword ? "settings.passwordChange.submitting" : "settings.passwordChange.submitButton"
+                        )
+                    ) {
+                        submitPasswordChange()
+                    }
+                    .buttonStyle(AppButtonStyle(variant: .primary))
+                    .disabled(
+                        isChangingPassword || currentPassword.isEmpty || newPassword.isEmpty || confirmPassword.isEmpty
                             || !networkStatus.isOnline
                     )
                 }
             }
         }
         .padding(.vertical, 4)
+    }
+
+    private func passwordField(
+        labelKey: String,
+        text: Binding<String>,
+        contentType: UITextContentType,
+        disabled: Bool
+    ) -> some View {
+        AppFormField(label: translations.t(labelKey)) {
+            SecureField("", text: text)
+                .accessibilityLabel(translations.t(labelKey))
+                .textContentType(contentType)
+                .disabled(disabled)
+                .appField()
+        }
     }
 
     private func requestSignOut() {
@@ -501,6 +597,7 @@ struct SettingsView: View {
     private func closeEmailChangeForm() {
         showEmailChangeForm = false
         newEmail = ""
+        emailChangePassword = ""
         emailChangeError = nil
         emailChangeSuccess = false
     }
@@ -515,13 +612,51 @@ struct SettingsView: View {
             return
         }
         newEmail = trimmedEmail
-        viewModel.sendEmailChangeVerification(newEmail: trimmedEmail) { error in
-            isChangingEmail = false
-            if let error {
-                emailChangeError = resolveAuthErrorMessage(translations: translations, error: error)
-            } else {
+        Task { @MainActor in
+            defer { isChangingEmail = false }
+            do {
+                try await viewModel.sendEmailChangeVerification(newEmail: trimmedEmail, password: emailChangePassword)
                 logAppEvent("email_change_requested")
+                emailChangePassword = ""
                 emailChangeSuccess = true
+            } catch {
+                emailChangeError = resolveAuthErrorMessage(translations: translations, error: error)
+            }
+        }
+    }
+
+    private func closePasswordChangeForm() {
+        showPasswordChangeForm = false
+        clearPasswordChangeFields()
+        passwordChangeError = nil
+        passwordChangeSuccess = false
+    }
+
+    private func clearPasswordChangeFields() {
+        currentPassword = ""
+        newPassword = ""
+        confirmPassword = ""
+    }
+
+    private func submitPasswordChange() {
+        guard !isChangingPassword else { return }
+        passwordChangeError = nil
+        if newPassword.count < 8 {
+            passwordChangeError = translations.t("auth.validation.password.tooShort")
+        } else if newPassword != confirmPassword {
+            passwordChangeError = translations.t("auth.validation.confirmPassword.notMatch")
+        }
+        guard passwordChangeError == nil else { return }
+        isChangingPassword = true
+        Task { @MainActor in
+            defer { isChangingPassword = false }
+            do {
+                try await viewModel.changePassword(currentPassword: currentPassword, newPassword: newPassword)
+                logAppEvent("password_changed")
+                clearPasswordChangeFields()
+                passwordChangeSuccess = true
+            } catch {
+                passwordChangeError = resolveAuthErrorMessage(translations: translations, error: error)
             }
         }
     }

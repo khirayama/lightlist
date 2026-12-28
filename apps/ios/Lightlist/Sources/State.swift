@@ -417,14 +417,10 @@ final class SettingsViewModel: ObservableObject {
     }
 
     func deleteAccount(password: String, onSuccess: @escaping () -> Void, onError: @escaping (Error) -> Void) {
-        guard let user = Auth.auth().currentUser else { return }
-        let uid = user.uid
+        guard let uid = Auth.auth().currentUser?.uid else { return }
         Task { @MainActor [db] in
             do {
-                guard let email = user.email, !password.isEmpty else {
-                    throw appError()
-                }
-                try await user.reauthenticate(with: EmailAuthProvider.credential(withEmail: email, password: password))
+                let user = try await reauthenticatedUser(password: password)
                 let taskListOrderRef = db.collection("taskListOrder").document(uid)
                 let orderSnapshot = try await taskListOrderRef.getDocument(source: .server)
                 let taskListIds = orderedTaskListIds(from: orderSnapshot.data())
@@ -459,19 +455,24 @@ final class SettingsViewModel: ObservableObject {
         }
     }
 
-    func sendEmailChangeVerification(newEmail: String, completion: @escaping @MainActor (Error?) -> Void) {
-        let auth = Auth.auth()
-        guard let user = auth.currentUser else {
-            completion(appError())
-            return
+    private func reauthenticatedUser(password: String) async throws -> User {
+        guard let user = Auth.auth().currentUser, let email = user.email, !password.isEmpty else {
+            throw appError()
         }
+        try await user.reauthenticate(with: EmailAuthProvider.credential(withEmail: email, password: password))
+        return user
+    }
+
+    func sendEmailChangeVerification(newEmail: String, password: String) async throws {
+        let user = try await reauthenticatedUser(password: password)
+        let auth = Auth.auth()
         let previousLanguageCode = auth.languageCode
         auth.languageCode = normalizeLanguageCode(settings?.language ?? "ja")
-        user.sendEmailVerification(beforeUpdatingEmail: newEmail) { error in
-            Task { @MainActor in
-                auth.languageCode = previousLanguageCode
-                completion(error)
-            }
-        }
+        defer { auth.languageCode = previousLanguageCode }
+        try await user.sendEmailVerification(beforeUpdatingEmail: newEmail)
+    }
+
+    func changePassword(currentPassword: String, newPassword: String) async throws {
+        try await reauthenticatedUser(password: currentPassword).updatePassword(to: newPassword)
     }
 }

@@ -16,11 +16,11 @@
 ## 設定画面
 
 - 3 プラットフォームとも淡いページ背景の上にボーダーレスの面カードを置き、カード内の先頭に muted 色のセクション見出し、行間は hairline divider だけで区切る。枠線・影は付けず、設定行の操作領域は 44pt / 48dp 以上を維持する。
-- セクション順は「アカウント（`settings.userInfo.title`：メール表示・メールアドレス変更・API トークン）→ 表示と動作（`settings.preferences.title`：言語・テーマ・起動画面・追加位置・autoSort・触覚フィードバック・共有リストの更新通知・リマインダー通知）→ 法的情報 → アカウント操作」。
-- 言語・テーマ・起動画面（`settings.startupView.*`）・追加位置は同じ行 + ピッカー / ダイアログ形式で選ぶ。autoSort は本文 `settings.autoSort.title` + muted の説明 `settings.autoSort.enable` + スイッチの行とする。触覚フィードバックは本文 `settings.haptics.title` + muted の説明 `settings.haptics.enable` + スイッチの行とし、既定はオフにする。Web は `navigator.vibrate` を持つ環境だけこの行を表示する。
+- セクション順は「アカウント（`settings.userInfo.title`：メール表示・メールアドレス変更・パスワード変更・API トークン）→ 表示（`settings.display.title`：テーマ・言語）→ 動作（`settings.behavior.title`：起動画面・追加位置・autoSort・触覚フィードバック・共有リストの更新通知・リマインダー通知）→ 法的情報 → アカウント操作」。
+- テーマ・言語・起動画面（`settings.startupView.*`）・追加位置は同じ行 + ピッカー / ダイアログ形式で選ぶ。autoSort は本文 `settings.autoSort.title` + muted の説明 `settings.autoSort.enable` + スイッチの行とする。触覚フィードバックは本文 `settings.haptics.title` + muted の説明 `settings.haptics.enable` + スイッチの行とし、既定はオフにする。Web は `navigator.vibrate` を持つ環境だけこの行を表示する。
 - アカウント操作は塗り・枠線のボタンにせず、他の設定行と同じテキスト行で表す（ログアウト `settings.danger.signOut` は通常の文字色、アカウント削除 `settings.danger.deleteAccount` は error 色）。実行中は `settings.signingOut` / `settings.deletingAccount` を表示する。
 - `settings/{uid}` が存在しない場合も永久に読み込み中にせず、既定値で表示する。
-- 設定を読み込めない場合は先頭に `app.loadError` を表示する。直前まで読み込めていた設定（端末に保存した設定を含む）があれば全項目をそのまま使え、なければ「表示と動作」だけを隠して、アカウント・法的情報・アカウント操作（ログアウトなど）は使えるようにする。
+- 設定を読み込めない場合は先頭に `app.loadError` を表示する。直前まで読み込めていた設定（端末に保存した設定を含む）があれば全項目をそのまま使え、なければ「表示」と「動作」だけを隠して、アカウント・法的情報・アカウント操作（ログアウトなど）は使えるようにする。
 
 ## Web の必須環境変数
 
@@ -73,7 +73,14 @@ Firebase Auth ユーザー作成後、Firestore へ初期データを batch 作�
 
 ## メールアドレス変更（Web / iOS / Android 共通）
 
-- `sendEmailChangeVerification(newEmail)`: 前後の空白を除いたアドレスで `verifyBeforeUpdateEmail()`（iOS `sendEmailVerification(beforeUpdatingEmail:)`）を使う。認証メールの言語は 3 プラットフォームとも現在設定、未取得時は `ja`。送信中だけ Auth の言語を切り替え、完了後に元へ戻す。
+- 新しいアドレスと現在のパスワードを入力し、Firebase Auth の再認証に成功してから確認メールを送る。再認証に失敗したら送信せず、フォームに認証エラーを表示する。
+- `sendEmailChangeVerification(newEmail, password)`: 前後の空白を除いたアドレスで `verifyBeforeUpdateEmail()`（iOS `sendEmailVerification(beforeUpdatingEmail:)`）を使う。認証メールの言語は 3 プラットフォームとも現在設定、未取得時は `ja`。送信中だけ Auth の言語を切り替え、完了後に元へ戻す。
+
+## パスワード変更（Web / iOS / Android 共通）
+
+- 設定画面のフォームで現在のパスワード、新しいパスワード（8 文字以上）、確認を入力する。長さと一致はクライアントで検証し、再認証に成功してから `updatePassword()`（iOS `updatePassword(to:)`）を呼ぶ。
+- 変更すると Firebase Auth が他の端末のセッションを失効させる。他の端末は ID token の更新時（最長 1 時間）にログアウトされ、変更した端末のログインは維持する。
+- 入力したパスワードは保存・ログ出力しない。
 
 ## deep link
 

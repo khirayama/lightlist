@@ -11,7 +11,7 @@ Web / iOS / Android はアプリ内設定画面からライセンス表記へ遷
 ## 手動管理
 
 - 手動管理が必要な同梱資産は `shared/licenses/manual-licenses.json` を正本とする。
-- 現在の対象は `Gen Interface JP` フォントで、SIL Open Font License 1.1 の表記を保持する。
+- 現在の対象は `Gen Interface JP` フォント（SIL Open Font License 1.1）と、Web / Android のアイコンに使う `Material Icons` のパス（Apache License 2.0）。
 - Web / iOS / Android は同じ `manual-licenses.json` を読み、自動収集結果とは別セクションで表示する。
 
 ## 運用

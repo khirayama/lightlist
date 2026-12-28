@@ -187,8 +187,11 @@
       "userInfo": {
         "title": "الحساب"
       },
-      "preferences": {
-        "title": "العرض والسلوك"
+      "display": {
+        "title": "العرض"
+      },
+      "behavior": {
+        "title": "السلوك"
       },
       "theme": {
         "title": "السمة",
@@ -234,6 +237,16 @@
         "submitButton": "إرسال رسالة التحقق",
         "submitting": "جارٍ الإرسال...",
         "successMessage": "تم إرسال رسالة التحقق. انقر على الرابط في عنوان البريد الإلكتروني الجديد لإكمال التغيير."
+      },
+      "passwordChange": {
+        "title": "تغيير كلمة المرور",
+        "description": "سيتم تسجيل خروجك من جميع الأجهزة الأخرى.",
+        "currentPasswordLabel": "كلمة المرور الحالية",
+        "newPasswordLabel": "كلمة المرور الجديدة",
+        "confirmPasswordLabel": "تأكيد كلمة المرور الجديدة",
+        "submitButton": "تغيير",
+        "submitting": "جارٍ التغيير...",
+        "successMessage": "تم تغيير كلمة المرور."
       },
       "legal": {
         "title": "القانونية"
@@ -762,8 +775,11 @@
       "userInfo": {
         "title": "Konto"
       },
-      "preferences": {
-        "title": "Anzeige & Verhalten"
+      "display": {
+        "title": "Anzeige"
+      },
+      "behavior": {
+        "title": "Verhalten"
       },
       "theme": {
         "title": "Design",
@@ -809,6 +825,16 @@
         "submitButton": "Bestätigungs-E-Mail senden",
         "submitting": "Wird gesendet...",
         "successMessage": "Bestätigungs-E-Mail gesendet. Klicke den Link in der neuen E-Mail-Adresse, um die Änderung abzuschließen."
+      },
+      "passwordChange": {
+        "title": "Passwort ändern",
+        "description": "Auf allen anderen Geräten wirst du abgemeldet.",
+        "currentPasswordLabel": "Aktuelles Passwort",
+        "newPasswordLabel": "Neues Passwort",
+        "confirmPasswordLabel": "Neues Passwort bestätigen",
+        "submitButton": "Ändern",
+        "submitting": "Wird geändert...",
+        "successMessage": "Dein Passwort wurde geändert."
       },
       "legal": {
         "title": "Rechtliches"
@@ -1343,8 +1369,11 @@
       "userInfo": {
         "title": "Account"
       },
-      "preferences": {
-        "title": "Display & behavior"
+      "display": {
+        "title": "Display"
+      },
+      "behavior": {
+        "title": "Behavior"
       },
       "theme": {
         "title": "Theme",
@@ -1390,6 +1419,16 @@
         "submitButton": "Send Verification Email",
         "submitting": "Sending...",
         "successMessage": "Verification email sent. Click the link in the new email address to complete the change."
+      },
+      "passwordChange": {
+        "title": "Change Password",
+        "description": "You will be signed out on every other device.",
+        "currentPasswordLabel": "Current password",
+        "newPasswordLabel": "New password",
+        "confirmPasswordLabel": "Confirm new password",
+        "submitButton": "Change",
+        "submitting": "Changing...",
+        "successMessage": "Your password has been changed."
       },
       "legal": {
         "title": "Legal"
@@ -1922,8 +1961,11 @@
       "userInfo": {
         "title": "Cuenta"
       },
-      "preferences": {
-        "title": "Visualización y comportamiento"
+      "display": {
+        "title": "Visualización"
+      },
+      "behavior": {
+        "title": "Comportamiento"
       },
       "theme": {
         "title": "Tema",
@@ -1969,6 +2011,16 @@
         "submitButton": "Enviar correo de verificación",
         "submitting": "Enviando...",
         "successMessage": "Correo de verificación enviado. Haz clic en el enlace del nuevo correo para completar el cambio."
+      },
+      "passwordChange": {
+        "title": "Cambiar contraseña",
+        "description": "Se cerrará la sesión en todos los demás dispositivos.",
+        "currentPasswordLabel": "Contraseña actual",
+        "newPasswordLabel": "Nueva contraseña",
+        "confirmPasswordLabel": "Confirmar nueva contraseña",
+        "submitButton": "Cambiar",
+        "submitting": "Cambiando...",
+        "successMessage": "Se ha cambiado la contraseña."
       },
       "legal": {
         "title": "Información legal"
@@ -2498,8 +2550,11 @@
       "userInfo": {
         "title": "Compte"
       },
-      "preferences": {
-        "title": "Affichage et comportement"
+      "display": {
+        "title": "Affichage"
+      },
+      "behavior": {
+        "title": "Comportement"
       },
       "theme": {
         "title": "Thème",
@@ -2545,6 +2600,16 @@
         "submitButton": "Envoyer l'e-mail de vérification",
         "submitting": "Envoi...",
         "successMessage": "E-mail de vérification envoyé. Cliquez sur le lien dans la nouvelle adresse e-mail pour terminer la modification."
+      },
+      "passwordChange": {
+        "title": "Modifier le mot de passe",
+        "description": "Vous serez déconnecté de tous les autres appareils.",
+        "currentPasswordLabel": "Mot de passe actuel",
+        "newPasswordLabel": "Nouveau mot de passe",
+        "confirmPasswordLabel": "Confirmer le nouveau mot de passe",
+        "submitButton": "Modifier",
+        "submitting": "Modification...",
+        "successMessage": "Votre mot de passe a été modifié."
       },
       "legal": {
         "title": "Mentions légales"
@@ -3061,8 +3126,11 @@
       "userInfo": {
         "title": "खाता"
       },
-      "preferences": {
-        "title": "दृश्य और व्यवहार"
+      "display": {
+        "title": "दृश्य"
+      },
+      "behavior": {
+        "title": "व्यवहार"
       },
       "theme": {
         "title": "थीम",
@@ -3108,6 +3176,16 @@
         "submitButton": "सत्यापन ईमेल भेजें",
         "submitting": "भेजा जा रहा है...",
         "successMessage": "सत्यापन ईमेल भेज दिया गया है। परिवर्तन पूरा करने के लिए नए ईमेल पते में लिंक पर क्लिक करें।"
+      },
+      "passwordChange": {
+        "title": "पासवर्ड बदलें",
+        "description": "बदलने पर आप बाकी सभी डिवाइस से लॉग आउट हो जाएँगे।",
+        "currentPasswordLabel": "मौजूदा पासवर्ड",
+        "newPasswordLabel": "नया पासवर्ड",
+        "confirmPasswordLabel": "नए पासवर्ड की पुष्टि करें",
+        "submitButton": "बदलें",
+        "submitting": "बदला जा रहा है...",
+        "successMessage": "पासवर्ड बदल दिया गया है।"
       },
       "legal": {
         "title": "कानूनी जानकारी"
@@ -3630,8 +3708,11 @@
       "userInfo": {
         "title": "Akun"
       },
-      "preferences": {
-        "title": "Tampilan & perilaku"
+      "display": {
+        "title": "Tampilan"
+      },
+      "behavior": {
+        "title": "Perilaku"
       },
       "theme": {
         "title": "Tema",
@@ -3677,6 +3758,16 @@
         "submitButton": "Kirim email verifikasi",
         "submitting": "Mengirim...",
         "successMessage": "Email verifikasi telah dikirim. Klik tautan pada alamat email baru untuk menyelesaikan perubahan."
+      },
+      "passwordChange": {
+        "title": "Ubah kata sandi",
+        "description": "Anda akan dikeluarkan dari semua perangkat lain.",
+        "currentPasswordLabel": "Kata sandi saat ini",
+        "newPasswordLabel": "Kata sandi baru",
+        "confirmPasswordLabel": "Konfirmasi kata sandi baru",
+        "submitButton": "Ubah",
+        "submitting": "Mengubah...",
+        "successMessage": "Kata sandi Anda telah diubah."
       },
       "legal": {
         "title": "Hukum"
@@ -4193,8 +4284,11 @@
       "userInfo": {
         "title": "アカウント"
       },
-      "preferences": {
-        "title": "表示と動作"
+      "display": {
+        "title": "表示"
+      },
+      "behavior": {
+        "title": "動作"
       },
       "theme": {
         "title": "テーマ",
@@ -4240,6 +4334,16 @@
         "submitButton": "確認メールを送信",
         "submitting": "送信中...",
         "successMessage": "確認メールを送信しました。新しいメールアドレスのリンクをクリックすると変更が完了します。"
+      },
+      "passwordChange": {
+        "title": "パスワードを変更",
+        "description": "変更すると、この端末以外からはログアウトされます。",
+        "currentPasswordLabel": "現在のパスワード",
+        "newPasswordLabel": "新しいパスワード",
+        "confirmPasswordLabel": "新しいパスワード（確認）",
+        "submitButton": "変更",
+        "submitting": "変更中...",
+        "successMessage": "パスワードを変更しました。"
       },
       "legal": {
         "title": "法的情報"
@@ -4763,8 +4867,11 @@
       "userInfo": {
         "title": "계정"
       },
-      "preferences": {
-        "title": "표시 및 동작"
+      "display": {
+        "title": "표시"
+      },
+      "behavior": {
+        "title": "동작"
       },
       "theme": {
         "title": "테마",
@@ -4810,6 +4917,16 @@
         "submitButton": "인증 메일 보내기",
         "submitting": "전송 중...",
         "successMessage": "인증 메일을 보냈습니다. 새 이메일의 링크를 클릭하면 변경이 완료됩니다."
+      },
+      "passwordChange": {
+        "title": "비밀번호 변경",
+        "description": "변경하면 이 기기를 제외한 모든 기기에서 로그아웃됩니다.",
+        "currentPasswordLabel": "현재 비밀번호",
+        "newPasswordLabel": "새 비밀번호",
+        "confirmPasswordLabel": "새 비밀번호 확인",
+        "submitButton": "변경",
+        "submitting": "변경 중...",
+        "successMessage": "비밀번호를 변경했습니다."
       },
       "legal": {
         "title": "법적 정보"
@@ -5347,8 +5464,11 @@
       "userInfo": {
         "title": "Conta"
       },
-      "preferences": {
-        "title": "Exibição e comportamento"
+      "display": {
+        "title": "Exibição"
+      },
+      "behavior": {
+        "title": "Comportamento"
       },
       "theme": {
         "title": "Tema",
@@ -5394,6 +5514,16 @@
         "submitButton": "Enviar e-mail de verificação",
         "submitting": "Enviando...",
         "successMessage": "E-mail de verificação enviado. Clique no link no novo endereço de e-mail para concluir a alteração."
+      },
+      "passwordChange": {
+        "title": "Alterar senha",
+        "description": "Você será desconectado de todos os outros dispositivos.",
+        "currentPasswordLabel": "Senha atual",
+        "newPasswordLabel": "Nova senha",
+        "confirmPasswordLabel": "Confirmar nova senha",
+        "submitButton": "Alterar",
+        "submitting": "Alterando...",
+        "successMessage": "Sua senha foi alterada."
       },
       "legal": {
         "title": "Informações legais"
@@ -5919,8 +6049,11 @@
       "userInfo": {
         "title": "账户"
       },
-      "preferences": {
-        "title": "显示与行为"
+      "display": {
+        "title": "显示"
+      },
+      "behavior": {
+        "title": "行为"
       },
       "theme": {
         "title": "主题",
@@ -5966,6 +6099,16 @@
         "submitButton": "发送验证邮件",
         "submitting": "发送中...",
         "successMessage": "验证邮件已发送。请点击新邮箱中的链接完成修改。"
+      },
+      "passwordChange": {
+        "title": "更改密码",
+        "description": "更改后，其他设备都将退出登录。",
+        "currentPasswordLabel": "当前密码",
+        "newPasswordLabel": "新密码",
+        "confirmPasswordLabel": "确认新密码",
+        "submitButton": "更改",
+        "submitting": "正在更改...",
+        "successMessage": "密码已更改。"
       },
       "legal": {
         "title": "法律信息"

@@ -161,7 +161,7 @@ curl -sS https://lightlist.app/mcp \
 - 書き込みは dev の実データに入る。dev の通知 trigger は最後に配信した版のまま動く（`just dev` は起動時に配信する）。
 - Firestore emulator を起動しないため、通知 trigger と `deleteApiTokensOnUserDelete` はローカルでは読み込まれない。prod には接続しない。
 - dev の実データに触れずに確かめるときは、`firebase --config firebase/firebase.json emulators:start --only functions,firestore --project demo-lightlist`（`demo-` の project は実在の resource に接続しない）で起動し、Firestore emulator の REST API（`Authorization: Bearer owner`）で `apiTokens/{sha256(token)}` を作ってから呼ぶ。リマインダーの書き込み trigger も動く。
-- 中継の Worker は `cd apps/web && npm run preview`（`wrangler dev`）で確かめられる。中継先は常に prod の Functions。
+- 中継の Worker は `cd apps/web && npm run preview`（build した Worker を `vite preview` で動かす）で確かめられる。中継先は常に prod の Functions。
 
 ## 配信
 

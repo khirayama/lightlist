@@ -27,7 +27,7 @@
 ## 構成と制約
 
 - emulator の設定は `firebase/firebase.test.json`。`demo-` で始まる project ID を使い、実在の project へ接続できないようにする。port は開発用の emulator と分ける。
-- E2E はアプリに test 用の分岐を入れない。`apps/web/tests/e2e/run.ts` が Chrome の名前解決を差し替え、Firebase への通信だけを emulator へ中継し、ほかの外部通信は遮断する。CSP 違反と未処理の例外は、操作が成功しても失敗にする。失敗時の画面は `apps/web/.wrangler/e2e-failures/` に残る。
+- E2E はアプリに test 用の分岐を入れない。`apps/web/tests/e2e/run.ts` が Chrome の名前解決を差し替え、Firebase への通信だけを emulator へ中継し、ほかの外部通信は遮断する。CSP 違反と未処理の例外は、操作が成功しても失敗にする。失敗時の画面は `apps/web/.cloudflare/e2e-failures/` に残る。
 - iOS は Debug build だけが環境変数 `LIGHTLIST_EMULATOR_HOST` を読んで emulator へ接続する。テストごとに simulator を作り、終わったら消す。UI テストのタップは、要素が押せる状態になるまで待つ `tap(_:)` を通す（iOS のパスワード保存の確認は表示まで 10 秒以上かかることがあり、消える途中のタップは届かない）。
 - Android の debug build は emulator のホスト `10.0.2.2` への http だけを許可する。テストの process が落ちても Gradle は成功で終わることがあるため、`just android test` は結果ファイルの件数を確かめる。テストを増減したら `Justfile` の期待件数も変える。
 - リマインダーの配信（`deliverReminders`）は emulator の schedule では動かないため、関数を直接呼ぶ。FCM への送信だけを差し替える。

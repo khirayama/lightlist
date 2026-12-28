@@ -94,6 +94,6 @@
 - `just web dev` / `just web build` / `just web format`
 - `just web lint`（前処理 + eslint / tsc / knip）/ `just web check`（lint + build）/ `just web audit`
 - `just web unit` / `just web e2e [名前]` / `just web test`（両方。`docs/testing.md`）
-- `just web preview`（build + `wrangler dev`）
-- `just web deploy`（本番の env を確認して build + `wrangler deploy`。通常は `just release` から実行）
+- `just web preview`（build + Worker の `vite preview`）
+- `just web deploy`（本番の env を確認して build + `cf deploy`。通常は `just release` から実行）
 - recipe は同名の npm script（`npm run dev` など）を `.node-version` の Node.js で呼ぶだけなので、npm script を直接実行してもよい。

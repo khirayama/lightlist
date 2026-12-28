@@ -92,19 +92,17 @@ const reservePort = () =>
 const port = await reservePort();
 const baseUrl = `http://localhost:${port}`;
 let workerLog = "";
+const workerConfig = ["-c", "vite.worker.config.ts", "--logLevel", "warn"];
+const workerEnv = { ...process.env, LIGHTLIST_ASSETS_DIR: outDir };
+execFileSync(bin("vite"), ["build", ...workerConfig], {
+  cwd: webRoot,
+  stdio: "inherit",
+  env: workerEnv,
+});
 const worker = spawn(
-  bin("wrangler"),
-  [
-    ...["dev", "--port", String(port), "--assets", outDir],
-    ...["--inspector-port", String(await reservePort())],
-    ...["--var", "MCP_PROXY_SECRET:e2e", "--persist-to", workDir],
-    "--show-interactive-dev-session=false",
-  ],
-  {
-    cwd: webRoot,
-    detached: true,
-    env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
-  },
+  bin("vite"),
+  ["preview", ...workerConfig, "--port", String(port), "--strictPort"],
+  { cwd: webRoot, detached: true, env: workerEnv },
 );
 for (const stream of [worker.stdout, worker.stderr])
   stream.on("data", (chunk: Buffer) => (workerLog += chunk.toString()));
@@ -143,5 +141,10 @@ try {
   proxy.closeAllConnections();
   proxy.close();
   rmSync(workDir, { recursive: true, force: true });
+  // テスト用の Firebase 設定で作った出力を、`cf deploy --prebuilt` で配信できる場所に残さない
+  rmSync(resolve(webRoot, ".cloudflare/output"), {
+    recursive: true,
+    force: true,
+  });
 }
 process.exit(exitCode);

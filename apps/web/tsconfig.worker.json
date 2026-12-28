@@ -1,0 +1,8 @@
+{
+  "extends": "./tsconfig.node.json",
+  "compilerOptions": {
+    // cf/config の型は Workers の型を前提にし、Node の型と両立しない
+    "skipLibCheck": true
+  },
+  "include": ["cloudflare.config.ts", "vite.worker.config.ts"]
+}

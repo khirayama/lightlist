@@ -103,7 +103,7 @@ Web（`apps/web/src/`）をアプリ仕様の正とし、iOS / Android は同じ
 | ローカル検証 | `check` = `lint` + `build` | `check` = `lint` + `build` + `build-release` | `check` = `lint` + `build` | `build` |
 | 自動テスト | `test` = `unit` + `e2e` | `test`（専用 simulator） | `test`（専用 emulator） | `test`（Rules + Functions） |
 | 提出物の作成と検証 | — | `archive`（IPA）→ `verify` | `bundle`（AAB）→ `verify` | — |
-| 配信 | `deploy`（`wrangler deploy`） | `upload`（App Store Connect） | `upload [track] [status]`（Play） | `deploy [dev\|prod]`、`deploy-billing` |
+| 配信 | `deploy`（`cf deploy`） | `upload`（App Store Connect） | `upload [track] [status]`（Play） | `deploy [dev\|prod]`、`deploy-billing` |
 | 配信前の設定確認 | `preflight`（本番 env） | `preflight`（ASC API key） | `preflight`（upload key・service account） | — |
 | 依存監査 | `audit`（npm） | `audit`（SwiftPM の OSV） | `audit`（Maven の OSV） | `audit`（npm） |
 

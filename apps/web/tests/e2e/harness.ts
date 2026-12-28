@@ -25,7 +25,7 @@ export const PASSWORD = "e2e-Passw0rd!";
 
 const ARTIFACTS_DIR = resolve(
   import.meta.dirname,
-  "../../.wrangler/e2e-failures",
+  "../../.cloudflare/e2e-failures",
 );
 const locales = readLocales();
 

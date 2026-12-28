@@ -32,6 +32,7 @@ export default [
       "**/node_modules/**",
       "**/.turbo/**",
       "**/dist/**",
+      "**/.cloudflare/**",
       "**/build/**",
       "**/coverage/**",
     ],

@@ -344,6 +344,31 @@ it("発行した API トークンで MCP を呼べ、削除すると使えなく
   );
 });
 
+it("現在のパスワードを確認してから、パスワードを変更する", async () => {
+  const { page, email } = await openSignedUp("password");
+  const newPassword = `${PASSWORD}-new`;
+  await openView(page, "settings.title");
+  await button(page, t("settings.passwordChange.title")).click();
+  const submit = button(page, t("settings.passwordChange.submitButton"));
+  await page.locator("#current-password").fill("wrong-password");
+  await page.locator("#new-password").fill(newPassword);
+  await page.locator("#confirm-new-password").fill("mismatch");
+  await submit.click();
+  await page.getByText(t("auth.validation.confirmPassword.notMatch")).waitFor();
+  await page.locator("#confirm-new-password").fill(newPassword);
+  await submit.click();
+  await page.getByText(t("auth.error.invalidCredential")).waitFor();
+  await page.locator("#current-password").fill(PASSWORD);
+  await submit.click();
+  await page.getByText(t("settings.passwordChange.successMessage")).waitFor();
+
+  const other = await openPage("/login/");
+  await signIn(other, email, PASSWORD);
+  await other.getByRole("alert").first().waitFor();
+  await signIn(other, email, newPassword);
+  await other.waitForURL("**/app/**");
+});
+
 it("退会するとサーバーのデータが消え、ログインできなくなる", async () => {
   const { page, email } = await openSignedUp("delete");
   await addTask(page, "退会で消えるタスク");

@@ -136,6 +136,19 @@ export const validateEmailChangeForm = (
   return email ? { email } : {};
 };
 
+export const validatePasswordChangeForm = (
+  data: { newPassword: string; confirmPassword: string },
+  t: TFunction<"translation">,
+): FormErrors => {
+  if (data.newPassword.length < 8) {
+    return { password: t("auth.validation.password.tooShort") };
+  }
+  if (data.newPassword !== data.confirmPassword) {
+    return { confirmPassword: t("auth.validation.confirmPassword.notMatch") };
+  }
+  return {};
+};
+
 type AuthTab = "signin" | "signup" | "reset";
 
 const AUTH_PRIMARY_BUTTON_CLASS =

@@ -24,6 +24,7 @@ import {
   MCP_ENDPOINT_URL,
   buildMcpClientExamples,
   createApiToken,
+  changePassword,
   deleteAccount,
   deleteApiToken,
   fetchApiTokens,
@@ -58,7 +59,11 @@ import {
   AppHeader,
   SwitchTrack,
 } from "./ui";
-import { FormInput, validateEmailChangeForm } from "./auth";
+import {
+  FormInput,
+  validateEmailChangeForm,
+  validatePasswordChangeForm,
+} from "./auth";
 
 type SettingsViewProps = {
   onBack?: () => void;
@@ -515,6 +520,160 @@ function SettingsNavRow({
   );
 }
 
+function PasswordField({
+  id,
+  label,
+  value,
+  onChange,
+  disabled,
+  autoComplete,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  disabled: boolean;
+  autoComplete: "current-password" | "new-password";
+}) {
+  return (
+    <div>
+      <label htmlFor={id} className="ll-field-label ll-mb-1 ll-block">
+        {label}
+      </label>
+      <input
+        id={id}
+        type="password"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        disabled={disabled}
+        autoComplete={autoComplete}
+        className="ll-field"
+      />
+    </div>
+  );
+}
+
+function PasswordChangeForm({
+  isOnline,
+  isSubmitting,
+  onSubmittingChange,
+  onClose,
+}: {
+  isOnline: boolean;
+  isSubmitting: boolean;
+  onSubmittingChange: (isSubmitting: boolean) => void;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [isChanged, setIsChanged] = useState(false);
+
+  const handleSubmit = async () => {
+    if (isSubmitting) return;
+    const errors = validatePasswordChangeForm(
+      { newPassword, confirmPassword },
+      t,
+    );
+    const validationError = errors.password ?? errors.confirmPassword ?? null;
+    setError(validationError);
+    if (validationError) return;
+    onSubmittingChange(true);
+    try {
+      await changePassword(currentPassword, newPassword);
+      setIsChanged(true);
+      logAppEvent("password_changed");
+    } catch (err) {
+      setError(resolveErrorMessage(err, t, "auth.error.general"));
+    } finally {
+      onSubmittingChange(false);
+    }
+  };
+
+  if (isChanged) {
+    return (
+      <div className="ll-flex ll-flex-col ll-gap-3 ll-pb-3 ll-pt-1">
+        <Alert variant="success">
+          {t("settings.passwordChange.successMessage")}
+        </Alert>
+        <button
+          type="button"
+          onClick={onClose}
+          className="ll-text-xs ll-text-gray-600 ll-underline ll-hover-text-gray-900 ll-dark-text-gray-300 ll-dark-hover-text-gray-50"
+        >
+          {t("common.close")}
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        void handleSubmit();
+      }}
+      className="ll-flex ll-flex-col ll-gap-3 ll-pb-3 ll-pt-1"
+    >
+      <p className="ll-text-xs ll-text-gray-600 ll-dark-text-gray-300">
+        {t("settings.passwordChange.description")}
+      </p>
+      {error && <Alert variant="error">{error}</Alert>}
+      <PasswordField
+        id="current-password"
+        label={t("settings.passwordChange.currentPasswordLabel")}
+        value={currentPassword}
+        onChange={setCurrentPassword}
+        disabled={isSubmitting}
+        autoComplete="current-password"
+      />
+      <PasswordField
+        id="new-password"
+        label={t("settings.passwordChange.newPasswordLabel")}
+        value={newPassword}
+        onChange={setNewPassword}
+        disabled={isSubmitting}
+        autoComplete="new-password"
+      />
+      <PasswordField
+        id="confirm-new-password"
+        label={t("settings.passwordChange.confirmPasswordLabel")}
+        value={confirmPassword}
+        onChange={setConfirmPassword}
+        disabled={isSubmitting}
+        autoComplete="new-password"
+      />
+      <div className="ll-flex ll-justify-end ll-gap-2">
+        <button
+          type="button"
+          onClick={onClose}
+          disabled={isSubmitting}
+          className={BUTTON_SECONDARY_CLASS}
+        >
+          {t("common.cancel")}
+        </button>
+        <button
+          type="submit"
+          disabled={
+            isSubmitting ||
+            !currentPassword ||
+            !newPassword ||
+            !confirmPassword ||
+            !isOnline
+          }
+          className={BUTTON_PRIMARY_CLASS}
+        >
+          {isSubmitting
+            ? t("settings.passwordChange.submitting")
+            : t("settings.passwordChange.submitButton")}
+        </button>
+      </div>
+    </form>
+  );
+}
+
 export function SettingsView({
   onBack,
   showBackButton = false,
@@ -537,9 +696,12 @@ export function SettingsView({
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [showEmailChangeForm, setShowEmailChangeForm] = useState(false);
   const [newEmail, setNewEmail] = useState("");
+  const [emailChangePassword, setEmailChangePassword] = useState("");
   const [emailChangeError, setEmailChangeError] = useState<string | null>(null);
   const [emailChangeSuccess, setEmailChangeSuccess] = useState(false);
   const [isChangingEmail, setIsChangingEmail] = useState(false);
+  const [showPasswordChangeForm, setShowPasswordChangeForm] = useState(false);
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
   const [isUpdatingNotifications, setIsUpdatingNotifications] = useState(false);
   const [showApiTokens, setShowApiTokens] = useState(false);
   const [apiTokensDialogKey, setApiTokensDialogKey] = useState(0);
@@ -699,9 +861,10 @@ export function SettingsView({
     setEmailChangeError(null);
     setIsChangingEmail(true);
     try {
-      await sendEmailChangeVerification(newEmail.trim());
+      await sendEmailChangeVerification(newEmail.trim(), emailChangePassword);
       setEmailChangeSuccess(true);
       setNewEmail("");
+      setEmailChangePassword("");
       logAppEvent("email_change_requested");
     } catch (err) {
       setEmailChangeError(resolveErrorMessage(err, t, "auth.error.general"));
@@ -713,6 +876,7 @@ export function SettingsView({
   const handleEmailChangeClose = () => {
     setShowEmailChangeForm(false);
     setNewEmail("");
+    setEmailChangePassword("");
     setEmailChangeError(null);
     setEmailChangeSuccess(false);
   };
@@ -727,7 +891,10 @@ export function SettingsView({
     (!user && settingsStatus !== "error") ||
     (!settings && settingsStatus !== "error");
   const actionsDisabled =
-    isLoading || pendingAction !== null || isChangingEmail;
+    isLoading ||
+    pendingAction !== null ||
+    isChangingEmail ||
+    isChangingPassword;
   const notificationsDisabled =
     actionsDisabled || !isOnline || isUpdatingNotifications;
   const signOutLabel =
@@ -843,6 +1010,16 @@ export function SettingsView({
                           className="ll-field"
                         />
                       </div>
+                      <PasswordField
+                        id="email-change-password"
+                        label={t(
+                          "settings.passwordChange.currentPasswordLabel",
+                        )}
+                        value={emailChangePassword}
+                        onChange={setEmailChangePassword}
+                        disabled={isChangingEmail}
+                        autoComplete="current-password"
+                      />
                       <div className="ll-flex ll-justify-end ll-gap-2">
                         <button
                           type="button"
@@ -855,7 +1032,10 @@ export function SettingsView({
                         <button
                           type="submit"
                           disabled={
-                            isChangingEmail || !newEmail.trim() || !isOnline
+                            isChangingEmail ||
+                            !newEmail.trim() ||
+                            !emailChangePassword ||
+                            !isOnline
                           }
                           className={BUTTON_PRIMARY_CLASS}
                         >
@@ -876,6 +1056,22 @@ export function SettingsView({
                     </button>
                   )}
                 </div>
+              )}
+              <div className="ll-border-t ll-border-gray-300 ll-dark-border-gray-700" />
+              {showPasswordChangeForm ? (
+                <PasswordChangeForm
+                  isOnline={isOnline}
+                  isSubmitting={isChangingPassword}
+                  onSubmittingChange={setIsChangingPassword}
+                  onClose={() => setShowPasswordChangeForm(false)}
+                />
+              ) : (
+                <SettingsNavRow
+                  onClick={() => setShowPasswordChangeForm(true)}
+                  disabled={actionsDisabled || !isOnline}
+                >
+                  {t("settings.passwordChange.title")}
+                </SettingsNavRow>
               )}
               <div className="ll-border-t ll-border-gray-300 ll-dark-border-gray-700" />
               <SettingsNavRow
@@ -900,19 +1096,11 @@ export function SettingsView({
           <SettingsSection>
             <fieldset className="ll-flex ll-flex-col ll-gap-0">
               <legend className="ll-settings-heading">
-                {t("settings.preferences.title")}
+                {t("settings.display.title")}
               </legend>
               <div className="ll-divide-y ll-divide-gray-300 ll-dark-divide-gray-700">
                 {settings ? (
                   <>
-                    <SelectRow
-                      id="settings-language"
-                      label={t("settings.language.title")}
-                      value={settings.language}
-                      disabled={actionsDisabled}
-                      options={languageOptions}
-                      onChange={handleLanguageChange}
-                    />
                     <SelectRow
                       id="settings-theme"
                       label={t("settings.theme.title")}
@@ -921,6 +1109,40 @@ export function SettingsView({
                       options={themeOptions}
                       onChange={handleThemeChange}
                     />
+                    <SelectRow
+                      id="settings-language"
+                      label={t("settings.language.title")}
+                      value={settings.language}
+                      disabled={actionsDisabled}
+                      options={languageOptions}
+                      onChange={handleLanguageChange}
+                    />
+                  </>
+                ) : (
+                  [
+                    ["theme", t("settings.theme.title")],
+                    ["language", t("settings.language.title")],
+                  ].map(([key, label]) => (
+                    <div key={key} className="ll-settings-row">
+                      <span>{label}</span>
+                      {skeletonSelect}
+                    </div>
+                  ))
+                )}
+              </div>
+            </fieldset>
+          </SettingsSection>
+        ) : null}
+
+        {settings || isLoading ? (
+          <SettingsSection>
+            <fieldset className="ll-flex ll-flex-col ll-gap-0">
+              <legend className="ll-settings-heading">
+                {t("settings.behavior.title")}
+              </legend>
+              <div className="ll-divide-y ll-divide-gray-300 ll-dark-divide-gray-700">
+                {settings ? (
+                  <>
                     <SelectRow
                       id="settings-startup-view"
                       label={t("settings.startupView.title")}
@@ -940,8 +1162,6 @@ export function SettingsView({
                   </>
                 ) : (
                   [
-                    ["language", t("settings.language.title")],
-                    ["theme", t("settings.theme.title")],
                     ["startupView", t("settings.startupView.title")],
                     [
                       "taskInsertPosition",

@@ -6,6 +6,7 @@ import {
   sendPasswordResetEmail as firebaseSendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut as firebaseSignOut,
+  updatePassword,
   verifyBeforeUpdateEmail,
 } from "firebase/auth";
 import type { User as FirebaseAuthUser } from "firebase/auth";
@@ -345,21 +346,36 @@ export async function sendPasswordResetEmail(
   }
 }
 
-export async function sendEmailChangeVerification(newEmail: string) {
-  const user = requireCurrentUser();
-  const language = await getPreferredLanguage();
-  await withAuthLanguage(language, () =>
-    verifyBeforeUpdateEmail(user, newEmail),
-  );
-}
-
-export async function deleteAccount(password: string) {
+async function reauthenticate(password: string) {
   const user = requireCurrentUser();
   if (!user.email || !password) throw new Error("Authentication required");
   await reauthenticateWithCredential(
     user,
     EmailAuthProvider.credential(user.email, password),
   );
+  return user;
+}
+
+export async function sendEmailChangeVerification(
+  newEmail: string,
+  password: string,
+) {
+  const user = await reauthenticate(password);
+  const language = await getPreferredLanguage();
+  await withAuthLanguage(language, () =>
+    verifyBeforeUpdateEmail(user, newEmail),
+  );
+}
+
+export async function changePassword(
+  currentPassword: string,
+  newPassword: string,
+) {
+  await updatePassword(await reauthenticate(currentPassword), newPassword);
+}
+
+export async function deleteAccount(password: string) {
+  const user = await reauthenticate(password);
   const db = getDbInstance();
   const uid = user.uid;
   const taskListOrderRef = doc(db, "taskListOrder", uid);

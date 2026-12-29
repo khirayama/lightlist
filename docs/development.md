@@ -24,6 +24,12 @@
 
 Web の dev server（`just web dev`。`just dev` からも起動される）は全ネットワークインターフェースで待ち受け、同じネットワークの別端末から `http://<マシンの IP>:5173` で開ける。localhost 以外の http は secure context にならない。`crypto.subtle` / `crypto.randomUUID` が使えない環境では `model.ts` の代替実装を使うため、タスクリストの購読とタスクの追加は動くが、service worker を使う機能（通知・オフライン起動）は動かない。
 
+## ロゴとアプリアイコン
+
+ロゴは正円で、正本は `shared/assets/brand/logo.svg`。Web は同じ SVG を `apps/web/public/brand/logo.svg` に置く。iOS の `BrandLogo` と Android の `brand_logo.xml` は、ライト・ダークともに正本と同じ大きさの円・グラデーションを使う。
+
+ホーム画面用の PNG は、白い正方形の中央に正本の SVG を辺の 70% の大きさで配置する。Web の PWA・Apple touch icon、iOS の AppIcon、Android の従来型ランチャー（`mipmap-*/ic_launcher*.png`）で同じ余白を使う。512 px 版の `shared/assets/brand/maskable-512.png` はすでにこの余白を含む。Android の adaptive icon は 108dp の中央 72dp だけが見えるため、前景（`ic_launcher_foreground.png`）は `maskable-512.png` をさらに 70% に縮小し、単色版は adaptive icon 側の `inset` で縮めて、見える大きさを iOS に揃える。
+
 ## ローカル検証
 
 リポジトリルートから実行する（各ディレクトリ内では module 名を省いて `just check` などと実行できる）。web / firebase の recipe は fnm があれば各ディレクトリの `.node-version` へ自動で切り替える。fnm のない環境では、対象に対応する Node.js / npm を選択して実行する。

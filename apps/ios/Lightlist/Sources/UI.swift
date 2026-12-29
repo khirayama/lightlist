@@ -23,6 +23,15 @@ nonisolated private func dynamicColor(
 }
 
 enum AppPalette {
+    static let brandGradient = LinearGradient(
+        stops: [
+            .init(color: dynamicColor(0xE5E7EB, 0xE5E7EB), location: 0),
+            .init(color: dynamicColor(0x9CA3AF, 0x9CA3AF), location: 0.45),
+            .init(color: dynamicColor(0x374151, 0x374151), location: 1),
+        ],
+        startPoint: UnitPoint(x: 28.0 / 640, y: -12.0 / 640),
+        endPoint: UnitPoint(x: 598.0 / 640, y: 658.0 / 640)
+    )
     static let pageBackground = Color("AppPalettePageBackground")
     static let cardSurface = Color("AppPaletteCardSurface")
     static let mutedText = Color("AppPaletteMutedText")
@@ -625,42 +634,13 @@ extension View {
     }
 }
 
-struct BrandLogoShape: Shape {
-    nonisolated func path(in rect: CGRect) -> Path {
-        let scale = min(rect.width, rect.height) / 1024
-        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-            CGPoint(x: rect.minX + x * scale, y: rect.minY + y * scale)
-        }
-        var path = Path()
-        path.move(to: point(744, 272))
-        path.addCurve(to: point(836, 503), control1: point(810, 332), control2: point(842, 416))
-        path.addCurve(to: point(688, 749), control1: point(830, 596), control2: point(776, 686))
-        path.addCurve(to: point(375, 804), control1: point(595, 816), control2: point(474, 840))
-        path.addCurve(to: point(192, 601), control1: point(285, 772), control2: point(217, 695))
-        path.addCurve(to: point(248, 338), control1: point(168, 512), control2: point(187, 415))
-        path.addCurve(to: point(517, 204), control1: point(310, 260), control2: point(411, 211))
-        path.addCurve(to: point(744, 272), control1: point(606, 198), control2: point(687, 221))
-        path.closeSubpath()
-        return path
-    }
-}
-
 struct BrandLogo: View {
     var size: CGFloat = 24
 
     var body: some View {
-        BrandLogoShape()
-            .fill(
-                LinearGradient(
-                    stops: [
-                        .init(color: Color(red: 0.949, green: 0.949, blue: 0.949), location: 0),
-                        .init(color: Color(red: 0.741, green: 0.741, blue: 0.741), location: 0.45),
-                        .init(color: Color(red: 0.373, green: 0.373, blue: 0.373), location: 1),
-                    ],
-                    startPoint: UnitPoint(x: 220.0 / 1024, y: 180.0 / 1024),
-                    endPoint: UnitPoint(x: 790.0 / 1024, y: 850.0 / 1024)
-                )
-            )
+        Circle()
+            .fill(AppPalette.brandGradient)
+            .frame(width: size * 640 / 1024, height: size * 640 / 1024)
             .frame(width: size, height: size)
             .accessibilityHidden(true)
     }

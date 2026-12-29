@@ -1,5 +1,25 @@
 package com.lightlist.app
 
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.material3.LocalRippleThemeConfiguration
+import androidx.compose.material3.RippleDefaults
+import androidx.compose.material3.ripple
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.unit.Density
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -95,6 +115,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.hintText
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -286,10 +307,44 @@ fun LightlistTheme(
         CompositionLocalProvider(
             LocalReduceMotion provides reduceMotion,
             LocalAppColorScheme provides colorScheme,
+            LocalRippleThemeConfiguration provides RippleDefaults.InsetFocusRingThemeConfiguration,
+            LocalIndication provides AppIndication,
             content = content
         )
     }
 }
+
+// 円形に clip した部品でも輪が欠けないよう、正方形に近い部品は円で囲む
+private val AppIndication = ripple(
+    focusRingShape = GenericShape { size, layoutDirection ->
+        val shape = if (size.maxDimension <= size.minDimension * 1.3f) CircleShape else RoundedCornerShape(12.dp)
+        addOutline(shape.createOutline(size, layoutDirection, Density(1f)))
+    }
+)
+
+// 処理中に無効化した欄のフォーカスを、処理が終わったら戻す
+class FormFocus {
+    val requester = FocusRequester()
+    private var isSaved = false
+
+    fun save() {
+        isSaved = requester.saveFocusedChild()
+    }
+
+    fun restore() {
+        if (isSaved) requester.restoreFocusedChild()
+        isSaved = false
+    }
+}
+
+@Composable
+fun rememberFormFocus(isBusy: Boolean): FormFocus {
+    val focus = remember { FormFocus() }
+    LaunchedEffect(isBusy) { if (!isBusy) focus.restore() }
+    return focus
+}
+
+fun Modifier.formFocus(focus: FormFocus): Modifier = focusRequester(focus.requester).focusGroup()
 
 const val TABLET_MIN_WIDTH_DP = 840
 
@@ -314,6 +369,7 @@ object SidebarMetrics {
 }
 
 object TaskListDetailMetrics {
+    val textFocusInset = 4.dp
     val topBarHeight = 56.dp
     val indicatorContentInset = 42.dp
     val indicatorTouchSize = 24.dp
@@ -368,6 +424,7 @@ fun AppThemeScope(content: @Composable () -> Unit) {
         CompositionLocalProvider(
             LocalOnColoredBackground provides false,
             LocalContentColor provides MaterialTheme.colorScheme.onSurface,
+            LocalIndication provides AppIndication,
             content = content
         )
     }
@@ -382,6 +439,7 @@ fun TaskListColorScope(background: String?, content: @Composable () -> Unit) {
         CompositionLocalProvider(
             LocalOnColoredBackground provides (background != null),
             LocalContentColor provides MaterialTheme.colorScheme.onBackground,
+            LocalIndication provides AppIndication,
             content = content
         )
     }
@@ -572,6 +630,75 @@ fun Modifier.completionRipple(completed: Boolean): Modifier {
     }
 }
 
+@Composable
+fun CompletionCircle(completed: Boolean, pressScale: Float) {
+    val reduceMotion = LocalReduceMotion.current
+    val color = mutedIconColor()
+    val checkColor = MaterialTheme.colorScheme.onPrimary
+    val fillColor by animateColorAsState(
+        targetValue = if (completed) color else Color.Transparent,
+        animationSpec = if (reduceMotion) snap() else tween(durationMillis = 180),
+        label = "completionFillColor"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (completed) Color.Transparent else color,
+        animationSpec = if (reduceMotion) snap() else tween(durationMillis = 180),
+        label = "completionBorderColor"
+    )
+    val fillScale by animateFloatAsState(
+        targetValue = if (completed) 1f else 0.4f,
+        animationSpec = if (reduceMotion) {
+            snap()
+        } else {
+            spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium)
+        },
+        label = "completionFillScale"
+    )
+    val checkProgress by animateFloatAsState(
+        targetValue = if (completed) 1f else 0f,
+        animationSpec = if (reduceMotion) snap() else tween(durationMillis = if (completed) 220 else 120, easing = LinearOutSlowInEasing),
+        label = "completionCheck"
+    )
+    Box(
+        modifier = Modifier
+            .size(TaskListDetailMetrics.completionDotSize)
+            .completionRipple(completed)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .border(1.5.dp, borderColor, CircleShape)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = fillScale
+                    scaleY = fillScale
+                }
+                .background(fillColor, CircleShape)
+        )
+        Canvas(Modifier.fillMaxSize()) {
+            if (checkProgress <= 0f) return@Canvas
+            val unit = size.width / 20f
+            val path = Path().apply {
+                moveTo(5.75f * unit, 10.4f * unit)
+                lineTo(8.7f * unit, 13.3f * unit)
+                lineTo(14.25f * unit, 7.1f * unit)
+            }
+            val measure = PathMeasure().apply { setPath(path, false) }
+            val visiblePath = Path()
+            measure.getSegment(0f, measure.length * checkProgress, visiblePath)
+            drawPath(
+                path = visiblePath,
+                color = checkColor,
+                alpha = checkProgress,
+                style = Stroke(width = 2f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+        }
+    }
+}
+
 object AppMotion {
     fun <T> releaseSpring() = spring<T>(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow)
 }
@@ -727,7 +854,8 @@ fun AppTextField(
     monospace: Boolean = false,
     password: Boolean = false,
     singleLine: Boolean = true,
-    contentDescription: String? = null,
+    label: String? = null,
+    error: String? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default
 ) {
@@ -742,10 +870,10 @@ fun AppTextField(
         modifier = modifier
             .fillMaxWidth()
             .then(
-                if (contentDescription != null) {
-                    Modifier.semantics { this.contentDescription = contentDescription }
-                } else {
-                    Modifier
+                Modifier.semantics {
+                    // 編集欄に contentDescription を付けると、入力内容の代わりに読まれる
+                    label?.let { hintText = it }
+                    error?.let { error(it) }
                 }
             ),
         enabled = enabled,
@@ -1020,18 +1148,15 @@ fun AppColorPicker(
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val optionCount = TaskListBackgroundOptions.size
             val swatchSize = minOf(44.dp, (maxWidth - 4.dp * (optionCount - 1)) / optionCount)
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(modifier = Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 TaskListBackgroundOptions.forEach { color ->
                     val isSelected = selected == color
                     Box(
                         modifier = Modifier
                             .size(swatchSize)
                             .clip(CircleShape)
-                            .clickable(enabled = enabled, role = Role.Button) { onSelect(color) }
-                            .semantics {
-                                contentDescription = "${t.t("taskList.selectColor")}, ${colorLabel(t, color)}"
-                                this.selected = isSelected
-                            },
+                            .selectable(selected = isSelected, enabled = enabled, role = Role.RadioButton) { onSelect(color) }
+                            .semantics { contentDescription = colorLabel(t, color) },
                         contentAlignment = Alignment.Center
                     ) {
                         Box(
@@ -1074,7 +1199,17 @@ fun AppSwitch(
     modifier: Modifier = Modifier,
     enabled: Boolean = true
 ) {
-    Switch(checked = checked, onCheckedChange = null, modifier = modifier, enabled = enabled)
+    Switch(
+        checked = checked,
+        onCheckedChange = null,
+        modifier = modifier,
+        enabled = enabled,
+        colors = SwitchDefaults.colors(
+            uncheckedThumbColor = AppGray.g500,
+            uncheckedTrackColor = Color.Transparent,
+            uncheckedBorderColor = AppGray.g500
+        )
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1193,9 +1328,7 @@ fun AppPinToggleButton(pinned: Boolean, onToggle: () -> Unit, enabled: Boolean =
         style = if (pinned) AppButtonStyle.Primary else AppButtonStyle.Tonal,
         enabled = enabled,
         icon = ImageVector.vectorResource(R.drawable.ic_push_pin),
-        modifier = Modifier
-            .semantics { selected = pinned }
-            .heightIn(min = 48.dp)
+        modifier = Modifier.heightIn(min = 48.dp)
     )
 }
 
@@ -1302,7 +1435,10 @@ fun AppMonthCalendar(
                 maxLines = 1,
                 modifier = Modifier
                     .weight(1f)
-                    .semantics { heading() }
+                    .semantics {
+                        heading()
+                        liveRegion = LiveRegionMode.Polite
+                    }
             )
             AppIconButton(
                 icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -1657,13 +1793,7 @@ fun TaskStateNotice(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Box(
-            modifier = Modifier.size(48.dp).background(color.copy(alpha = 0.08f), CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(24.dp))
-        }
-        Spacer(Modifier.height(4.dp))
+        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(24.dp))
         Text(
             t.t(titleKey),
             style = AppRowTextStyle.copy(fontWeight = FontWeight.SemiBold),
@@ -1788,7 +1918,7 @@ private fun millisUntilNextDay(): Long {
 }
 
 @Composable
-private fun rememberTodayDateKey(): String {
+fun rememberTodayDateKey(): String {
     val context = LocalContext.current
     var todayKey by remember { mutableStateOf(formatTaskInputDate(Date())) }
 
@@ -1943,6 +2073,7 @@ fun DetailScreenScaffold(
 @Composable
 fun ScreenScaffold(
     title: String,
+    headerEnd: @Composable () -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val t = LocalTranslations.current
@@ -1965,21 +2096,30 @@ fun ScreenScaffold(
                 modifier = Modifier
                     .widthIn(max = 544.dp)
                     .fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                contentColor = MaterialTheme.colorScheme.onSurface
             ) {
-                Column(modifier = Modifier.padding(24.dp)) {
-                    Text(
-                        title,
-                        style = AppPageTitleTextStyle,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 24.dp)
-                            .semantics { heading() }
-                    )
+                Column(modifier = Modifier.padding(start = 24.dp, top = 16.dp, end = 24.dp, bottom = 24.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.brand_logo),
+                            contentDescription = null,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Text(
+                            title,
+                            style = AppPageTitleTextStyle.copy(fontSize = 20.sp, lineHeight = 28.sp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(start = 10.dp)
+                                .semantics { heading() }
+                        )
+                        headerEnd()
+                    }
                     content()
                 }
             }

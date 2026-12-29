@@ -1,5 +1,8 @@
 package com.lightlist.app
 
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import android.Manifest
 import android.content.Context
 import android.text.format.DateFormat
@@ -154,6 +157,20 @@ private val nthWeekdayKeys = listOf(
     "reminders.repeat.nth4",
     "reminders.repeat.last"
 )
+
+// 今日の 09:00 を過ぎていたら次の正時、23 時台は翌日の 09:00 から始める
+fun initialReminderDateTime(draftDate: String?, now: Date): Pair<String, String> {
+    val today = formatTaskInputDate(now)
+    val date = draftDate?.takeIf { parseTaskInputDate(it) != null } ?: today
+    val calendar = currentGregorianCalendar().apply { time = now }
+    val hour = calendar.get(Calendar.HOUR_OF_DAY)
+    if (date != today || hour < 9) return date to "09:00"
+    if (hour == 23) {
+        calendar.add(Calendar.DAY_OF_MONTH, 1)
+        return formatTaskInputDate(calendar.time) to "09:00"
+    }
+    return date to "${hour + 1}:00"
+}
 
 private fun isPastReminder(date: String, time: String, recurrence: ReminderRecurrence): Boolean {
     if (recurrence.freq != "none") return false
@@ -863,9 +880,9 @@ private fun ReminderEditorSheet(
     val t = LocalTranslations.current
     val context = LocalContext.current
     val languageTag = t.languageTag()
-    val initialDate = reminder?.date
-        ?: draft?.date?.takeIf { parseTaskInputDate(it) != null }
-        ?: formatTaskInputDate(Date())
+    val (initialDate, initialTime) = remember {
+        reminder?.let { it.date to it.time } ?: initialReminderDateTime(draft?.date, Date())
+    }
     val initialPreset = reminder?.let { detectRepeatPreset(it.recurrence, initialDate) } ?: RepeatPreset.None
     val initialCustom = if (initialPreset == RepeatPreset.Custom && reminder != null) {
         reminder.recurrence
@@ -873,7 +890,7 @@ private fun ReminderEditorSheet(
         ReminderRecurrence(freq = "weekly", weekdays = listOf(isoWeekdayOf(initialDate)))
     }
     var text by remember { mutableStateOf(reminder?.text ?: draft?.text?.let(::truncateReminderText).orEmpty()) }
-    var time by remember { mutableStateOf(reminder?.time ?: "09:00") }
+    var time by remember { mutableStateOf(initialTime) }
     var showsTimePicker by remember { mutableStateOf(false) }
     var date by remember { mutableStateOf(initialDate) }
     var showsCalendar by remember { mutableStateOf(false) }
@@ -914,6 +931,7 @@ private fun ReminderEditorSheet(
         val reduceMotion = LocalReduceMotion.current
         val scrollState = rememberScrollState()
         val textFocusRequester = remember { FocusRequester() }
+        val dateFocusRequester = remember { FocusRequester() }
         LaunchedEffect(Unit) {
             if (reminder == null && text.isEmpty()) textFocusRequester.requestFocus()
         }
@@ -937,7 +955,9 @@ private fun ReminderEditorSheet(
                 value = text,
                 onValueChange = { text = truncateReminderText(it) },
                 placeholder = t.t("reminders.textPlaceholder"),
-                contentDescription = t.t("reminders.textPlaceholder"),
+                label = t.t("reminders.textPlaceholder"),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { if (canSubmit) onSubmit(values) }),
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(textFocusRequester)
@@ -1034,6 +1054,7 @@ private fun ReminderEditorSheet(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
+                        .focusRequester(dateFocusRequester)
                         .onPlaced { dateFieldTop = it.positionInParent().y.roundToInt() }
                 )
                 if (showsCalendar) {
@@ -1049,6 +1070,7 @@ private fun ReminderEditorSheet(
                                 if (next != null) {
                                     date = next
                                     showsCalendar = false
+                                    dateFocusRequester.requestFocus()
                                 }
                             },
                             dotColorsByDate = dotColorsByDate,

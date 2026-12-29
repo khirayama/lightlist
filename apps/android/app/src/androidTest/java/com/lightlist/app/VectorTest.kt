@@ -165,6 +165,29 @@ class VectorTest {
     }
 
     @Test
+    fun completedCalendarTasksKeepPosition() {
+        fun list(vararg ids: String, completed: Set<String> = emptySet()) = TaskListDetail(
+            id = "list",
+            name = "list",
+            tasks = ids.mapIndexed { index, id -> task(id, index + 1.0).copy(completed = id in completed) },
+            history = emptyList()
+        )
+        fun complete(tasks: List<CalendarTask>, id: String) = tasks.first { it.taskId == id }.copy(completed = true)
+
+        // 自動並び替えで完了したタスクは末尾へ移るが、行は消えるまで元の位置に残る
+        val first = complete(flattenCalendarTasks(listOf(list("a", "b", "c", "d")), emptyList()), "b")
+        val afterFirst = flattenCalendarTasks(listOf(list("a", "c", "d", "b", completed = setOf("b"))), listOf(first))
+        assertEquals(listOf("a", "b", "c", "d"), afterFirst.map(CalendarTask::taskId))
+        val second = complete(afterFirst, "a")
+        val completed = list("c", "d", "a", "b", completed = setOf("a", "b"))
+        assertEquals(
+            listOf("a", "b", "c", "d"),
+            flattenCalendarTasks(listOf(completed), listOf(first, second)).map(CalendarTask::taskId)
+        )
+        assertEquals(listOf("c", "d"), flattenCalendarTasks(listOf(completed), emptyList()).map(CalendarTask::taskId))
+    }
+
+    @Test
     fun reminderOccurrences() {
         JSONObject(read("reminders")).getJSONArray("occurrences").objects().forEach {
             val rule = it.getJSONObject("repeat")
@@ -183,6 +206,25 @@ class VectorTest {
                 .filter { key -> isReminderOccurrence(it.getString("anchor"), recurrence, key) }
                 .toList()
             assertEquals(it.getString("name"), it.getJSONArray("days").strings(), days)
+        }
+    }
+
+    @Test
+    fun initialReminderDateTimes() {
+        JSONObject(read("reminders")).getJSONArray("initialDateTimes").objects().forEach {
+            val (day, clock) = it.getString("now").split("T")
+            val (hour, minute) = clock.split(":").map(String::toInt)
+            val now = currentGregorianCalendar().apply {
+                time = parseTaskInputDate(day)!!
+                set(Calendar.HOUR_OF_DAY, hour)
+                set(Calendar.MINUTE, minute)
+            }.time
+            val draftDate = if (it.isNull("draftDate")) null else it.getString("draftDate")
+            assertEquals(
+                it.getString("name"),
+                it.getString("date") to it.getString("time"),
+                initialReminderDateTime(draftDate, now)
+            )
         }
     }
 }

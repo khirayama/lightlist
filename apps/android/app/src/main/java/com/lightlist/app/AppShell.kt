@@ -1,5 +1,9 @@
 package com.lightlist.app
 
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.semantics.stateDescription
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -943,6 +947,7 @@ private fun TaskListsScreen(
                                     )
                                 }
                             }
+                            val handleInteractionSource = remember { MutableInteractionSource() }
                             Box(
                                 modifier = Modifier
                                     .size(SidebarMetrics.rowHeight)
@@ -1014,9 +1019,14 @@ private fun TaskListsScreen(
                                             else -> false
                                         }
                                     }
-                                    .focusable()
+                                    .indication(handleInteractionSource, LocalIndication.current)
+                                    .focusable(interactionSource = handleInteractionSource)
                                     .semantics {
-                                        contentDescription = t.t("app.dragHint")
+                                        contentDescription = "${t.t("app.dragHint")}, ${taskList.name}"
+                                        stateDescription = t.t(
+                                            "a11y.listPosition",
+                                            mapOf("index" to "${taskListIndex + 1}", "total" to "${displayTaskLists.size}")
+                                        )
                                         customActions = buildList {
                                             if (taskListIndex > 0) {
                                                 add(CustomAccessibilityAction(t.t("a11y.moveUp")) { moveTaskListBy(taskList.id, -1) })
@@ -1167,7 +1177,7 @@ private fun TaskListsScreen(
                         value = createName,
                         onValueChange = { createName = it },
                         placeholder = t.t("app.taskListNamePlaceholder"),
-                        contentDescription = t.t("app.taskListName"),
+                        label = t.t("app.taskListName"),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { createTaskList() })
                     )
@@ -1214,7 +1224,7 @@ private fun TaskListsScreen(
                         value = joinListInput,
                         onValueChange = { joinListInput = it; joinListError = null },
                         placeholder = t.t("app.shareCodePlaceholder"),
-                        contentDescription = t.t("taskList.shareCode"),
+                        label = t.t("taskList.shareCode"),
                         keyboardOptions = KeyboardOptions(
                             capitalization = KeyboardCapitalization.Characters,
                             imeAction = ImeAction.Done

@@ -1,8 +1,15 @@
 package com.lightlist.app
 
+import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.stateDescription
 import android.content.ClipData
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -58,6 +65,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hintText
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
@@ -79,6 +87,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.navigation.NavController
@@ -160,7 +169,6 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material3.ripple
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
@@ -527,6 +535,7 @@ private fun TaskListRow(
     reduceMotion: Boolean,
     taskDragOffset: Float,
     languageTag: String,
+    isDue: Boolean,
     taskTextStyle: TextStyle,
     taskDateTextStyle: TextStyle,
     editingTextFieldValue: TextFieldValue,
@@ -538,6 +547,7 @@ private fun TaskListRow(
     onDragEnd: () -> Unit,
     onDragCancel: () -> Unit,
     onDrag: (change: androidx.compose.ui.input.pointer.PointerInputChange, dragAmount: Offset) -> Unit,
+    positionLabel: String,
     onMoveUp: (() -> Boolean)?,
     onMoveDown: (() -> Boolean)?,
     completeInlineEdit: () -> Unit,
@@ -580,28 +590,17 @@ private fun TaskListRow(
     val displayDate = remember(task.date, languageTag) {
         task.date.takeIf { it.isNotBlank() }?.let { formatDateForLocale(it, languageTag, "MMM d EEE") }
     }
-    val mutedIcon = mutedIconColor()
-    val completionFillColor by animateColorAsState(
-        targetValue = if (task.completed) mutedIconColor() else Color.Transparent,
-        animationSpec = if (reduceMotion) snap() else tween(durationMillis = 180),
-        label = "completionFillColor"
-    )
-    val completionBorderColor by animateColorAsState(
-        targetValue = if (task.completed) Color.Transparent else mutedIcon,
-        animationSpec = if (reduceMotion) snap() else tween(durationMillis = 180),
-        label = "completionBorderColor"
-    )
-    val completionFillScale by animateFloatAsState(
-        targetValue = if (task.completed) 1f else 0.4f,
-        animationSpec = if (reduceMotion) {
-            snap()
-        } else {
-            spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium)
-        },
-        label = "completionFillScale"
-    )
+    val handleInteractionSource = remember { MutableInteractionSource() }
     val completionInteractionSource = remember { MutableInteractionSource() }
     val completionPressScale = rememberPressScale(completionInteractionSource, pressedScale = 0.78f)
+    val taskLabel = task.text.ifBlank { displayDate ?: t.t("pages.tasklist.noDate") }
+    val textFocusRequester = remember { FocusRequester() }
+    var returnsFocusToText by remember { mutableStateOf(false) }
+    LaunchedEffect(isEditing) {
+        if (isEditing || !returnsFocusToText) return@LaunchedEffect
+        returnsFocusToText = false
+        textFocusRequester.requestFocus()
+    }
     val taskTextLineHeight = with(LocalDensity.current) {
         taskTextStyle.fontSize.toDp() * (taskTextStyle.lineHeight.value / taskTextStyle.fontSize.value)
     }
@@ -642,9 +641,11 @@ private fun TaskListRow(
                             else -> false
                         }
                     }
-                    .focusable()
+                    .indication(handleInteractionSource, LocalIndication.current)
+                    .focusable(interactionSource = handleInteractionSource)
                     .semantics {
-                        contentDescription = t.t("app.dragHint")
+                        contentDescription = "${t.t("app.dragHint")}, $taskLabel"
+                        stateDescription = positionLabel
                         customActions = buildList {
                             onMoveUp?.let { action -> add(CustomAccessibilityAction(t.t("a11y.moveUp")) { action() }) }
                             onMoveDown?.let { action -> add(CustomAccessibilityAction(t.t("a11y.moveDown")) { action() }) }
@@ -662,7 +663,7 @@ private fun TaskListRow(
                 .bleed(end = TaskListDetailMetrics.completionOverlap)
                 .size(TaskListDetailMetrics.controlSize)
                 .semantics {
-                    contentDescription = task.text.ifBlank { displayDate ?: t.t("pages.tasklist.noDate") }
+                    contentDescription = taskLabel
                     role = Role.Checkbox
                     toggleableState = ToggleableState(task.completed)
                 }
@@ -673,26 +674,7 @@ private fun TaskListRow(
                 ) { onToggleCompletion() },
             contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(TaskListDetailMetrics.completionDotSize)
-                    .completionRipple(task.completed)
-                    .graphicsLayer {
-                        scaleX = completionPressScale
-                        scaleY = completionPressScale
-                    }
-                    .border(1.5.dp, completionBorderColor, CircleShape)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            scaleX = completionFillScale
-                            scaleY = completionFillScale
-                        }
-                        .background(completionFillColor, CircleShape)
-                )
-            }
+            CompletionCircle(task.completed, completionPressScale)
         }
         Column(modifier = Modifier.weight(1f).alignBy(TaskFirstLineCenter)) {
             if (displayDate != null) {
@@ -707,7 +689,11 @@ private fun TaskListRow(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(text = displayDate, style = taskDateTextStyle, color = mutedTextColor())
+                        Text(
+                            text = displayDate,
+                            style = if (isDue) taskDateTextStyle.copy(fontWeight = FontWeight.SemiBold) else taskDateTextStyle,
+                            color = if (isDue) MaterialTheme.colorScheme.onSurface else mutedTextColor()
+                        )
                         if (reminderKey != null) ReminderBell(reminderKey)
                     }
                 }
@@ -715,11 +701,14 @@ private fun TaskListRow(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .focusRequester(textFocusRequester)
                     .layout { measurable, constraints ->
-                        val placeable = measurable.measure(constraints)
+                        // フォーカスの輪が文字に重ならないよう、操作領域だけを開始側へ広げる
+                        val inset = TaskListDetailMetrics.textFocusInset.roundToPx()
+                        val placeable = measurable.measure(constraints.offset(horizontal = inset))
                         val center = maxOf(TaskListDetailMetrics.controlSize, taskTextLineHeight) / 2
-                        layout(placeable.width, placeable.height, mapOf(TaskFirstLineCenter to center.roundToPx())) {
-                            placeable.place(0, 0)
+                        layout(placeable.width - inset, placeable.height, mapOf(TaskFirstLineCenter to center.roundToPx())) {
+                            placeable.placeRelative(-inset, 0)
                         }
                     }
                     .then(
@@ -748,12 +737,26 @@ private fun TaskListRow(
                         }
                     )
                     .padding(vertical = taskTextVerticalPadding)
+                    .padding(start = TaskListDetailMetrics.textFocusInset)
             ) {
                 val textWeight = if (task.pinned && !task.completed) FontWeight.Bold else FontWeight.Medium
                 if (isEditing) {
                     var hasFocused by remember { mutableStateOf(false) }
                     var hasCommitted by remember { mutableStateOf(false) }
+                    fun handleEscape(event: KeyEvent): Boolean {
+                        if (event.key != Key.Escape) return false
+                        if (event.type == KeyEventType.KeyUp) {
+                            hasCommitted = true
+                            returnsFocusToText = true
+                            cancelInlineEdit()
+                        }
+                        return true
+                    }
                     val inlineEditKeyModifier = Modifier
+                        // IME が Escape で閉じるとフォーカスが外れて保存されるため、変換中でなければ先に受け取る
+                        .onPreInterceptKeyBeforeSoftKeyboard { event ->
+                            editingTextFieldValue.composition == null && handleEscape(event)
+                        }
                         .onPreviewKeyEvent { event ->
                             if (event.type != KeyEventType.KeyDown && event.type != KeyEventType.KeyUp) {
                                 return@onPreviewKeyEvent false
@@ -766,17 +769,12 @@ private fun TaskListRow(
                                     }
                                     if (event.type == KeyEventType.KeyUp) {
                                         hasCommitted = true
+                                        returnsFocusToText = true
                                         completeInlineEdit()
                                     }
                                     true
                                 }
-                                Key.Escape -> {
-                                    if (event.type == KeyEventType.KeyUp) {
-                                        hasCommitted = true
-                                        cancelInlineEdit()
-                                    }
-                                    true
-                                }
+                                Key.Escape -> handleEscape(event)
                                 else -> false
                             }
                         }
@@ -792,12 +790,14 @@ private fun TaskListRow(
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = {
                             hasCommitted = true
+                            returnsFocusToText = true
                             completeInlineEdit()
                         }),
                         modifier = Modifier
                             .fillMaxWidth()
                             .focusRequester(focusRequester)
                             .then(inlineEditKeyModifier)
+                            .semantics { hintText = t.t("a11y.editTask") }
                             .onFocusChanged { state ->
                                 if (state.isFocused) {
                                     hasFocused = true
@@ -838,12 +838,17 @@ private fun TaskListRow(
                     .clip(RoundedCornerShape(12.dp))
                     .clickable(
                         interactionSource = actionInteractionSource,
-                        indication = ripple(),
+                        indication = LocalIndication.current,
                         role = Role.Button,
                         onClick = onShowActions
                     )
                     .semantics {
-                        contentDescription = t.t(if (task.pinned) "pages.tasklist.unpinTask" else "pages.tasklist.setDate")
+                        val action = when {
+                            task.pinned -> t.t("pages.tasklist.unpinTask")
+                            displayDate != null -> "${t.t("pages.tasklist.setDate")}: $displayDate"
+                            else -> t.t("pages.tasklist.setDate")
+                        }
+                        contentDescription = if (task.text.isBlank()) action else "$action, ${task.text}"
                     },
                 contentAlignment = Alignment.Center
             ) {
@@ -855,7 +860,7 @@ private fun TaskListRow(
                     Icon(
                         imageVector = ImageVector.vectorResource(if (pinned) R.drawable.ic_push_pin else R.drawable.ic_calendar_today),
                         contentDescription = null,
-                        tint = mutedIcon,
+                        tint = mutedIconColor(),
                         modifier = Modifier.size(AppIconMetrics.compactActionIconSize)
                     )
                 }
@@ -1005,6 +1010,7 @@ fun TaskListDetailContent(
     val languageTag = t.languageTag()
     val canSort = remember(autoSort, displayTasks) { !autoSort && displayTasks.size >= 2 }
     val hasCompletedTasks = remember(displayTasks) { displayTasks.any { it.completed } }
+    val todayKey = rememberTodayDateKey()
     var newTaskInputWidthPx by remember { mutableIntStateOf(0) }
     var newTaskInputBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
     var taskListCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -1095,6 +1101,9 @@ fun TaskListDetailContent(
             }
         }
     }
+    var highlightedHistoryOption by remember(historyOptions) { mutableStateOf<String?>(null) }
+    var isHistoryDismissed by remember(newTaskText) { mutableStateOf(false) }
+    val showsHistory = isNewTaskInputFocused && historyOptions.isNotEmpty() && !isHistoryDismissed
 
     fun checkTaskSwap() {
         val ordered = dragOrderedTasks?.toMutableList() ?: return
@@ -1304,6 +1313,23 @@ fun TaskListDetailContent(
         }
     }
 
+    fun saveTaskListDetails() {
+        val trimmed = editName.trim()
+        if (trimmed.isEmpty()) return
+        val updates = mutableMapOf<String, Any?>("updatedAt" to nowMillis())
+        if (trimmed != taskList.name) updates["name"] = trimmed
+        if (editBackground != taskList.background) updates["background"] = editBackground
+        if (updates.size > 1) {
+            removeListError = null
+            mutationQueue.enqueue(
+                onError = { error -> recordNonFatalException("task_list_update", error) }
+            ) {
+                db.collection("taskLists").document(taskList.id).update(updates.toMap())
+            }
+        }
+        showEditDialog = false
+    }
+
     fun removeTaskList() {
         if (removingList) return
         removingList = true
@@ -1392,6 +1418,25 @@ fun TaskListDetailContent(
         }
     }
 
+    fun submitHistoryOption(option: String) {
+        newTaskText = option
+        addTask()
+        newTaskFocusRequester.requestFocus()
+    }
+
+    fun handleHistoryKey(event: KeyEvent): Boolean {
+        if (event.type != KeyEventType.KeyDown || !showsHistory) return false
+        val index = highlightedHistoryOption?.let(historyOptions::indexOf) ?: -1
+        when (event.key) {
+            Key.DirectionDown -> highlightedHistoryOption = historyOptions[minOf(index + 1, historyOptions.lastIndex)]
+            Key.DirectionUp -> highlightedHistoryOption = historyOptions.getOrNull(index - 1)
+            Key.Enter, Key.NumPadEnter -> submitHistoryOption(highlightedHistoryOption ?: return false)
+            Key.Escape -> isHistoryDismissed = true
+            else -> return false
+        }
+        return true
+    }
+
     LazyColumn(
         state = lazyListState,
         modifier = Modifier
@@ -1399,7 +1444,7 @@ fun TaskListDetailContent(
             .onGloballyPositioned { coordinates ->
                 taskListCoordinates = coordinates
             }
-            .pointerInput(Unit) {
+            .pointerInput(taskList.id) {
                 awaitPointerEventScope {
                     var downPosition: Offset? = null
                     var isTapCandidate = false
@@ -1413,7 +1458,8 @@ fun TaskListDetailContent(
                             }
                             change.changedToUpIgnoreConsumed() -> {
                                 val startPosition = downPosition
-                                if (startPosition != null && isTapCandidate && currentNewTaskInputFocus.value) {
+                                // 編集を始めたタップでは、編集欄がフォーカスを引き継ぐ（外すと IME が閉じて編集も終わる）
+                                if (startPosition != null && isTapCandidate && currentNewTaskInputFocus.value && editingTaskId == null) {
                                     val tapInRoot = currentTaskListCoordinates.value?.localToRoot(change.position)
                                     val inputBounds = currentNewTaskInputBounds.value
                                     if (tapInRoot != null && (inputBounds == null || !inputBounds.contains(tapInRoot))) {
@@ -1517,6 +1563,11 @@ fun TaskListDetailContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .focusRequester(newTaskFocusRequester)
+                            .onPreviewKeyEvent(::handleHistoryKey)
+                            .semantics {
+                                hintText = t.t("pages.tasklist.addTaskPlaceholder")
+                                highlightedHistoryOption?.let { stateDescription = it }
+                            }
                             .onFocusChanged { state ->
                                 isNewTaskInputFocused = state.isFocused
                                 onNewTaskInputFocusChange(state.isFocused)
@@ -1585,7 +1636,7 @@ fun TaskListDetailContent(
                     )
                     AppThemeScope {
                         DropdownMenu(
-                            expanded = isNewTaskInputFocused && historyOptions.isNotEmpty(),
+                            expanded = showsHistory,
                             onDismissRequest = { focusManager.clearFocus(force = true) },
                             offset = DpOffset(0.dp, 4.dp),
                             properties = PopupProperties(focusable = false, dismissOnClickOutside = false),
@@ -1597,7 +1648,16 @@ fun TaskListDetailContent(
                                 .heightIn(max = 220.dp)
                         ) {
                             historyOptions.forEach { option ->
+                                val isHighlighted = option == highlightedHistoryOption
+                                val bringIntoViewRequester = remember { BringIntoViewRequester() }
+                                LaunchedEffect(isHighlighted) {
+                                    if (isHighlighted) bringIntoViewRequester.bringIntoView()
+                                }
                                 DropdownMenuItem(
+                                    modifier = Modifier
+                                        .bringIntoViewRequester(bringIntoViewRequester)
+                                        .background(if (isHighlighted) rowActiveColor() else Color.Transparent)
+                                        .semantics { selected = isHighlighted },
                                     text = {
                                         Text(
                                             text = option,
@@ -1605,11 +1665,7 @@ fun TaskListDetailContent(
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                     },
-                                    onClick = {
-                                        newTaskText = option
-                                        addTask()
-                                        newTaskFocusRequester.requestFocus()
-                                    }
+                                    onClick = { submitHistoryOption(option) }
                                 )
                             }
                         }
@@ -1720,6 +1776,7 @@ fun TaskListDetailContent(
                     reduceMotion = reduceMotion,
                     taskDragOffset = rowDragOffset,
                     languageTag = languageTag,
+                    isDue = !task.completed && task.date.isNotBlank() && task.date <= todayKey,
                     taskTextStyle = taskTextStyle,
                     taskDateTextStyle = taskDateTextStyle,
                     editingTextFieldValue = rowEditingTextFieldValue,
@@ -1777,6 +1834,10 @@ fun TaskListDetailContent(
                             taskDragOffset = 0f
                         }
                     },
+                    positionLabel = t.t(
+                        "a11y.listPosition",
+                        mapOf("index" to "${index + 1}", "total" to "${displayTasks.size}")
+                    ),
                     onMoveUp = if (
                         index > 0 && canReorderTasks(task, displayTasks[index - 1], autoSort)
                     ) ({ moveTaskBy(task.id, -1) }) else null,
@@ -1860,8 +1921,10 @@ fun TaskListDetailContent(
                         value = editName,
                         onValueChange = { editName = it },
                         placeholder = t.t("app.taskListNamePlaceholder"),
-                        contentDescription = t.t("app.taskListName"),
-                        enabled = !removingList
+                        label = t.t("app.taskListName"),
+                        enabled = !removingList,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { if (canSave) saveTaskListDetails() })
                     )
                 }
                 AppColorPicker(
@@ -1880,23 +1943,7 @@ fun TaskListDetailContent(
             }
             AppButton(
                 t.t("taskList.save"),
-                onClick = {
-                    val trimmed = editName.trim()
-                    if (trimmed.isNotEmpty()) {
-                        val updates = mutableMapOf<String, Any?>("updatedAt" to nowMillis())
-                        if (trimmed != taskList.name) updates["name"] = trimmed
-                        if (editBackground != taskList.background) updates["background"] = editBackground
-                        if (updates.size > 1) {
-                            removeListError = null
-                            mutationQueue.enqueue(
-                                onError = { error -> recordNonFatalException("task_list_update", error) }
-                            ) {
-                                db.collection("taskLists").document(taskList.id).update(updates.toMap())
-                            }
-                        }
-                        showEditDialog = false
-                    }
-                },
+                onClick = { saveTaskListDetails() },
                 enabled = canSave,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -2014,7 +2061,10 @@ fun TaskListDetailContent(
                                         if (currentShareCode == code) shareCopyRevision += 1
                                     }
                                 },
-                                style = AppButtonStyle.Secondary
+                                style = AppButtonStyle.Secondary,
+                                modifier = Modifier.semantics {
+                                    if (shareCopyRevision > 0) liveRegion = LiveRegionMode.Polite
+                                }
                             )
                         }
                     }

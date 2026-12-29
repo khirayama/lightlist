@@ -33,7 +33,7 @@ test:
   rm -rf {app,baselineprofile}/build/outputs/androidTest-results/managedDevice
   cd ../../firebase && just with-emulators auth,firestore "cd ../apps/android && ./gradlew :app:testDeviceDebugAndroidTest"
   ./gradlew :baselineprofile:testDeviceBenchmarkReleaseAndroidTest -PlightlistAllowDebugReleaseSigning=true -Pandroid.testInstrumentationRunnerArguments.class=com.lightlist.baselineprofile.ReleaseLaunchTest -x :app:uploadCrashlyticsMappingFileBenchmarkRelease
-  just _verify-tests app 9
+  just _verify-tests app 12
   just _verify-tests baselineprofile 1
 
 # テストの process が落ちても Gradle は成功で終わることがあるため、実行された件数と失敗を結果ファイルで確かめる

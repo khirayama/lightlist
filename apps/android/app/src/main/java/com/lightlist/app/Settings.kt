@@ -1,5 +1,8 @@
 package com.lightlist.app
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import android.Manifest
 import android.content.ClipData
 import android.content.Context
@@ -318,7 +321,7 @@ private fun ApiTokensDialog(userId: String, onDismiss: () -> Unit) {
     }
 
     @Composable
-    fun CopyField(value: String, singleLine: Boolean = true) {
+    fun CopyField(value: String, label: String, singleLine: Boolean = true) {
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top
@@ -344,7 +347,12 @@ private fun ApiTokensDialog(userId: String, onDismiss: () -> Unit) {
                         copiedValue = value
                     }
                 },
-                style = AppButtonStyle.Secondary
+                style = AppButtonStyle.Secondary,
+                modifier = Modifier.semantics {
+                    val isCopied = copiedValue == value
+                    contentDescription = "${t.t(if (isCopied) "common.copied" else "common.copy")}, $label"
+                    if (isCopied) liveRegion = LiveRegionMode.Polite
+                }
             )
         }
     }
@@ -397,7 +405,7 @@ private fun ApiTokensDialog(userId: String, onDismiss: () -> Unit) {
             }
             if (expanded) {
                 Box(Modifier.padding(bottom = 12.dp)) {
-                    CopyField(example.snippet, singleLine = false)
+                    CopyField(example.snippet, example.name, singleLine = false)
                 }
             }
         }
@@ -425,7 +433,7 @@ private fun ApiTokensDialog(userId: String, onDismiss: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 AppDialogField(t.t("settings.apiTokens.tokenLabel")) {
-                    CopyField(createdToken.orEmpty())
+                    CopyField(createdToken.orEmpty(), t.t("settings.apiTokens.tokenLabel"))
                 }
                 Column {
                     AppFieldLabel(t.t("settings.apiTokens.setupLabel"), Modifier.padding(bottom = 4.dp))
@@ -438,7 +446,7 @@ private fun ApiTokensDialog(userId: String, onDismiss: () -> Unit) {
                     onValueChange = {},
                     readOnly = true,
                     monospace = true,
-                    contentDescription = t.t("settings.apiTokens.endpointLabel")
+                    label = t.t("settings.apiTokens.endpointLabel")
                 )
             }
             AppDialogField(t.t("settings.apiTokens.nameLabel")) {
@@ -446,7 +454,7 @@ private fun ApiTokensDialog(userId: String, onDismiss: () -> Unit) {
                     value = name,
                     onValueChange = { name = apiTokenNamePrefix(it) },
                     placeholder = t.t("settings.apiTokens.namePlaceholder"),
-                    contentDescription = t.t("settings.apiTokens.nameLabel"),
+                    label = t.t("settings.apiTokens.nameLabel"),
                     enabled = !isCreating && !isDeleting,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { createToken() })
@@ -500,7 +508,10 @@ private fun ApiTokensDialog(userId: String, onDismiss: () -> Unit) {
                                 t.t("settings.apiTokens.delete"),
                                 onClick = { deleteTarget = apiToken },
                                 style = AppButtonStyle.Danger,
-                                enabled = !isCreating && !isDeleting && isOnline
+                                enabled = !isCreating && !isDeleting && isOnline,
+                                modifier = Modifier.semantics {
+                                    contentDescription = "${t.t("settings.apiTokens.delete")}, ${displayName(apiToken)}"
+                                }
                             )
                         }
                     }
@@ -584,12 +595,13 @@ fun SettingsDivider() {
 
 @Composable
 private fun SettingsRow(
+    modifier: Modifier = Modifier,
     enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
     content: @Composable RowScope.() -> Unit
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
             .then(
@@ -653,13 +665,28 @@ private fun SettingsSelectRow(
     }
 }
 
+// 変更フォームは開くと最初の欄へ、閉じると開いた行へフォーカスを移す
+@Composable
+private fun FormFocusEffect(isOpen: Boolean, field: FocusRequester, row: FocusRequester) {
+    var wasOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(isOpen) {
+        if (isOpen) {
+            field.requestFocus()
+        } else if (wasOpen) {
+            row.requestFocus()
+        }
+        wasOpen = isOpen
+    }
+}
+
 @Composable
 private fun SettingsNavigationRow(
     label: String,
+    modifier: Modifier = Modifier,
     enabled: Boolean = true,
     onClick: () -> Unit
 ) {
-    SettingsRow(enabled = enabled, onClick = onClick) {
+    SettingsRow(modifier = modifier, enabled = enabled, onClick = onClick) {
         Text(
             label,
             style = AppRowTextStyle,
@@ -831,6 +858,14 @@ fun SettingsView(
         enableNotifications(uid, key)
     }
 
+    val emailChangeRowFocus = remember { FocusRequester() }
+    val newEmailFocus = remember { FocusRequester() }
+    val emailChangeFocus = rememberFormFocus(isChangingEmail)
+    val passwordChangeRowFocus = remember { FocusRequester() }
+    val currentPasswordFocus = remember { FocusRequester() }
+    FormFocusEffect(showEmailChangeDialog, newEmailFocus, emailChangeRowFocus)
+    FormFocusEffect(showPasswordChangeForm, currentPasswordFocus, passwordChangeRowFocus)
+
     fun closeEmailChange() {
         showEmailChangeDialog = false
         newEmail = ""
@@ -843,8 +878,12 @@ fun SettingsView(
         if (isChangingEmail || !isOnline || newEmail.isBlank() || emailChangePassword.isEmpty()) return
         val trimmedEmail = newEmail.trim()
         emailChangeError = validateEmailField(t, trimmedEmail, rejectBlockedDomain = true)
-        if (emailChangeError != null) return
+        if (emailChangeError != null) {
+            newEmailFocus.requestFocus()
+            return
+        }
         newEmail = trimmedEmail
+        emailChangeFocus.save()
         isChangingEmail = true
         scope.launch {
             try {
@@ -892,7 +931,11 @@ fun SettingsView(
                     }
                     SettingsDivider()
                     if (!showEmailChangeDialog) {
-                        SettingsNavigationRow(label = t.t("settings.emailChange.title"), enabled = isOnline) {
+                        SettingsNavigationRow(
+                            label = t.t("settings.emailChange.title"),
+                            modifier = Modifier.focusRequester(emailChangeRowFocus),
+                            enabled = isOnline
+                        ) {
                             showEmailChangeDialog = true
                         }
                         if (!isOnline) {
@@ -900,7 +943,7 @@ fun SettingsView(
                         }
                     } else {
                         Column(
-                            modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
+                            modifier = Modifier.formFocus(emailChangeFocus).padding(top = 4.dp, bottom = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             if (emailChangeSuccess) {
@@ -921,15 +964,17 @@ fun SettingsView(
                                         value = newEmail,
                                         onValueChange = { newEmail = it },
                                         placeholder = t.t("settings.emailChange.newEmailPlaceholder"),
-                                        contentDescription = t.t("settings.emailChange.newEmailLabel"),
+                                        label = t.t("settings.emailChange.newEmailLabel"),
                                         enabled = !isChangingEmail,
                                         keyboardOptions = KeyboardOptions(
                                             keyboardType = KeyboardType.Email,
                                             imeAction = ImeAction.Next
                                         ),
-                                        modifier = Modifier.semantics {
-                                            contentType = ContentType.NewUsername + ContentType.EmailAddress
-                                        }
+                                        modifier = Modifier
+                                            .focusRequester(newEmailFocus)
+                                            .semantics {
+                                                contentType = ContentType.NewUsername + ContentType.EmailAddress
+                                            }
                                     )
                                 }
                                 SettingsPasswordField(
@@ -960,9 +1005,17 @@ fun SettingsView(
                     }
                     SettingsDivider()
                     if (showPasswordChangeForm) {
-                        PasswordChangeForm(isOnline = isOnline, onClose = { showPasswordChangeForm = false })
+                        PasswordChangeForm(
+                            isOnline = isOnline,
+                            currentPasswordFocus = currentPasswordFocus,
+                            onClose = { showPasswordChangeForm = false }
+                        )
                     } else {
-                        SettingsNavigationRow(label = t.t("settings.passwordChange.title"), enabled = isOnline) {
+                        SettingsNavigationRow(
+                            label = t.t("settings.passwordChange.title"),
+                            modifier = Modifier.focusRequester(passwordChangeRowFocus),
+                            enabled = isOnline
+                        ) {
                             showPasswordChangeForm = true
                         }
                     }
@@ -1113,9 +1166,11 @@ fun SettingsView(
     if (showDeleteDialog) {
         var deletePassword by remember { mutableStateOf("") }
         var deleteError by remember { mutableStateOf<String?>(null) }
+        val deleteFocus = rememberFormFocus(isDeletingAccount)
         fun deleteAccount() {
             if (deletePassword.isEmpty() || isDeletingAccount || !isOnline) return
             val password = deletePassword
+            deleteFocus.save()
             isDeletingAccount = true
             deleteError = null
             accountDeletionScope.launch {
@@ -1182,7 +1237,7 @@ fun SettingsView(
             }
         ) {
             Column(
-                modifier = Modifier.padding(top = 16.dp),
+                modifier = Modifier.formFocus(deleteFocus).padding(top = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 AppFieldLabel(t.t("auth.form.password"))
@@ -1190,7 +1245,8 @@ fun SettingsView(
                     value = deletePassword,
                     onValueChange = { deletePassword = it },
                     placeholder = t.t("auth.form.password"),
-                    contentDescription = t.t("auth.form.password"),
+                    label = t.t("auth.form.password"),
+                    error = deleteError,
                     enabled = !isDeletingAccount,
                     password = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -1326,7 +1382,7 @@ fun SettingsView(
 }
 
 @Composable
-private fun PasswordChangeForm(isOnline: Boolean, onClose: () -> Unit) {
+private fun PasswordChangeForm(isOnline: Boolean, currentPasswordFocus: FocusRequester, onClose: () -> Unit) {
     val t = LocalTranslations.current
     val scope = rememberCoroutineScope()
     var currentPassword by remember { mutableStateOf("") }
@@ -1335,13 +1391,20 @@ private fun PasswordChangeForm(isOnline: Boolean, onClose: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var isChanged by remember { mutableStateOf(false) }
     var isSubmitting by remember { mutableStateOf(false) }
+    val newPasswordFocus = remember { FocusRequester() }
+    val confirmPasswordFocus = remember { FocusRequester() }
+    val formFocus = rememberFormFocus(isSubmitting)
     val canSubmit = currentPassword.isNotEmpty() && newPassword.isNotEmpty() && confirmPassword.isNotEmpty() &&
         !isSubmitting && isOnline
 
     fun submit() {
         if (!canSubmit) return
         error = validateNewPassword(t, newPassword, confirmPassword)
-        if (error != null) return
+        if (error != null) {
+            (if (newPassword.length < 8) newPasswordFocus else confirmPasswordFocus).requestFocus()
+            return
+        }
+        formFocus.save()
         isSubmitting = true
         scope.launch {
             try {
@@ -1359,7 +1422,7 @@ private fun PasswordChangeForm(isOnline: Boolean, onClose: () -> Unit) {
     }
 
     Column(
-        modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
+        modifier = Modifier.formFocus(formFocus).padding(top = 4.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (isChanged) {
@@ -1382,13 +1445,15 @@ private fun PasswordChangeForm(isOnline: Boolean, onClose: () -> Unit) {
             label = t.t("settings.passwordChange.currentPasswordLabel"),
             value = currentPassword,
             onValueChange = { currentPassword = it },
-            enabled = !isSubmitting
+            enabled = !isSubmitting,
+            modifier = Modifier.focusRequester(currentPasswordFocus)
         )
         SettingsPasswordField(
             label = t.t("settings.passwordChange.newPasswordLabel"),
             value = newPassword,
             onValueChange = { newPassword = it },
             enabled = !isSubmitting,
+            modifier = Modifier.focusRequester(newPasswordFocus),
             isNewPassword = true
         )
         SettingsPasswordField(
@@ -1396,6 +1461,7 @@ private fun PasswordChangeForm(isOnline: Boolean, onClose: () -> Unit) {
             value = confirmPassword,
             onValueChange = { confirmPassword = it },
             enabled = !isSubmitting,
+            modifier = Modifier.focusRequester(confirmPasswordFocus),
             isNewPassword = true,
             onDone = { submit() }
         )
@@ -1424,6 +1490,7 @@ private fun SettingsPasswordField(
     value: String,
     onValueChange: (String) -> Unit,
     enabled: Boolean,
+    modifier: Modifier = Modifier,
     isNewPassword: Boolean = false,
     onDone: (() -> Unit)? = null
 ) {
@@ -1433,12 +1500,12 @@ private fun SettingsPasswordField(
             value = value,
             onValueChange = onValueChange,
             placeholder = "",
-            contentDescription = label,
+            label = label,
             enabled = enabled,
             password = true,
             keyboardOptions = KeyboardOptions(imeAction = if (onDone == null) ImeAction.Next else ImeAction.Done),
             keyboardActions = if (onDone == null) KeyboardActions.Default else KeyboardActions(onDone = { onDone() }),
-            modifier = Modifier.semantics {
+            modifier = modifier.semantics {
                 contentType = if (isNewPassword) ContentType.NewPassword else ContentType.Password
             }
         )

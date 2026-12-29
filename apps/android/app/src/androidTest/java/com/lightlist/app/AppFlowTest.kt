@@ -2,6 +2,7 @@ package com.lightlist.app
 
 import android.content.Intent
 import android.graphics.Rect
+import android.view.KeyEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -105,7 +106,7 @@ class AppFlowTest {
     }
 
     private fun signIn(email: String, password: String) {
-        find(By.desc(t.t("auth.form.email")))
+        find(By.hint(t.t("auth.form.email")))
         val (emailField, passwordField) = device.findObjects(By.clazz("android.widget.EditText"))
         emailField.text = email
         passwordField.text = password
@@ -155,6 +156,61 @@ class AppFlowTest {
         assertTrue(device.hasObject(checkbox("eggs").checked(false)))
     }
 
+    // 名前は、フォーカスのある node 自身か、その子の node に付く
+    private fun waitForFocus(name: String) {
+        fun focusedNames() = device.findObject(By.focused(true))
+            ?.let { node -> (node.findObjects(By.enabled(true)) + node).flatMap { listOfNotNull(it.text, it.contentDescription) } }
+            .orEmpty()
+        if (!device.wait({ name in focusedNames() }, TIMEOUT_MS)) throw AssertionError("$name ではなく ${focusedNames()} にフォーカスがある")
+    }
+
+    @Test
+    fun worksWithHardwareKeyboard() {
+        val email = createAccount()
+        launch()
+        signIn(email, PASSWORD)
+        find(By.desc(t.t("taskList.share")))
+        addTask("oat milk")
+        find(checkbox("oat milk"))
+        val addField = find(By.hint(t.t("pages.tasklist.addTaskPlaceholder")))
+        assertEquals("編集欄の名前が入力内容の読み上げを隠す", null, addField.contentDescription)
+
+        // 入力候補: 上下で選び、Enter で追加し、Escape で閉じる
+        val input = By.clazz("android.widget.EditText")
+        val label = By.text("oat milk")
+        find(input).text = "oat"
+        assertTrue("候補が出ない", device.wait({ it.findObjects(label).size == 2 }, TIMEOUT_MS))
+        device.pressKeyCode(KeyEvent.KEYCODE_DPAD_DOWN)
+        device.pressKeyCode(KeyEvent.KEYCODE_ENTER)
+        assertTrue("候補が追加されない", device.wait({ it.findObjects(checkbox("oat milk")).size == 2 }, TIMEOUT_MS))
+        find(input).text = "oat"
+        assertTrue("候補が出ない", device.wait({ it.findObjects(label).size == 3 }, TIMEOUT_MS))
+        device.pressKeyCode(KeyEvent.KEYCODE_ESCAPE)
+        assertTrue("候補が閉じない", device.wait({ it.findObjects(label).size == 2 }, TIMEOUT_MS))
+        addTask("oats")
+        find(checkbox("oats"))
+        waitForServer("oats")
+        device.waitForIdle()
+
+        // 編集: Enter で保存、Escape で取り消し、どちらも本文へフォーカスが戻る
+        find(By.text("oats")).click()
+        find(By.text("oats").clazz("android.widget.EditText").focused(true)).text = "oats y"
+        device.pressKeyCode(KeyEvent.KEYCODE_ENTER)
+        waitForFocus("oats y")
+        waitForServer("oatsy")
+        device.pressKeyCode(KeyEvent.KEYCODE_ENTER)
+        find(By.text("oats y").clazz("android.widget.EditText").focused(true)).text = "oats z"
+        device.pressKeyCode(KeyEvent.KEYCODE_ESCAPE)
+        waitForFocus("oats y")
+
+        // 並び替え: ハンドルへ移動し、Alt + 下で動かす
+        val top = find(checkbox("oats y")).visibleBounds.top
+        repeat(2) { device.pressKeyCode(KeyEvent.KEYCODE_TAB, KeyEvent.META_SHIFT_ON) }
+        waitForFocus("${t.t("app.dragHint")}, oats y")
+        device.pressKeyCode(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.META_ALT_ON)
+        assertTrue("並び替わらない", device.wait({ (it.findObject(checkbox("oats y"))?.visibleBounds?.top ?: 0) > top }, TIMEOUT_MS))
+    }
+
     @Test
     fun reminderCalendarIsFullyVisible() {
         val email = createAccount()
@@ -190,7 +246,7 @@ class AppFlowTest {
         find(By.text(t.t("auth.error.invalidCredential")))
         find(By.clazz("android.widget.EditText")).text = PASSWORD
         find(By.text(t.t("auth.button.delete"))).click()
-        find(By.desc(t.t("auth.form.email")))
+        find(By.hint(t.t("auth.form.email")))
     }
 
     @Test

@@ -38,6 +38,9 @@
 - `rememberUpdatedState` に local 関数の参照（`::commitTaskListOrder`）を渡さない。Compose compiler が参照を memoize し、関数内の `val`（`displayTaskLists` など）が初回コンポーズの値に固定される。`{ ids: List<String> -> commitTaskListOrder(ids) }` のようにラムダで包む（参照のままだと空配列が pending になり、書き込み完了まで一覧が空状態になった）。
 - 本文の長押し並び替えは、本文の `clickable` より後ろに `pointerInput` + `detectDragGesturesAfterLongPress` を置く（後ろの modifier が先に up を消費して編集開始の click を止める）。長押し成立前の `LazyColumn` / `HorizontalPager` の移動で長押しは取り消されるため、スクロールやページ切替を別途止めない。
 - `detectDragGesturesAfterLongPress` は coroutine が取り消されても `onDragCancel` を呼ぶため、自動スクロールで画面外の行が破棄されるとその行の `onDragCancel` が届く。`onDragCancel` は `draggingTaskId` が自分の task のときだけドラッグ状態を解除する。
+- 編集欄の名前は `AppTextField` の `label`（`hintText`）で付ける。`contentDescription` は入力内容の代わりに読まれる。UI テストでは `By.hint` で探す。
+- フォーカスの輪は `UI.kt` の `AppIndication`（`LocalIndication`）が描く。輪は操作領域の内側に描かれるため、文字が端から始まる部品は操作領域のほうを広げる（`textFocusInset`）。
+- ソフトウェアキーボードの表示中は Escape を IME が先に受け取って閉じる（フォーカスが外れ、編集が保存される）。取り消しに使う欄は `onPreInterceptKeyBeforeSoftKeyboard` で受け取る。
 - IME が閉じたときの `clearFocus` は、追加欄か編集欄にフォーカスがある場合だけ行う（無条件だと Tab キーで入力欄から出た先のフォーカスが消えて先頭へ戻り、タスク行と Alt + 上下の並び替えに届かない）。
 
 ## 状態・Firebase

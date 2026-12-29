@@ -1,5 +1,8 @@
 package com.lightlist.app
 
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.snap
@@ -21,7 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -49,7 +51,6 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -57,7 +58,6 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import com.google.firebase.Firebase
 import com.google.firebase.firestore.firestore
-import androidx.compose.foundation.border
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
@@ -92,14 +92,14 @@ private val calendarTaskComparator = compareByDescending<CalendarTask> { it.pinn
     .thenBy { it.taskListIndex }
     .thenBy { it.taskIndex }
 
-private fun flattenCalendarTasks(taskLists: List<TaskListDetail>): List<CalendarTask> {
+// 完了した行（settlingTasks）は、消えるまで元の位置に保つ
+fun flattenCalendarTasks(taskLists: List<TaskListDetail>, settlingTasks: Collection<CalendarTask>): List<CalendarTask> {
     return taskLists.flatMapIndexed { taskListIndex, taskList ->
-        taskList.tasks
-            .filter { !it.completed }
-            .mapIndexed { taskIndex, task ->
-                makeCalendarTask(taskList, task, taskListIndex, taskIndex)
-            }
-    }.sortedWith(calendarTaskComparator)
+        val heldIndexes = settlingTasks.filter { it.taskListId == taskList.id }.associate { it.taskId to it.taskIndex }
+        holdTaskPositions(taskList.tasks, heldIndexes)
+            .mapIndexed { taskIndex, task -> makeCalendarTask(taskList, task, taskListIndex, taskIndex) }
+            .filter { !it.completed && it.taskId !in heldIndexes }
+    }.plus(settlingTasks).sortedWith(calendarTaskComparator)
 }
 
 private fun makeCalendarTask(
@@ -150,19 +150,14 @@ fun CalendarScreen(
     var pendingCalendarHistories by remember(userId) { mutableStateOf<Map<String, List<String>>>(emptyMap()) }
     var calendarMutationRevisions by remember(userId) { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var calendarMutationSequence by remember(userId) { mutableIntStateOf(0) }
-    val calendarTasks = remember(calendarTaskLists, pendingCalendarTaskLists) {
-        flattenCalendarTasks(calendarTaskLists.map { taskList ->
-            taskList.copy(tasks = pendingCalendarTaskLists[taskList.id] ?: taskList.tasks)
-        })
-    }
     var settlingCalendarTasks by remember { mutableStateOf<Map<String, CalendarTask>>(emptyMap()) }
-    val visibleCalendarTasks = remember(calendarTasks, settlingCalendarTasks) {
-        if (settlingCalendarTasks.isEmpty()) {
-            calendarTasks
-        } else {
-            (calendarTasks.filter { it.id !in settlingCalendarTasks } + settlingCalendarTasks.values)
-                .sortedWith(calendarTaskComparator)
-        }
+    val visibleCalendarTasks = remember(calendarTaskLists, pendingCalendarTaskLists, settlingCalendarTasks) {
+        flattenCalendarTasks(
+            calendarTaskLists.map { taskList ->
+                taskList.copy(tasks = pendingCalendarTaskLists[taskList.id] ?: taskList.tasks)
+            },
+            settlingCalendarTasks.values
+        )
     }
     var selectedDateKey by rememberSaveable { mutableStateOf<String?>(null) }
     var displayedMonth by remember {
@@ -380,6 +375,9 @@ fun CalendarScreen(
         }
     }
 
+    val focusManager = LocalFocusManager.current
+    var focusedCompletionTaskId by remember { mutableStateOf<String?>(null) }
+
     fun completeCalendarTask(task: CalendarTask) {
         if (task.completed) return
         haptic.performHapticFeedback(HapticFeedbackType.ToggleOn)
@@ -387,6 +385,10 @@ fun CalendarScreen(
         updateCalendarTask(task, "completed") { it.copy(completed = true) }
         scope.launch {
             delay(CompletionSettleMillis)
+            // 行が消えるとフォーカスが失われるため、先に隣の行（なければ追加ボタン）へ移す
+            if (focusedCompletionTaskId == task.id && !focusManager.moveFocus(FocusDirection.Down)) {
+                focusManager.moveFocus(FocusDirection.Up)
+            }
             settlingCalendarTasks = settlingCalendarTasks - task.id
         }
     }
@@ -549,6 +551,13 @@ fun CalendarScreen(
                         },
                         onOpenTaskList = { openTaskList(item.task.taskListId) },
                         onToggleComplete = { completeCalendarTask(item.task) },
+                        onCompletionFocusChange = { isFocused ->
+                            if (isFocused) {
+                                focusedCompletionTaskId = item.task.id
+                            } else if (focusedCompletionTaskId == item.task.id) {
+                                focusedCompletionTaskId = null
+                            }
+                        },
                         onOpenActions = { editingTask = item.task }
                     )
                 }
@@ -760,6 +769,7 @@ private fun CalendarTaskSheet(
                 value = text,
                 onValueChange = { text = it },
                 placeholder = t.t("pages.tasklist.addTaskPlaceholder"),
+                label = t.t("pages.tasklist.addTaskPlaceholder"),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { submit() }),
                 modifier = Modifier.focusRequester(textFocusRequester)
@@ -833,6 +843,7 @@ private fun CalendarTaskRow(
     onSelectDate: () -> Unit,
     onOpenTaskList: () -> Unit,
     onToggleComplete: () -> Unit,
+    onCompletionFocusChange: (Boolean) -> Unit,
     onOpenActions: () -> Unit
 ) {
     val t = LocalTranslations.current
@@ -849,16 +860,6 @@ private fun CalendarTaskRow(
     val mutedText = mutedTextColor()
     val mutedIcon = mutedIconColor()
     val taskLabelFallback = task.text.ifBlank { dateLabel ?: t.t("pages.tasklist.noDate") }
-    val completionFillColor by animateColorAsState(
-        targetValue = if (task.completed) mutedIconColor() else Color.Transparent,
-        animationSpec = if (reduceMotion) snap() else tween(durationMillis = 180),
-        label = "calendarCompletionFill"
-    )
-    val completionBorderColor by animateColorAsState(
-        targetValue = if (task.completed) Color.Transparent else mutedIcon,
-        animationSpec = if (reduceMotion) snap() else tween(durationMillis = 180),
-        label = "calendarCompletionBorder"
-    )
     val calendarCompletionInteractionSource = remember { MutableInteractionSource() }
     val calendarCompletionPressScale = rememberPressScale(calendarCompletionInteractionSource, pressedScale = 0.78f)
     val metaTextStyle = AppCaptionRegularTextStyle
@@ -873,6 +874,7 @@ private fun CalendarTaskRow(
             modifier = Modifier
                 .size(48.dp)
                 .clip(RoundedCornerShape(12.dp))
+                .onFocusChanged { onCompletionFocusChange(it.isFocused) }
                 .clickable(
                     interactionSource = calendarCompletionInteractionSource,
                     indication = LocalIndication.current,
@@ -885,16 +887,7 @@ private fun CalendarTaskRow(
                 },
             contentAlignment = Alignment.Center
         ) {
-            Box(
-                Modifier
-                    .size(TaskListDetailMetrics.completionDotSize)
-                    .graphicsLayer {
-                        scaleX = calendarCompletionPressScale
-                        scaleY = calendarCompletionPressScale
-                    }
-                    .border(1.5.dp, completionBorderColor, CircleShape)
-                    .background(completionFillColor, CircleShape)
-            )
+            CompletionCircle(task.completed, calendarCompletionPressScale)
         }
         Column(
             modifier = Modifier

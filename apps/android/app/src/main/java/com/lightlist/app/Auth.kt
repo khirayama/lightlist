@@ -1,5 +1,7 @@
 package com.lightlist.app
 
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -53,7 +55,6 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.firestore
 import kotlinx.coroutines.CancellationException
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -509,34 +510,31 @@ fun AuthView(
     CompositionLocalProvider(
         LocalLayoutDirection provides if (selectedLanguage == "ar") LayoutDirection.Rtl else LayoutDirection.Ltr
     ) {
-    ScreenScaffold(title = t.t("title")) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 24.dp),
-            contentAlignment = Alignment.CenterEnd
-        ) {
+    ScreenScaffold(
+        title = t.t("title"),
+        headerEnd = {
             Row(
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .border(1.dp, fieldBorderColor(), RoundedCornerShape(12.dp))
                     .clickable(role = Role.DropdownList) { showLanguageMenu = true }
-                    .semantics { contentDescription = t.t("settings.language.title") }
-                    .padding(horizontal = 14.dp),
+                    .semantics {
+                        val name = supportedLanguages.firstOrNull { it.first == selectedLanguage }?.second ?: selectedLanguage
+                        contentDescription = "${t.t("settings.language.title")}, $name"
+                    }
+                    .padding(start = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     supportedLanguages.firstOrNull { it.first == selectedLanguage }?.second ?: selectedLanguage,
-                    style = AppBodySmallTextStyle,
-                    color = MaterialTheme.colorScheme.onSurface
+                    style = AppRowTextStyle,
+                    color = mutedTextColor()
                 )
                 Icon(
                     Icons.Default.KeyboardArrowDown,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurface,
+                    tint = mutedIconColor(),
                     modifier = Modifier.size(AppIconMetrics.inlineActionIconSize)
                 )
             }
@@ -554,6 +552,7 @@ fun AuthView(
                 )
             }
         }
+    ) {
         if (selectedScreen != AuthScreen.Reset) {
             val tabs = listOf(
                 AuthScreen.SignIn to t.t("auth.tabs.signin"),
@@ -611,6 +610,7 @@ private fun AuthTextField(
     onValueChange: (String) -> Unit,
     label: String,
     contentType: ContentType,
+    focusRequester: FocusRequester,
     password: Boolean = false,
     enabled: Boolean = true,
     error: String? = null,
@@ -633,7 +633,8 @@ private fun AuthTextField(
             placeholder = t.t(if (password) "auth.placeholder.password" else "auth.placeholder.email"),
             enabled = enabled,
             password = password,
-            contentDescription = label,
+            label = label,
+            error = error,
             keyboardOptions = KeyboardOptions(
                 keyboardType = if (password) KeyboardType.Password else KeyboardType.Email,
                 imeAction = imeAction
@@ -641,7 +642,9 @@ private fun AuthTextField(
             keyboardActions = KeyboardActions(
                 onDone = onImeAction?.let { action -> { action() } }
             ),
-            modifier = Modifier.semantics { this.contentType = contentType }
+            modifier = Modifier
+                .focusRequester(focusRequester)
+                .semantics { this.contentType = contentType }
         )
         if (error != null) {
             Text(
@@ -676,14 +679,19 @@ private fun SignInView(
     var passwordError by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var isLoading by remember { mutableStateOf(false) }
+    val emailFocus = remember { FocusRequester() }
+    val passwordFocus = remember { FocusRequester() }
+    val formFocus = rememberFormFocus(isLoading)
 
     fun submit() {
         if (isLoading || !isOnline) return
         emailError = validateEmailField(t, email.trim())
         passwordError = validatePasswordField(t, password, requireLength = false)
         if (emailError != null || passwordError != null) {
+            (if (emailError != null) emailFocus else passwordFocus).requestFocus()
             return
         }
+        formFocus.save()
         isLoading = true
         errorMessage = null
         scope.launch {
@@ -695,7 +703,7 @@ private fun SignInView(
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(modifier = Modifier.formFocus(formFocus), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         AuthTextField(
             value = email,
             onValueChange = {
@@ -704,6 +712,7 @@ private fun SignInView(
                 errorMessage = null
             },
             label = t.t("auth.form.email"),
+            focusRequester = emailFocus,
             contentType = ContentType.Username + ContentType.EmailAddress,
             enabled = !isLoading,
             error = emailError
@@ -716,6 +725,7 @@ private fun SignInView(
                 errorMessage = null
             },
             label = t.t("auth.form.password"),
+            focusRequester = passwordFocus,
             contentType = ContentType.Password,
             password = true,
             enabled = !isLoading,
@@ -734,7 +744,7 @@ private fun SignInView(
         AppButton(
             text = t.t("auth.button.forgotPassword"),
             onClick = onShowReset,
-            style = AppButtonStyle.Secondary,
+            style = AppButtonStyle.Ghost,
             modifier = Modifier.fillMaxWidth()
         )
     }
@@ -756,6 +766,10 @@ private fun SignUpView(
     var confirmPasswordError by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var isLoading by remember { mutableStateOf(false) }
+    val emailFocus = remember { FocusRequester() }
+    val passwordFocus = remember { FocusRequester() }
+    val confirmPasswordFocus = remember { FocusRequester() }
+    val formFocus = rememberFormFocus(isLoading)
 
     fun submit() {
         if (isLoading || !isOnline) return
@@ -764,9 +778,15 @@ private fun SignUpView(
         passwordError = validatePasswordField(t, password, requireLength = true)
         confirmPasswordError = validateConfirmPasswordField(t, password, confirmPassword)
         if (emailError != null || passwordError != null || confirmPasswordError != null) {
+            when {
+                emailError != null -> emailFocus
+                passwordError != null -> passwordFocus
+                else -> confirmPasswordFocus
+            }.requestFocus()
             return
         }
 
+        formFocus.save()
         isLoading = true
         errorMessage = null
         scope.launch {
@@ -777,7 +797,7 @@ private fun SignUpView(
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(modifier = Modifier.formFocus(formFocus), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         AuthTextField(
             value = email,
             onValueChange = {
@@ -786,6 +806,7 @@ private fun SignUpView(
                 errorMessage = null
             },
             label = t.t("auth.form.email"),
+            focusRequester = emailFocus,
             contentType = ContentType.NewUsername + ContentType.EmailAddress,
             enabled = !isLoading,
             error = emailError
@@ -799,6 +820,7 @@ private fun SignUpView(
                 errorMessage = null
             },
             label = t.t("auth.form.password"),
+            focusRequester = passwordFocus,
             contentType = ContentType.NewPassword,
             password = true,
             enabled = !isLoading,
@@ -812,6 +834,7 @@ private fun SignUpView(
                 errorMessage = null
             },
             label = t.t("auth.form.confirmPassword"),
+            focusRequester = confirmPasswordFocus,
             contentType = ContentType.NewPassword,
             password = true,
             enabled = !isLoading,
@@ -844,15 +867,19 @@ private fun PasswordResetRequestView(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var successMessage by remember { mutableStateOf<String?>(null) }
     var isLoading by remember { mutableStateOf(false) }
+    val emailFocus = remember { FocusRequester() }
+    val formFocus = rememberFormFocus(isLoading)
 
     fun submit() {
         if (isLoading || !isOnline) return
         val trimmedEmail = email.trim()
         emailError = validateEmailField(t, trimmedEmail)
         if (emailError != null) {
+            emailFocus.requestFocus()
             return
         }
 
+        formFocus.save()
         isLoading = true
         errorMessage = null
         scope.launch {
@@ -867,7 +894,7 @@ private fun PasswordResetRequestView(
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(modifier = Modifier.formFocus(formFocus), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         val sentMessage = successMessage
         if (sentMessage != null) {
             AppAlert(sentMessage, isError = false)
@@ -886,6 +913,7 @@ private fun PasswordResetRequestView(
                     errorMessage = null
                 },
                 label = t.t("auth.form.email"),
+                focusRequester = emailFocus,
                 contentType = ContentType.Username + ContentType.EmailAddress,
                 enabled = !isLoading,
                 error = emailError,
@@ -904,7 +932,7 @@ private fun PasswordResetRequestView(
         AppButton(
             text = t.t("auth.button.backToSignIn"),
             onClick = onBackToSignIn,
-            style = AppButtonStyle.Secondary,
+            style = AppButtonStyle.Ghost,
             modifier = Modifier.fillMaxWidth()
         )
     }

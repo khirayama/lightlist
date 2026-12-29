@@ -28,6 +28,7 @@ import {
   isSafeId,
   normalizeLanguage,
   parseTaskDateValue,
+  getInitialReminderDateTime,
   truncateReminderText,
 } from "./model";
 import {
@@ -61,6 +62,7 @@ import {
   Spinner,
   WEEK_STARTS_ON,
   getTaskDateFormatter,
+  rememberFocus,
   useIsOnline,
   useRetainedWhileClosing,
   AppHeader,
@@ -612,8 +614,15 @@ export function ReminderSheetContent({
   const { t } = useTranslation();
   const { taskLists, taskListOrderStatus, taskListDocsStatus } =
     useTaskListIndexState();
-  const initialDate =
-    parseTaskDateValue(reminder?.date ?? draft?.date) ?? new Date();
+  const [initialDateTime] = useState(() =>
+    reminder
+      ? {
+          date: parseTaskDateValue(reminder.date) ?? new Date(),
+          time: reminder.time,
+        }
+      : getInitialReminderDateTime(draft?.date, new Date()),
+  );
+  const initialDate = initialDateTime.date;
   const initialPreset = reminder
     ? detectRepeatPreset(reminder.repeat, initialDate)
     : "none";
@@ -629,7 +638,7 @@ export function ReminderSheetContent({
   const [text, setText] = useState(
     reminder?.text ?? truncateReminderText(draft?.text ?? ""),
   );
-  const [time, setTime] = useState(reminder?.time ?? "09:00");
+  const [time, setTime] = useState(initialDateTime.time);
   const [date, setDate] = useState<Date>(initialDate);
   const [showsCalendar, setShowsCalendar] = useState(false);
   const dateFieldRef = useRef<HTMLButtonElement>(null);
@@ -793,12 +802,17 @@ export function ReminderSheetContent({
                     </div>
                   </div>
                   {customFreq === "weekly" ? (
-                    <div className="ll-reminder-weekdays">
+                    <div
+                      role="group"
+                      aria-label={t("reminders.repeat.title")}
+                      className="ll-reminder-weekdays"
+                    >
                       {getReminderWeekdayOrder(language).map((weekday) => (
                         <button
                           key={weekday}
                           type="button"
                           aria-pressed={weekdays.includes(weekday)}
+                          data-selected={weekdays.includes(weekday)}
                           aria-label={getReminderWeekdayLabel(
                             language,
                             weekday,
@@ -883,6 +897,7 @@ export function ReminderSheetContent({
                         if (!next) return;
                         setDate(next);
                         setShowsCalendar(false);
+                        dateFieldRef.current?.focus();
                       }}
                     />
                   </CalendarDotColorsContext.Provider>
@@ -977,6 +992,7 @@ export function useReminderNotifications(uid: string | null) {
 
   const enableNotifications = async () => {
     if (!uid || isEnablingNotifications) return;
+    const restoreFocus = rememberFocus();
     setIsEnablingNotifications(true);
     setError(null);
     try {
@@ -986,6 +1002,7 @@ export function useReminderNotifications(uid: string | null) {
       setError(resolveNotificationError(err, t));
     } finally {
       setIsEnablingNotifications(false);
+      restoreFocus();
     }
   };
 
@@ -1082,7 +1099,7 @@ export function RemindersView({ onBack }: { onBack?: () => void }) {
             </button>
             <label
               className={clsx(
-                "ll-flex ll-shrink-0 ll-cursor-pointer ll-items-center ll-rounded-full ll-focus-within-outline-2 ll-focus-within-outline-offset-2 ll-focus-within-outline-gray-300 ll-dark-focus-within-outline-gray-700",
+                "ll-flex ll-shrink-0 ll-cursor-pointer ll-items-center ll-rounded-full ll-focus-within-outline-2 ll-focus-within-outline-offset-2 ll-focus-within-outline-ring",
                 isPast && "ll-opacity-50",
               )}
             >

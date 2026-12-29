@@ -51,9 +51,13 @@ import {
   DialogTrigger,
   ICON_BUTTON_CLASS,
   MAIN_CONTENT_ID,
+  focusAfterRender,
+  focusMainContent,
+  rememberFocus,
   SORTABLE_MODIFIERS,
   SORTABLE_SENSORS,
   Spinner,
+  RollingCountLabel,
   TaskListFields,
   TodayDate,
   leavePage,
@@ -174,6 +178,27 @@ function CompactPanel({
   );
 }
 
+// wide で画面を切り替えたときだけ、本文ペインの中身を短く現す（初回表示では動かさない）
+function WidePanel({
+  animationReady,
+  children,
+}: {
+  animationReady: boolean;
+  children: ReactNode;
+}) {
+  const [animatesEnter] = useState(animationReady);
+  return (
+    <div
+      className={clsx(
+        "ll-min-h-full",
+        animatesEnter && "ll-anim-wide-panel-enter",
+      )}
+    >
+      {children}
+    </div>
+  );
+}
+
 type SortableTaskListItemProps = {
   taskList: TaskList;
   index: number;
@@ -183,32 +208,6 @@ type SortableTaskListItemProps = {
   taskCountLabel: string;
   isActive: boolean;
 };
-
-function RollingCountLabel({ label, count }: { label: string; count: number }) {
-  const [roll, setRoll] = useState<{
-    count: number;
-    direction: "up" | "down" | null;
-  }>({ count, direction: null });
-  if (roll.count !== count) {
-    setRoll({ count, direction: count > roll.count ? "up" : "down" });
-  }
-  const countText = String(count);
-  const countIndex = label.indexOf(countText);
-  if (countIndex === -1) return label;
-  return (
-    <>
-      {label.slice(0, countIndex)}
-      <span
-        key={countText}
-        className="ll-count-roll"
-        data-direction={roll.direction ?? undefined}
-      >
-        {countText}
-      </span>
-      {label.slice(countIndex + countText.length)}
-    </>
-  );
-}
 
 function SortableTaskListItem({
   taskList,
@@ -264,7 +263,7 @@ function SortableTaskListItem({
       <button
         ref={handleRef}
         title={dragHintLabel}
-        aria-label={dragHintLabel}
+        aria-label={`${dragHintLabel}, ${taskList.name}`}
         type="button"
         className="ll-sidebar-item-handle ll-reveal-on-hover ll-muted-icon"
       >
@@ -354,9 +353,6 @@ const SIDEBAR_ID = "ll-sidebar";
 const SIDEBAR_HIDE_BUTTON_ID = "ll-sidebar-hide";
 const SIDEBAR_SHOW_BUTTON_ID = "ll-sidebar-show";
 
-const focusAfterRender = (id: string) =>
-  requestAnimationFrame(() => document.getElementById(id)?.focus());
-
 function TaskListSidebarPanel({
   hasTaskLists,
   hasLoadError,
@@ -441,6 +437,7 @@ function TaskListSidebarPanel({
       setJoinListError(t("pages.sharecode.notFound"));
       return;
     }
+    const restoreFocus = rememberFocus();
     setJoiningList(true);
     setJoinListError(null);
     try {
@@ -454,15 +451,13 @@ function TaskListSidebarPanel({
       );
     } finally {
       setJoiningList(false);
+      restoreFocus();
     }
   };
 
   return (
     <div className="ll-sidebar">
       <div className="ll-sidebar-header">
-        <h2 id="drawer-task-lists-title" className="ll-sr-only">
-          {t("app.drawerTitle")}
-        </h2>
         <span className="ll-sidebar-brand">
           <img
             src="/brand/logo.svg"
@@ -527,7 +522,7 @@ function TaskListSidebarPanel({
       </nav>
 
       <div className="ll-sidebar-lists">
-        <p className="ll-sidebar-section-label">{t("app.drawerTitle")}</p>
+        <h2 className="ll-sidebar-section-label">{t("app.drawerTitle")}</h2>
         {hasTaskLists ? (
           <DragDropProvider
             sensors={SORTABLE_SENSORS}
@@ -814,7 +809,7 @@ function AppShellContent() {
     if (previousViewRef.current === currentView) return;
     previousViewRef.current = currentView;
     if (isWideLayout) return;
-    document.getElementById(MAIN_CONTENT_ID)?.focus({ preventScroll: true });
+    focusMainContent();
   }, [currentView, isWideLayout]);
 
   useLayoutEffect(() => {
@@ -1561,6 +1556,7 @@ function AppShellContent() {
         <Carousel
           className={isWideLayout ? "ll-min-h-full ll-flex-1" : "ll-h-full"}
           fitContent={isWideLayout}
+          jumpsToIndex={isWideLayout || compactPanelViews.leaving !== null}
           indicatorOnColoredBackground={isDetailOnColoredBackground}
           indicatorBackground={
             isCarouselScrolling
@@ -1583,7 +1579,7 @@ function AppShellContent() {
             <div
               key={taskList.id}
               className={clsx(
-                "ll-flex ll-w-full ll-flex-col",
+                "ll-list-surface ll-flex ll-w-full ll-flex-col",
                 isWideLayout ? "ll-min-h-full" : "ll-h-full",
               )}
               data-colored-background={taskList.background ? "true" : undefined}
@@ -1727,7 +1723,7 @@ function AppShellContent() {
           )}
         >
           {isWideLayout ? (
-            <div className="ll-min-h-full">
+            <WidePanel key={currentView} animationReady={isViewAnimationReady}>
               {currentView === "settings" ? (
                 <div className="ll-h-full ll-overflow-y-auto">
                   <SettingsView onOpenLicenses={() => openView("licenses")} />
@@ -1748,7 +1744,7 @@ function AppShellContent() {
               ) : (
                 detailContent
               )}
-            </div>
+            </WidePanel>
           ) : (
             <div className="ll-relative ll-h-full ll-overflow-hidden">
               {renderCompactPanel("taskLists", taskListsRootContent)}

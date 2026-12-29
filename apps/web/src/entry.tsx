@@ -32,6 +32,7 @@ import {
   OfflineNotice,
   ServerErrorPage,
   applyTheme,
+  focusMainContent,
 } from "./ui";
 import { LoginPage, ShareCodePreviewPage } from "./auth";
 import { AppShellPage } from "./app-shell";
@@ -133,7 +134,12 @@ function AppWrapperBody({ children }: { children: ReactNode }) {
         <div className="ll-h-full ll-w-full ll-overflow-y-auto">
           <a
             href={`#${MAIN_CONTENT_ID}`}
-            className="ll-pointer-events-none ll-absolute ll-top-2 ll-z-2000 ll-translate-y-neg-16 ll-rounded-lg ll-bg-gray-900 ll-px-4 ll-py-2 ll-text-sm ll-font-semibold ll-text-gray-50 ll-opacity-0 ll-shadow-lg ll-transition ll-focus-pointer-events-auto ll-focus-translate-y-0 ll-focus-opacity-100 ll-focus-outline-2 ll-focus-outline-offset-2 ll-focus-outline-gray-600 ll-dark-bg-gray-50 ll-dark-text-gray-900 ll-dark-focus-outline-gray-300"
+            onClick={(event) => {
+              // hash は画面の route に使うため、書き換えずにフォーカスだけを移す
+              event.preventDefault();
+              focusMainContent();
+            }}
+            className="ll-pointer-events-none ll-absolute ll-top-2 ll-z-2000 ll-translate-y-neg-16 ll-rounded-lg ll-bg-gray-900 ll-px-4 ll-py-2 ll-text-sm ll-font-semibold ll-text-gray-50 ll-opacity-0 ll-shadow-lg ll-transition ll-focus-pointer-events-auto ll-focus-translate-y-0 ll-focus-opacity-100 ll-focus-outline-2 ll-focus-outline-offset-2 ll-focus-outline-ring ll-dark-bg-gray-50 ll-dark-text-gray-900"
             style={{ insetInlineStart: "1rem" }}
           >
             {t("common.skipToMain")}

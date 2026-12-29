@@ -10,7 +10,11 @@ import {
   type TaskInsertPosition,
   type Theme,
 } from "./model";
-import { LANGUAGE_DISPLAY_NAMES, resolveErrorMessage } from "./i18n";
+import {
+  type FormErrors,
+  LANGUAGE_DISPLAY_NAMES,
+  resolveErrorMessage,
+} from "./i18n";
 import {
   type NotificationSettingKey,
   logAppEvent,
@@ -49,12 +53,17 @@ import {
   BackButton,
   ConfirmDialog,
   ConnectionRequiredNote,
+  CopiedStatus,
+  CopyLabel,
   Dialog,
   DialogClose,
   DialogContent,
   DialogFooter,
   Spinner,
+  focusAfterRender,
+  focusInvalidField,
   leavePage,
+  rememberFocus,
   useIsOnline,
   AppHeader,
   SwitchTrack,
@@ -156,6 +165,7 @@ function ApiTokensDialog({
 
   const handleCreate = async () => {
     if (pendingAction || !isOnline) return;
+    const restoreFocus = rememberFocus();
     setPendingAction("create");
     setError(null);
     try {
@@ -168,6 +178,7 @@ function ApiTokensDialog({
       setError(resolveErrorMessage(err, t, "auth.error.general"));
     } finally {
       setPendingAction(null);
+      restoreFocus();
     }
   };
 
@@ -197,6 +208,7 @@ function ApiTokensDialog({
       >
         <div className="ll-mt-4 ll-flex ll-flex-col ll-gap-4">
           {error ? <Alert variant="error">{error}</Alert> : null}
+          <CopiedStatus copied={copiedField !== null} />
           {createdToken ? (
             <div className="ll-flex ll-flex-col ll-gap-3">
               <p role="status" className="ll-m-0 ll-text-sm ll-muted-text">
@@ -219,9 +231,7 @@ function ApiTokensDialog({
                     onClick={() => void copy("token", createdToken)}
                     className={BUTTON_SECONDARY_CLASS}
                   >
-                    {copiedField === "token"
-                      ? t("common.copied")
-                      : t("common.copy")}
+                    <CopyLabel copied={copiedField === "token"} />
                   </button>
                 </div>
               </div>
@@ -265,11 +275,10 @@ function ApiTokensDialog({
                         <button
                           type="button"
                           onClick={() => void copy(example.id, example.snippet)}
+                          aria-label={`${copiedField === example.id ? t("common.copied") : t("common.copy")}, ${example.name}`}
                           className={BUTTON_SECONDARY_CLASS}
                         >
-                          {copiedField === example.id
-                            ? t("common.copied")
-                            : t("common.copy")}
+                          <CopyLabel copied={copiedField === example.id} />
                         </button>
                       </div>
                     </details>
@@ -351,6 +360,7 @@ function ApiTokensDialog({
                     <button
                       type="button"
                       onClick={() => setDeleteTarget(apiToken)}
+                      aria-label={`${t("settings.apiTokens.delete")}, ${displayName(apiToken)}`}
                       disabled={pendingAction !== null || !isOnline}
                       className={BUTTON_DANGER_CLASS}
                     >
@@ -418,7 +428,7 @@ function SelectRow<T extends string>({
     <label
       htmlFor={id}
       className={clsx(
-        "ll-settings-row ll-transition ll-focus-within-outline-2 ll-focus-within-outline-offset-2 ll-focus-within-outline-gray-300 ll-dark-focus-within-outline-gray-700",
+        "ll-settings-row ll-transition ll-focus-within-outline-2 ll-focus-within-outline-offset-2 ll-focus-within-outline-ring",
         disabled && "ll-opacity-50",
       )}
     >
@@ -465,7 +475,7 @@ function SettingsSwitchRow({
   return (
     <label
       className={clsx(
-        "ll-flex ll-cursor-pointer ll-items-center ll-justify-between ll-gap-4 ll-border-t ll-border-gray-300 ll-py-3 ll-transition ll-focus-within-outline-2 ll-focus-within-outline-offset-2 ll-focus-within-outline-gray-300 ll-dark-border-gray-700 ll-dark-focus-within-outline-gray-700",
+        "ll-flex ll-cursor-pointer ll-items-center ll-justify-between ll-gap-4 ll-border-t ll-border-gray-300 ll-py-3 ll-transition ll-focus-within-outline-2 ll-focus-within-outline-offset-2 ll-focus-within-outline-ring ll-dark-border-gray-700",
         disabled && "ll-opacity-50",
       )}
     >
@@ -493,16 +503,19 @@ function SettingsSwitchRow({
 }
 
 function SettingsNavRow({
+  id,
   children,
   onClick,
   disabled,
 }: {
+  id?: string;
   children: ReactNode;
   onClick?: () => void;
   disabled: boolean;
 }) {
   return (
     <button
+      id={id}
       type="button"
       onClick={onClick}
       disabled={disabled}
@@ -527,6 +540,8 @@ function PasswordField({
   onChange,
   disabled,
   autoComplete,
+  autoFocus,
+  errorId,
 }: {
   id: string;
   label: string;
@@ -534,6 +549,8 @@ function PasswordField({
   onChange: (value: string) => void;
   disabled: boolean;
   autoComplete: "current-password" | "new-password";
+  autoFocus?: boolean;
+  errorId?: string;
 }) {
   return (
     <div>
@@ -547,6 +564,9 @@ function PasswordField({
         onChange={(event) => onChange(event.target.value)}
         disabled={disabled}
         autoComplete={autoComplete}
+        autoFocus={autoFocus}
+        aria-invalid={Boolean(errorId)}
+        aria-describedby={errorId}
         className="ll-field"
       />
     </div>
@@ -568,27 +588,33 @@ function PasswordChangeForm({
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [errors, setErrors] = useState<FormErrors>({});
+  const errorId = useId();
   const [isChanged, setIsChanged] = useState(false);
+  const error = errors.password ?? errors.confirmPassword ?? errors.general;
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (form: HTMLFormElement) => {
     if (isSubmitting) return;
-    const errors = validatePasswordChangeForm(
+    const validationErrors = validatePasswordChangeForm(
       { newPassword, confirmPassword },
       t,
     );
-    const validationError = errors.password ?? errors.confirmPassword ?? null;
-    setError(validationError);
-    if (validationError) return;
+    setErrors(validationErrors);
+    if (Object.keys(validationErrors).length > 0) {
+      focusInvalidField(form);
+      return;
+    }
+    const restoreFocus = rememberFocus();
     onSubmittingChange(true);
     try {
       await changePassword(currentPassword, newPassword);
       setIsChanged(true);
       logAppEvent("password_changed");
     } catch (err) {
-      setError(resolveErrorMessage(err, t, "auth.error.general"));
+      setErrors({ general: resolveErrorMessage(err, t, "auth.error.general") });
     } finally {
       onSubmittingChange(false);
+      restoreFocus();
     }
   };
 
@@ -600,6 +626,7 @@ function PasswordChangeForm({
         </Alert>
         <button
           type="button"
+          autoFocus
           onClick={onClose}
           className="ll-text-xs ll-text-gray-600 ll-underline ll-hover-text-gray-900 ll-dark-text-gray-300 ll-dark-hover-text-gray-50"
         >
@@ -613,15 +640,20 @@ function PasswordChangeForm({
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        void handleSubmit();
+        void handleSubmit(event.currentTarget);
       }}
       className="ll-flex ll-flex-col ll-gap-3 ll-pb-3 ll-pt-1"
     >
       <p className="ll-text-xs ll-text-gray-600 ll-dark-text-gray-300">
         {t("settings.passwordChange.description")}
       </p>
-      {error && <Alert variant="error">{error}</Alert>}
+      {error && (
+        <Alert id={errorId} variant="error">
+          {error}
+        </Alert>
+      )}
       <PasswordField
+        autoFocus
         id="current-password"
         label={t("settings.passwordChange.currentPasswordLabel")}
         value={currentPassword}
@@ -634,6 +666,7 @@ function PasswordChangeForm({
         label={t("settings.passwordChange.newPasswordLabel")}
         value={newPassword}
         onChange={setNewPassword}
+        errorId={errors.password ? errorId : undefined}
         disabled={isSubmitting}
         autoComplete="new-password"
       />
@@ -642,6 +675,7 @@ function PasswordChangeForm({
         label={t("settings.passwordChange.confirmPasswordLabel")}
         value={confirmPassword}
         onChange={setConfirmPassword}
+        errorId={errors.confirmPassword ? errorId : undefined}
         disabled={isSubmitting}
         autoComplete="new-password"
       />
@@ -697,7 +731,8 @@ export function SettingsView({
   const [showEmailChangeForm, setShowEmailChangeForm] = useState(false);
   const [newEmail, setNewEmail] = useState("");
   const [emailChangePassword, setEmailChangePassword] = useState("");
-  const [emailChangeError, setEmailChangeError] = useState<string | null>(null);
+  const [emailChangeErrors, setEmailChangeErrors] = useState<FormErrors>({});
+  const emailChangeError = emailChangeErrors.email ?? emailChangeErrors.general;
   const [emailChangeSuccess, setEmailChangeSuccess] = useState(false);
   const [isChangingEmail, setIsChangingEmail] = useState(false);
   const [showPasswordChangeForm, setShowPasswordChangeForm] = useState(false);
@@ -777,6 +812,7 @@ export function SettingsView({
   ) => {
     const uid = user?.uid;
     if (!uid || isUpdatingNotifications) return;
+    const restoreFocus = rememberFocus();
     setIsUpdatingNotifications(true);
     setError(null);
     try {
@@ -791,6 +827,7 @@ export function SettingsView({
       setError(resolveNotificationError(err, t));
     } finally {
       setIsUpdatingNotifications(false);
+      restoreFocus();
     }
   };
 
@@ -833,6 +870,7 @@ export function SettingsView({
       return;
     }
 
+    const restoreFocus = rememberFocus();
     setPendingAction("deleteAccount");
     setError(null);
 
@@ -848,17 +886,19 @@ export function SettingsView({
     } catch (err) {
       setDeleteError(resolveErrorMessage(err, t, "auth.error.general"));
       setPendingAction(null);
+      restoreFocus();
     }
   };
 
-  const handleEmailChangeSubmit = async () => {
+  const handleEmailChangeSubmit = async (form: HTMLFormElement) => {
     if (isChangingEmail) return;
     const errors = validateEmailChangeForm({ newEmail }, t);
+    setEmailChangeErrors(errors);
     if (errors.email) {
-      setEmailChangeError(errors.email);
+      focusInvalidField(form);
       return;
     }
-    setEmailChangeError(null);
+    const restoreFocus = rememberFocus();
     setIsChangingEmail(true);
     try {
       await sendEmailChangeVerification(newEmail.trim(), emailChangePassword);
@@ -867,9 +907,12 @@ export function SettingsView({
       setEmailChangePassword("");
       logAppEvent("email_change_requested");
     } catch (err) {
-      setEmailChangeError(resolveErrorMessage(err, t, "auth.error.general"));
+      setEmailChangeErrors({
+        general: resolveErrorMessage(err, t, "auth.error.general"),
+      });
     } finally {
       setIsChangingEmail(false);
+      restoreFocus();
     }
   };
 
@@ -877,8 +920,9 @@ export function SettingsView({
     setShowEmailChangeForm(false);
     setNewEmail("");
     setEmailChangePassword("");
-    setEmailChangeError(null);
+    setEmailChangeErrors({});
     setEmailChangeSuccess(false);
+    focusAfterRender("settings-email-change");
   };
 
   if (authStatus === "unauthenticated") {
@@ -967,6 +1011,7 @@ export function SettingsView({
               <div className="ll-border-t ll-border-gray-300 ll-dark-border-gray-700" />
               {!showEmailChangeForm && (
                 <SettingsNavRow
+                  id="settings-email-change"
                   onClick={() => setShowEmailChangeForm(true)}
                   disabled={actionsDisabled || !isOnline}
                 >
@@ -984,12 +1029,14 @@ export function SettingsView({
                     <form
                       onSubmit={(event) => {
                         event.preventDefault();
-                        void handleEmailChangeSubmit();
+                        void handleEmailChangeSubmit(event.currentTarget);
                       }}
                       className="ll-flex ll-flex-col ll-gap-3"
                     >
                       {emailChangeError && (
-                        <Alert variant="error">{emailChangeError}</Alert>
+                        <Alert id="email-change-error" variant="error">
+                          {emailChangeError}
+                        </Alert>
                       )}
                       <div>
                         <label
@@ -1000,7 +1047,14 @@ export function SettingsView({
                         </label>
                         <input
                           id="new-email"
+                          autoFocus
                           type="email"
+                          aria-invalid={Boolean(emailChangeErrors.email)}
+                          aria-describedby={
+                            emailChangeErrors.email
+                              ? "email-change-error"
+                              : undefined
+                          }
                           value={newEmail}
                           onChange={(e) => setNewEmail(e.target.value)}
                           disabled={isChangingEmail}
@@ -1049,6 +1103,7 @@ export function SettingsView({
                   {emailChangeSuccess && (
                     <button
                       type="button"
+                      autoFocus
                       onClick={handleEmailChangeClose}
                       className="ll-text-xs ll-text-gray-600 ll-underline ll-hover-text-gray-900 ll-dark-text-gray-300 ll-dark-hover-text-gray-50"
                     >
@@ -1063,10 +1118,14 @@ export function SettingsView({
                   isOnline={isOnline}
                   isSubmitting={isChangingPassword}
                   onSubmittingChange={setIsChangingPassword}
-                  onClose={() => setShowPasswordChangeForm(false)}
+                  onClose={() => {
+                    setShowPasswordChangeForm(false);
+                    focusAfterRender("settings-password-change");
+                  }}
                 />
               ) : (
                 <SettingsNavRow
+                  id="settings-password-change"
                   onClick={() => setShowPasswordChangeForm(true)}
                   disabled={actionsDisabled || !isOnline}
                 >
@@ -1249,7 +1308,7 @@ export function SettingsView({
               <button
                 type="button"
                 onClick={() => void handleSignOutRequest()}
-                disabled={actionsDisabled || checkingPendingWrites}
+                disabled={actionsDisabled}
                 className="ll-settings-row"
               >
                 {signOutLabel}

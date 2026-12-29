@@ -67,6 +67,9 @@ import {
   Calendar,
   ConfirmDialog,
   ConnectionRequiredNote,
+  CompletionCircle,
+  CopiedStatus,
+  CopyLabel,
   Dialog,
   DialogTrigger,
   ICON_BUTTON_CLASS,
@@ -74,10 +77,14 @@ import {
   TASK_SORTABLE_SENSORS,
   TaskListFields,
   buildDndAccessibility,
+  focusMainContent,
+  getAdjacentRowControl,
   getTaskDateFormatter,
+  rememberFocus,
   resolveTaskListBackground,
   useIsOnline,
   useRetainedWhileClosing,
+  useToday,
   TaskListDot,
   TaskSheetHeader,
   TaskStateNotice,
@@ -94,6 +101,7 @@ import {
 function TaskItemComponent({
   reminderKey,
   task,
+  todayKey,
   index,
   canEdit,
   isEditing,
@@ -110,6 +118,7 @@ function TaskItemComponent({
 }: {
   reminderKey: string | null;
   task: Task;
+  todayKey: string;
   index: number;
   canEdit: boolean;
   isEditing: boolean;
@@ -143,19 +152,22 @@ function TaskItemComponent({
   const animateEnterRef = useRef(animateEnter);
   const actionButtonRef = useRef<HTMLButtonElement | null>(null);
   const editInputRef = useRef<HTMLTextAreaElement | null>(null);
-  const taskTextId = `task-item-text-${task.id}`;
+  const textButtonRef = useRef<HTMLButtonElement | null>(null);
+  const returnsFocusRef = useRef(false);
   const selectedDate = parseTaskDateValue(task.date);
   const setDateLabel = t("pages.tasklist.setDate");
   const dateDisplayValue = selectedDate
     ? getTaskDateFormatter(i18n.language).format(selectedDate)
     : null;
+  const isDue = !task.completed && task.date <= todayKey;
   const dateTitle = dateDisplayValue
     ? `${setDateLabel}: ${dateDisplayValue}`
     : setDateLabel;
   const taskActionLabel = task.pinned
     ? t("pages.tasklist.unpinTask")
     : dateTitle;
-  const taskAriaLabelFallback = dateDisplayValue ?? t("pages.tasklist.noDate");
+  const taskName =
+    task.text.trim() || (dateDisplayValue ?? t("pages.tasklist.noDate"));
   const textToneClassName = task.completed
     ? "ll-font-medium ll-muted-text"
     : clsx(
@@ -195,7 +207,11 @@ function TaskItemComponent({
   );
 
   useEffect(() => {
-    if (!isEditing) return;
+    if (!isEditing) {
+      if (returnsFocusRef.current) textButtonRef.current?.focus();
+      returnsFocusRef.current = false;
+      return;
+    }
     const input = editInputRef.current;
     if (!input) return;
     const end = input.value.length;
@@ -225,7 +241,7 @@ function TaskItemComponent({
         <button
           ref={handleRef}
           title={t("app.dragHint")}
-          aria-label={t("app.dragHint")}
+          aria-label={`${t("app.dragHint")}, ${taskName}`}
           type="button"
           onPointerDown={(event) => {
             if (event.pointerType === "mouse" && event.button !== 0) return;
@@ -247,17 +263,13 @@ function TaskItemComponent({
           checked={task.completed}
           disabled={!canEdit}
           onChange={() => onToggle(task)}
-          aria-labelledby={task.text.trim() ? taskTextId : undefined}
-          aria-label={task.text.trim() ? undefined : taskAriaLabelFallback}
+          aria-label={taskName}
           className={clsx(
             "ll-peer ll-absolute ll-inset-0 ll-z-10 ll-h-full ll-w-full ll-opacity-0",
             canEdit && "ll-cursor-pointer",
           )}
         />
-        <div
-          data-completed={task.completed ? "true" : "false"}
-          className="ll-check-circle ll-task-completion-circle ll-flex ll-h-5 ll-w-5 ll-items-center ll-justify-center ll-rounded-full ll-border ll-bg-transparent ll-peer-focus-visible-ring-2 ll-peer-focus-visible-ring-gray-600"
-        />
+        <CompletionCircle completed={task.completed} />
       </div>
       <div
         className={clsx(
@@ -267,7 +279,14 @@ function TaskItemComponent({
         )}
       >
         {dateDisplayValue ? (
-          <div className="ll-task-row-date ll-gap-1 ll-muted-text ll-flex ll-h-5 ll-items-center ll-text-start ll-text-xs ll-leading-none">
+          <div
+            className={clsx(
+              "ll-task-row-date ll-gap-1 ll-flex ll-h-5 ll-items-center ll-text-start ll-text-xs ll-leading-none",
+              isDue
+                ? "ll-font-semibold ll-text-gray-900 ll-dark-text-gray-50"
+                : "ll-muted-text",
+            )}
+          >
             {dateDisplayValue}
             {reminderKey && <ReminderBell taskKey={reminderKey} />}
           </div>
@@ -275,22 +294,27 @@ function TaskItemComponent({
         {isEditing && canEdit ? (
           <textarea
             ref={editInputRef}
-            id={taskTextId}
+            aria-label={t("a11y.editTask")}
             rows={1}
             enterKeyHint="done"
             value={editingText}
             onChange={(event) =>
               onEditingTextChange(event.target.value.replace(/\r?\n/g, " "))
             }
-            onBlur={() => onEditEnd(task)}
+            onBlur={() => {
+              returnsFocusRef.current = false;
+              onEditEnd(task);
+            }}
             onKeyDown={(event) => {
               if (isImeKeyEvent(event)) return;
               if (event.key === "Enter") {
                 event.preventDefault();
+                returnsFocusRef.current = true;
                 onEditEnd(task);
               }
               if (event.key === "Escape") {
                 event.preventDefault();
+                returnsFocusRef.current = true;
                 onEditCancel(task);
               }
             }}
@@ -303,15 +327,15 @@ function TaskItemComponent({
           />
         ) : canEdit ? (
           <button
-            id={taskTextId}
+            ref={textButtonRef}
             type="button"
             data-completed={task.completed ? "true" : undefined}
             data-task-text=""
-            aria-label={task.text.trim() ? undefined : taskAriaLabelFallback}
+            aria-label={task.text.trim() ? undefined : taskName}
             onClick={() => onEditStart(task)}
             className={clsx(
               textClassName,
-              "ll-cursor-pointer ll-border-0 ll-bg-transparent ll-p-0 ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-dark-focus-visible-outline-gray-300",
+              "ll-cursor-pointer ll-border-0 ll-bg-transparent ll-p-0 ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-ring",
               !task.completed && "ll-underline-offset-4 ll-hover-underline",
             )}
           >
@@ -319,7 +343,6 @@ function TaskItemComponent({
           </button>
         ) : (
           <div
-            id={taskTextId}
             data-completed={task.completed ? "true" : undefined}
             data-task-text=""
             className={textClassName}
@@ -332,10 +355,12 @@ function TaskItemComponent({
         <button
           ref={actionButtonRef}
           type="button"
-          aria-label={taskActionLabel}
+          aria-label={[taskActionLabel, task.text.trim()]
+            .filter(Boolean)
+            .join(", ")}
           title={taskActionLabel}
           onClick={() => onOpenTaskActions?.(task, actionButtonRef.current)}
-          className="ll-pressable ll-icon-btn ll-muted-icon ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-dark-focus-visible-outline-gray-300"
+          className="ll-pressable ll-icon-btn ll-muted-icon ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-ring"
         >
           <AppIcon
             name={task.pinned ? "push-pin" : "calendar-today"}
@@ -657,8 +682,9 @@ function ShareTaskListDialog({
                       }}
                       className={BUTTON_SECONDARY_CLASS}
                     >
-                      {copySuccess ? t("common.copied") : t("common.copy")}
+                      <CopyLabel copied={copySuccess} />
                     </button>
+                    <CopiedStatus copied={copySuccess} />
                   </div>
                 </div>
               ) : null}
@@ -668,6 +694,7 @@ function ShareTaskListDialog({
                   <button
                     type="button"
                     onClick={() => {
+                      const restoreFocus = rememberFocus();
                       setRemoving(true);
                       setError(null);
                       void removeShareCode(taskList.id)
@@ -680,7 +707,10 @@ function ShareTaskListDialog({
                             resolveErrorMessage(removeError, t, "common.error"),
                           ),
                         )
-                        .finally(() => setRemoving(false));
+                        .finally(() => {
+                          setRemoving(false);
+                          restoreFocus();
+                        });
                     }}
                     disabled={removing || !isOnline}
                     className={clsx(
@@ -700,6 +730,7 @@ function ShareTaskListDialog({
             <button
               type="button"
               onClick={() => {
+                const restoreFocus = rememberFocus();
                 setGenerating(true);
                 setError(null);
                 void generateShareCode(taskList.id)
@@ -712,7 +743,10 @@ function ShareTaskListDialog({
                       resolveErrorMessage(generateError, t, "common.error"),
                     ),
                   )
-                  .finally(() => setGenerating(false));
+                  .finally(() => {
+                    setGenerating(false);
+                    restoreFocus();
+                  });
               }}
               disabled={generating || !isOnline}
               className={clsx(BUTTON_PRIMARY_CLASS, "ll-w-full ll-shrink-0")}
@@ -773,6 +807,7 @@ function TaskListCardComponent({
     }),
     [autoSort, i18n.language, taskInsertPosition],
   );
+  const todayKey = formatDate(useToday());
   const [taskError, setTaskError] = useState<string | null>(null);
   const showTaskError = (error: unknown) =>
     setTaskError(resolveErrorMessage(error, t, "common.error"));
@@ -1129,6 +1164,10 @@ function TaskListCardComponent({
       .finally(() => {
         setDeleteCompletedPending(false);
         setExitingTaskIds(null);
+        // 完了タスクがなくなると削除ボタンが無効になるため、フォーカスの行き先を残す
+        requestAnimationFrame(() => {
+          if (document.activeElement === document.body) focusMainContent();
+        });
       });
   };
 
@@ -1149,6 +1188,13 @@ function TaskListCardComponent({
       if (changedFields.length === 0) {
         setEditingTaskId(null);
         return;
+      }
+      if (!hasTaskContent(resolved)) {
+        const row = document.activeElement?.closest(".ll-task-row");
+        const nextFocus = row
+          ? (getAdjacentRowControl(row) ?? newTaskInputRef.current)
+          : null;
+        requestAnimationFrame(() => nextFocus?.focus());
       }
       void runTaskMutation({
         buildNextTasks: (currentTasks) =>
@@ -1254,7 +1300,7 @@ function TaskListCardComponent({
   return (
     <section
       className={clsx(
-        "ll-min-h-full",
+        "ll-list-surface ll-min-h-full",
         isActive ? "ll-pointer-events-auto" : "ll-pointer-events-none",
       )}
       onClickCapture={handleTaskListClickCapture}
@@ -1582,6 +1628,7 @@ function TaskListCardComponent({
                     }
                     key={task.id}
                     task={task}
+                    todayKey={todayKey}
                     index={index}
                     canEdit={canEditTasks}
                     animateEnter={
@@ -1757,7 +1804,7 @@ function PinToggleButton({
   return (
     <button
       type="button"
-      aria-pressed={pinned}
+      data-selected={pinned}
       disabled={disabled}
       onClick={onToggle}
       className="ll-pressable ll-btn ll-pin-toggle"

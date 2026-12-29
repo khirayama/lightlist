@@ -1147,8 +1147,8 @@
       var(--ll-inset-shadow), var(--ll-inset-ring-shadow),
       var(--ll-ring-offset-shadow), var(--ll-ring-shadow), var(--ll-shadow);
   }
-  .ll-peer-focus-visible-ring-gray-600:is(:where(.ll-peer):focus-visible ~ *) {
-    --ll-ring-color: #4b5563;
+  .ll-peer-focus-visible-ring-ring:is(:where(.ll-peer):focus-visible ~ *) {
+    --ll-ring-color: var(--ll-focus-ring);
   }
   .ll-focus-within-outline-2:focus-within {
     outline-style: var(--ll-outline-style);
@@ -1157,8 +1157,8 @@
   .ll-focus-within-outline-offset-2:focus-within {
     outline-offset: 2px;
   }
-  .ll-focus-within-outline-gray-300:focus-within {
-    outline-color: #d1d5db;
+  .ll-focus-within-outline-ring:focus-within {
+    outline-color: var(--ll-focus-ring);
   }
   @media (hover: hover) {
     .ll-hover-bg-gray-50:hover {
@@ -1200,8 +1200,8 @@
       var(--ll-inset-shadow), var(--ll-inset-ring-shadow),
       var(--ll-ring-offset-shadow), var(--ll-ring-shadow), var(--ll-shadow);
   }
-  .ll-focus-ring-gray-300:focus {
-    --ll-ring-color: #d1d5db;
+  .ll-focus-ring-ring:focus {
+    --ll-ring-color: var(--ll-focus-ring);
   }
   .ll-focus-ring-gray-900:focus {
     --ll-ring-color: #111827;
@@ -1221,6 +1221,9 @@
   .ll-focus-outline-gray-600:focus {
     outline-color: #4b5563;
   }
+  .ll-focus-outline-ring:focus {
+    outline-color: var(--ll-focus-ring);
+  }
   .ll-focus-outline-none:focus {
     --ll-outline-style: none;
     outline-style: none;
@@ -1232,8 +1235,8 @@
   .ll-focus-visible-outline-offset-2:focus-visible {
     outline-offset: 2px;
   }
-  .ll-focus-visible-outline-gray-600:focus-visible {
-    outline-color: #4b5563;
+  .ll-focus-visible-outline-ring:focus-visible {
+    outline-color: var(--ll-focus-ring);
   }
   .ll-disabled-cursor-not-allowed:disabled {
     cursor: not-allowed;
@@ -1403,11 +1406,6 @@
   .ll-dark-text-gray-50:is(.dark *):not([data-colored-background] *) {
     color: #f9fafb;
   }
-  .ll-dark-focus-within-outline-gray-700:is(.dark *):not(
-      [data-colored-background] *
-    ):focus-within {
-    outline-color: #374151;
-  }
   @media (hover: hover) {
     .ll-dark-hover-bg-gray-950:is(.dark *):not(
         [data-colored-background] *
@@ -1444,21 +1442,6 @@
       [data-colored-background] *
     ):focus {
     border-color: #d1d5db;
-  }
-  .ll-dark-focus-ring-gray-700:is(.dark *):not(
-      [data-colored-background] *
-    ):focus {
-    --ll-ring-color: #374151;
-  }
-  .ll-dark-focus-outline-gray-300:is(.dark *):not(
-      [data-colored-background] *
-    ):focus {
-    outline-color: #d1d5db;
-  }
-  .ll-dark-focus-visible-outline-gray-300:is(.dark *):not(
-      [data-colored-background] *
-    ):focus-visible {
-    outline-color: #d1d5db;
   }
   .ll-font-display {
     font-family:

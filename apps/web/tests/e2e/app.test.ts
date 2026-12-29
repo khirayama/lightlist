@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
+import type { Page } from "playwright-core";
 import {
   PASSWORD,
   addTask,
@@ -55,7 +56,9 @@ const readStoredOrder = async (texts: string[]) => {
 it("登録すると初期リストが作られ、タスクの追加・完了・編集・削除が保存される", async () => {
   const { page } = await openSignedUp("tasks");
   await page
-    .getByRole("button", { name: t("app.initialTaskListName") })
+    .getByRole("button", {
+      name: new RegExp(`^${t("app.initialTaskListName")}`),
+    })
     .waitFor();
 
   await addTask(page, "牛乳");
@@ -78,14 +81,20 @@ it("登録すると初期リストが作られ、タスクの追加・完了・�
   await expectTasks(page, ["薬", "豆乳", "卵"]);
 
   await taskRow(page, "豆乳")
-    .getByRole("button", { name: t("pages.tasklist.setDate"), exact: true })
+    .getByRole("button", {
+      name: `${t("pages.tasklist.setDate")}, 豆乳`,
+      exact: true,
+    })
     .click();
   await page
     .getByRole("dialog")
     .getByRole("button", { name: t("pages.tasklist.pinTask"), exact: true })
     .click();
   await taskRow(page, "豆乳")
-    .getByRole("button", { name: t("pages.tasklist.unpinTask"), exact: true })
+    .getByRole("button", {
+      name: `${t("pages.tasklist.unpinTask")}, 豆乳`,
+      exact: true,
+    })
     .waitFor();
 
   await eventually(async () => {
@@ -116,7 +125,7 @@ it("キーボードで並び替えた順序が保存される", async () => {
   for (const text of ["三", "二", "一"]) await addTask(page, text);
   await expectTasks(page, ["一", "二", "三"]);
   await taskRow(page, "一")
-    .getByRole("button", { name: t("app.dragHint"), exact: true })
+    .getByRole("button", { name: `${t("app.dragHint")}, 一`, exact: true })
     .focus();
   await page.keyboard.press("Space");
   await page.waitForTimeout(300);
@@ -133,6 +142,144 @@ it("キーボードで並び替えた順序が保存される", async () => {
   );
   await page.reload();
   await expectTasks(page, ["二", "一", "三"]);
+});
+
+const focusedName = (page: Page) =>
+  page.evaluate(() => {
+    const element = document.activeElement;
+    return (
+      element?.getAttribute("aria-label") ||
+      element?.textContent?.trim() ||
+      element?.id ||
+      element?.tagName
+    );
+  });
+
+const expectFocus = (page: Page, expected: string) =>
+  eventually(async () => assert.equal(await focusedName(page), expected));
+
+it("キーボードだけで操作でき、終えるとフォーカスが起点へ戻る", async () => {
+  const { page } = await openSignedUp("keyboard");
+  for (const text of ["三", "二", "一"]) await addTask(page, text);
+  await expectTasks(page, ["一", "二", "三"]);
+
+  const hash = await page.evaluate(() => location.hash);
+  await page.locator('a[href="#main-content"]').focus();
+  await page.keyboard.press("Enter");
+  assert.equal(
+    await page.evaluate(() => document.activeElement?.id),
+    "main-content",
+  );
+  assert.equal(await page.evaluate(() => location.hash), hash);
+
+  await button(page, "二").focus();
+  await page.keyboard.press("Enter");
+  await expectFocus(page, t("a11y.editTask"));
+  await page.keyboard.press("Escape");
+  await expectFocus(page, "二");
+  await page.keyboard.press("Enter");
+  await page.locator("textarea.ll-task-row-edit").fill("二つ目");
+  await page.keyboard.press("Enter");
+  await expectFocus(page, "二つ目");
+
+  // 本文を空にすると行が消えるため、隣の行へ移る
+  await page.keyboard.press("Enter");
+  await page.locator("textarea.ll-task-row-edit").fill("");
+  await page.keyboard.press("Enter");
+  await expectTasks(page, ["一", "三"]);
+  await expectFocus(page, "三");
+
+  await button(page, t("taskList.editDetails")).focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("radio").first().focus();
+  await page.keyboard.press("ArrowRight");
+  assert.equal(
+    await dialog
+      .getByRole("radio", { name: t("taskList.colorRed"), exact: true })
+      .isChecked(),
+    true,
+  );
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  await expectFocus(page, t("taskList.editDetails"));
+
+  // Trigger を持たない dialog
+  const deleteCompleted = page.getByRole("button", {
+    name: t("pages.tasklist.deleteCompleted"),
+  });
+  assert.equal(await deleteCompleted.isDisabled(), true);
+  await page.getByRole("checkbox", { name: "三", exact: true }).check();
+  await deleteCompleted.focus();
+  await page.keyboard.press("Enter");
+  await dialog.waitFor();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+  await expectFocus(page, t("pages.tasklist.deleteCompleted"));
+
+  await openView(page, "settings.title");
+  await button(page, t("settings.passwordChange.title")).focus();
+  await page.keyboard.press("Enter");
+  await expectFocus(page, "current-password");
+  await button(page, t("common.cancel")).focus();
+  await page.keyboard.press("Enter");
+  await expectFocus(page, t("settings.passwordChange.title"));
+});
+
+it("カレンダーで完了した行が消えると、隣の行へフォーカスが移る", async () => {
+  const { page } = await openSignedUp("calendar-focus", {
+    viewport: { width: 390, height: 700 },
+  });
+  for (let index = 9; index > 0; index -= 1)
+    await addTask(page, `今日 予定${index}`);
+  await button(page, t("common.back")).click();
+  await page
+    .getByRole("button", { name: new RegExp(`^${t("app.calendar")}`) })
+    .click();
+  const rows = page.locator(".ll-calendar-task-row");
+  await rows.nth(8).waitFor();
+
+  // 下から上へ戻っても、sticky の月カレンダーに隠れない
+  await rows.nth(8).getByRole("checkbox").focus();
+  for (let index = 0; index < 20; index += 1) {
+    await page.keyboard.press("Shift+Tab");
+    const isHidden = await page.evaluate(() => {
+      const row = document.activeElement?.closest(".ll-calendar-task-row");
+      const aside = document.querySelector(".ll-calendar-layout-aside");
+      return Boolean(
+        row &&
+        aside &&
+        document.activeElement &&
+        document.activeElement.getBoundingClientRect().top <
+          aside.getBoundingClientRect().bottom - 1,
+      );
+    });
+    assert.equal(isHidden, false);
+  }
+
+  // 完了した行は、消えるまで元の位置に残る（途中の並びを毎フレーム記録する）
+  const completing = page.getByRole("checkbox", { name: "予定2", exact: true });
+  await completing.focus();
+  const orders = page.evaluate(
+    () =>
+      new Promise<string[]>((resolve) => {
+        const seen = new Set<string>();
+        const record = () => {
+          const names = [
+            ...document.querySelectorAll(
+              ".ll-calendar-task-row input[type=checkbox]",
+            ),
+          ].map((checkbox) => checkbox.getAttribute("aria-label"));
+          if (!names.includes("予定2")) return resolve([...seen]);
+          seen.add(names.join());
+          requestAnimationFrame(record);
+        };
+        record();
+      }),
+  );
+  await page.keyboard.press("Space");
+  assert.equal((await orders).length, 1);
+  assert.match((await focusedName(page)) ?? "", /^予定\d$/);
 });
 
 it("リストを作成・編集・削除できる", async () => {
@@ -260,10 +407,34 @@ it("設定を変えると、言語・書字方向・テーマが保存される"
   );
   await page.getByLabel(t("settings.language.title")).selectOption("ar");
   const ar = createText("ar");
+  const openArabicSettings = async () => {
+    await button(page, ar("settings.title")).click();
+    await page
+      .getByRole("heading", { name: ar("settings.title"), exact: true })
+      .waitFor();
+  };
   await page
     .getByRole("heading", { name: ar("settings.title"), exact: true })
     .waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.dir), "rtl");
+  await page
+    .getByRole("button", { name: new RegExp(`^${ar("app.calendar")}`) })
+    .click();
+  const today = page.locator(".ll-calendar-cell[data-today] button");
+  await today.focus();
+  const focusedDay = () =>
+    page.evaluate(
+      () =>
+        document.activeElement
+          ?.closest("[data-day]")
+          ?.getAttribute("data-day") ?? "",
+    );
+  const todayKey = await focusedDay();
+  await page.keyboard.press("ArrowLeft");
+  await eventually(async () =>
+    assert.ok((await focusedDay()) > todayKey, "RTL では左矢印で翌日へ進む"),
+  );
+  await openArabicSettings();
   await eventually(async () => {
     const stored = JSON.stringify(await readServer("settings"));
     assert.ok(stored.includes('"ar"') && stored.includes('"dark"'));
@@ -334,7 +505,7 @@ it("発行した API トークンで MCP を呼べ、削除すると使えなく
   await eventually(async () =>
     assert.match(await (await listTaskLists()).text(), /\\"openTaskCount\\":1/),
   );
-  await button(dialog, t("settings.apiTokens.delete")).click();
+  await button(dialog, `${t("settings.apiTokens.delete")}, e2e`).click();
   await page
     .getByRole("dialog", { name: t("settings.apiTokens.deleteTitle") })
     .getByRole("button", { name: t("settings.apiTokens.delete"), exact: true })
@@ -428,7 +599,9 @@ it("スマートフォンの幅で、一覧と詳細を行き来できる", asyn
   await expectTasks(page, ["牛乳"]);
   await button(page, t("common.back")).click();
   await page
-    .getByRole("button", { name: t("app.initialTaskListName") })
+    .getByRole("button", {
+      name: new RegExp(`^${t("app.initialTaskListName")}`),
+    })
     .click();
   await expectTasks(page, ["牛乳"]);
   assert.equal(

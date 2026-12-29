@@ -7,6 +7,7 @@ import {
   useState,
   useMemo,
 } from "react";
+import type { FocusEvent } from "react";
 import clsx from "clsx";
 import { useTranslation } from "react-i18next";
 import {
@@ -17,6 +18,7 @@ import {
   formatDate,
   generateUuid,
   getDisplayOrderedTaskArray,
+  holdTaskPositions,
   getChangedTaskFields,
   hasTaskContent,
   normalizeLanguage,
@@ -40,11 +42,13 @@ import {
   BUTTON_TONAL_CLASS,
   CALENDAR_DOT_COMPONENTS,
   Calendar,
+  CompletionCircle,
   CalendarDotColorsContext,
   type CalendarDotColors,
   Dialog,
   NO_CALENDAR_DOT_COLORS,
   formatMonthKey,
+  getAdjacentRowControl,
   getTaskDateFormatter,
   useRetainedWhileClosing,
   TaskListDot,
@@ -169,10 +173,7 @@ const CalendarTaskItem = memo(function CalendarTaskItem({
             aria-label={taskLabel}
             className="ll-peer ll-absolute ll-inset-0 ll-z-10 ll-h-full ll-w-full ll-cursor-pointer ll-opacity-0"
           />
-          <div
-            data-completed={task.task.completed ? "true" : "false"}
-            className="ll-check-circle ll-task-completion-circle ll-flex ll-h-5 ll-w-5 ll-items-center ll-justify-center ll-rounded-full ll-border ll-bg-transparent ll-peer-focus-visible-ring-2 ll-peer-focus-visible-ring-gray-600"
-          />
+          <CompletionCircle completed={task.task.completed} />
         </div>
         <div className="ll-calendar-task-body">
           {task.dateValue ? (
@@ -186,7 +187,7 @@ const CalendarTaskItem = memo(function CalendarTaskItem({
               }}
               className={clsx(
                 textClassName,
-                "ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-dark-focus-visible-outline-gray-300",
+                "ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-ring",
               )}
             >
               {textContent}
@@ -206,7 +207,7 @@ const CalendarTaskItem = memo(function CalendarTaskItem({
                 onClick={() => {
                   if (task.dateValue) onSelectDate(task.dateValue);
                 }}
-                className="ll-flex ll-items-center ll-gap-1 ll-rounded-md ll-text-xs ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-dark-focus-visible-outline-gray-300"
+                className="ll-flex ll-items-center ll-gap-1 ll-rounded-md ll-text-xs ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-ring"
               >
                 {dateDisplayValue}
                 <ReminderBell taskKey={getDatedTaskId(task)} />
@@ -215,7 +216,7 @@ const CalendarTaskItem = memo(function CalendarTaskItem({
             <button
               type="button"
               onClick={() => onOpenTaskList(task.taskListId)}
-              className="ll-calendar-task-list-button ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-dark-focus-visible-outline-gray-300"
+              className="ll-calendar-task-list-button ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-ring"
             >
               <TaskListDot color={task.taskListBackground} />
               <span className="ll-min-w-0 ll-truncate ll-text-xs ll-font-medium">
@@ -229,7 +230,7 @@ const CalendarTaskItem = memo(function CalendarTaskItem({
           aria-label={`${t("a11y.editTask")}, ${taskLabel}`}
           title={t("a11y.editTask")}
           onClick={handleOpenActions}
-          className="ll-calendar-task-edit ll-pressable ll-muted-icon ll-flex ll-h-12 ll-w-12 ll-justify-center ll-rounded-lg ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-dark-focus-visible-outline-gray-300"
+          className="ll-calendar-task-edit ll-pressable ll-muted-icon ll-flex ll-h-12 ll-w-12 ll-justify-center ll-rounded-lg ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-ring"
         >
           <AppIcon name="edit" size={20} aria-hidden="true" focusable="false" />
         </button>
@@ -294,6 +295,7 @@ export function CalendarScreen({
   const [updateError, setUpdateError] = useState<string | null>(null);
   const taskScrollContainerRef = useRef<HTMLDivElement | null>(null);
   const calendarAsideRef = useRef<HTMLDivElement | null>(null);
+  const calendarAddButtonRef = useRef<HTMLButtonElement | null>(null);
   const datedTaskRefs = useRef<Record<string, HTMLDivElement>>({});
   const optimisticDatedTaskRevisionRef = useRef(0);
 
@@ -344,6 +346,10 @@ export function CalendarScreen({
       if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
         setExitingCalendarTaskIds((current) => new Set(current).add(taskId));
         await new Promise((resolve) => setTimeout(resolve, TASK_EXIT_MS));
+      }
+      const row = datedTaskRefs.current[taskId];
+      if (row?.contains(document.activeElement)) {
+        (getAdjacentRowControl(row) ?? calendarAddButtonRef.current)?.focus();
       }
       setOptimisticDatedTaskOverrides((current) =>
         current[taskId]?.revision === revision
@@ -532,10 +538,19 @@ export function CalendarScreen({
 
   const datedTasks = useMemo<DatedTask[]>(() => {
     const flattened: DatedTask[] = [];
+    const overrides = Object.values(optimisticDatedTaskOverrides);
     for (const [taskListIndex, taskList] of taskLists.entries()) {
-      const orderedTasks = getDisplayOrderedTaskArray(
-        taskList.tasks,
-        taskSettings.autoSort,
+      // 完了した行は、消えるまで元の位置に保つ
+      const heldIndexes = new Map(
+        overrides.flatMap(({ task }) =>
+          task?.task.completed && task.taskListId === taskList.id
+            ? [[task.task.id, task.taskIndex] as const]
+            : [],
+        ),
+      );
+      const orderedTasks = holdTaskPositions(
+        getDisplayOrderedTaskArray(taskList.tasks, taskSettings.autoSort),
+        heldIndexes,
       );
       for (const [taskIndex, task] of orderedTasks.entries()) {
         if (task.completed) continue;
@@ -548,7 +563,6 @@ export function CalendarScreen({
         if (!loadedTaskIds.has(getDatedTaskId(task))) flattened.push(task);
       }
     }
-    const overrides = Object.values(optimisticDatedTaskOverrides);
     const visible = overrides.length
       ? flattened.filter(
           (task) =>
@@ -692,6 +706,17 @@ export function CalendarScreen({
     scrollToTaskForDateKey(pendingScrollDateKey, visibleDatedTasks);
   }, [pendingScrollDateKey, scrollToTaskForDateKey, visibleDatedTasks]);
 
+  // sticky の月カレンダーに隠れない位置まで、ブラウザがフォーカス先をスクロールするようにする
+  const keepFocusBelowCalendar = (event: FocusEvent<HTMLElement>) => {
+    const container = taskScrollContainerRef.current;
+    const aside = calendarAsideRef.current?.getBoundingClientRect();
+    if (!container || !aside) return;
+    const isBesideList =
+      aside.right <= event.currentTarget.getBoundingClientRect().left ||
+      aside.left >= event.currentTarget.getBoundingClientRect().right;
+    container.style.scrollPaddingTop = isBesideList ? "" : `${aside.height}px`;
+  };
+
   const handleSelectCalendarDate = (
     next: Date | undefined,
     tasksInMonth: DatedTask[],
@@ -794,6 +819,7 @@ export function CalendarScreen({
                 />
               </CalendarDotColorsContext.Provider>
               <button
+                ref={calendarAddButtonRef}
                 type="button"
                 onClick={() => {
                   setTaskSheet({
@@ -817,7 +843,10 @@ export function CalendarScreen({
                   : t("a11y.addTask")}
               </button>
             </div>
-            <div className="ll-calendar-task-list">
+            <div
+              className="ll-calendar-task-list"
+              onFocusCapture={keepFocusBelowCalendar}
+            >
               {reminderNotificationError ? (
                 <div className="ll-p-4">
                   <Alert variant="error">{reminderNotificationError}</Alert>

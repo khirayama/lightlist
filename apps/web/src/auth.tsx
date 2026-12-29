@@ -34,10 +34,14 @@ import {
 import {
   Alert,
   AppIcon,
+  BUTTON_GHOST_CLASS,
   BUTTON_PRIMARY_CLASS,
   ConnectionRequiredNote,
   MAIN_CONTENT_ID,
   Spinner,
+  focusAfterRender,
+  focusInvalidField,
+  rememberFocus,
   useDocumentTitle,
   useIsOnline,
 } from "./ui";
@@ -151,12 +155,6 @@ export const validatePasswordChangeForm = (
 
 type AuthTab = "signin" | "signup" | "reset";
 
-const AUTH_PRIMARY_BUTTON_CLASS =
-  "ll-inline-flex ll-w-full ll-items-center ll-justify-center ll-rounded-lg ll-bg-gray-900 ll-px-4 ll-py-2x5 ll-text-sm ll-font-semibold ll-text-gray-50 ll-shadow-sm ll-transition-colors ll-hover-opacity-90 ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-disabled-cursor-not-allowed ll-disabled-opacity-70 ll-dark-bg-gray-50 ll-dark-text-gray-900 ll-dark-focus-visible-outline-gray-300";
-
-const AUTH_SECONDARY_BUTTON_CLASS =
-  "ll-inline-flex ll-w-full ll-items-center ll-justify-center ll-rounded-lg ll-border ll-border-gray-500 ll-bg-white-b ll-px-4 ll-py-2x5 ll-text-sm ll-font-semibold ll-text-gray-900 ll-shadow-sm ll-transition-colors ll-hover-bg-gray-50 ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-disabled-cursor-not-allowed ll-disabled-opacity-70 ll-dark-border-gray-500 ll-dark-bg-gray-900b ll-dark-text-gray-50 ll-dark-hover-bg-gray-950 ll-dark-focus-visible-outline-gray-300";
-
 type FormInputProps = {
   id: string;
   label: string;
@@ -181,11 +179,8 @@ export function FormInput({
   autoComplete,
 }: FormInputProps) {
   return (
-    <div className="ll-flex ll-flex-col ll-gap-1">
-      <label
-        htmlFor={id}
-        className="ll-text-sm ll-font-medium ll-text-gray-900 ll-dark-text-gray-50"
-      >
+    <div className="ll-flex ll-flex-col ll-gap-2">
+      <label htmlFor={id} className="ll-field-label">
         {label}
       </label>
       <input
@@ -198,7 +193,7 @@ export function FormInput({
         autoComplete={autoComplete}
         aria-invalid={Boolean(error)}
         aria-describedby={error ? `${id}-error` : undefined}
-        className="ll-rounded-xl ll-border ll-border-gray-500 ll-bg-white ll-px-3 ll-py-2 ll-text-sm ll-text-gray-900 ll-shadow-sm ll-focus-border-gray-600 ll-focus-outline-none ll-focus-ring-2 ll-focus-ring-gray-300 ll-disabled-cursor-not-allowed ll-disabled-opacity-60 ll-dark-border-gray-500 ll-dark-bg-gray-900 ll-dark-text-gray-50 ll-dark-focus-border-gray-300 ll-dark-focus-ring-gray-700"
+        className="ll-field"
       />
       {error ? (
         <p
@@ -215,28 +210,37 @@ export function FormInput({
 
 function AuthPageLayout({
   title,
+  headerEnd,
   children,
 }: {
   title: string;
+  headerEnd: ReactNode;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
   return (
-    <div className="ll-min-h-screen ll-w-full ll-bg-gray-50 ll-text-gray-900 ll-dark-bg-gray-950 ll-dark-text-gray-50">
+    <div className="ll-auth-page ll-min-h-screen ll-w-full ll-text-gray-900 ll-dark-text-gray-50">
       <main
         id={MAIN_CONTENT_ID}
         tabIndex={-1}
-        className="ll-mx-auto ll-flex ll-min-h-screen ll-w-full ll-max-w-xl ll-flex-col ll-justify-center ll-px-4 ll-py-10 ll-sm-px-6"
+        className="ll-auth-main ll-mx-auto ll-flex ll-min-h-screen ll-w-full ll-flex-col ll-justify-center ll-px-4 ll-py-10"
       >
-        <div className="ll-w-full ll-rounded-24px ll-border ll-border-gray-300 ll-bg-white-b ll-p-6 ll-shadow-sm ll-dark-border-gray-700 ll-dark-bg-gray-900b ll-sm-p-8">
-          <div className="ll-mb-6 ll-text-center">
-            <h1 className="ll-font-display ll-text-2xl ll-font-semibold ll-tracking-tight ll-sm-text-3xl">
+        <div className="ll-auth-card">
+          <div className="ll-auth-header">
+            <h1 className="ll-auth-brand">
+              <img
+                src="/brand/logo.svg"
+                alt=""
+                aria-hidden="true"
+                className="ll-auth-brand-logo"
+              />
               {title}
             </h1>
+            {headerEnd}
           </div>
           {children}
         </div>
-        <p className="ll-mt-6 ll-text-center ll-text-xs ll-text-gray-600 ll-dark-text-gray-300">
+        <p className="ll-mt-6 ll-text-center ll-text-xs ll-muted-text">
           {t("copyright")}
         </p>
       </main>
@@ -283,9 +287,11 @@ export function LoginPage() {
     const newErrors = validateAuthForm(validationData, t, rejectBlockedDomain);
     if (Object.keys(newErrors).length > 0) {
       setErrors(newErrors);
+      focusInvalidField(e.currentTarget);
       return;
     }
 
+    const restoreFocus = rememberFocus();
     setLoadingState(true);
     setErrors({});
 
@@ -297,6 +303,7 @@ export function LoginPage() {
       });
     } finally {
       setLoadingState(false);
+      restoreFocus();
     }
   };
 
@@ -337,9 +344,11 @@ export function LoginPage() {
     const newErrors = validateAuthForm({ email, password: "" }, t);
     if (newErrors.email) {
       setErrors({ email: newErrors.email });
+      focusInvalidField(e.currentTarget);
       return;
     }
 
+    const restoreFocus = rememberFocus();
     setResetLoading(true);
     setErrors({});
 
@@ -356,6 +365,7 @@ export function LoginPage() {
       });
     } finally {
       setResetLoading(false);
+      restoreFocus();
     }
   };
 
@@ -387,37 +397,34 @@ export function LoginPage() {
     (nextTab === "signin" ? signInTabRef : signUpTabRef).current?.focus();
   };
 
-  const tabButtonClass = (isActive: boolean) =>
-    clsx(
-      "ll-inline-flex ll-w-full ll-items-center ll-justify-center ll-rounded-lg ll-px-3 ll-py-2 ll-text-sm ll-font-semibold ll-transition-colors ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-dark-focus-visible-outline-gray-300",
-      isActive
-        ? "ll-bg-white-b ll-text-gray-900 ll-shadow-sm ll-dark-bg-gray-900b ll-dark-text-gray-50"
-        : "ll-text-gray-600 ll-hover-bg-white-70 ll-dark-text-gray-300 ll-dark-hover-bg-gray-900-60",
-    );
   const selectedLanguage = normalizeLanguage(
     i18n.resolvedLanguage ?? i18n.language,
   );
 
   return (
-    <AuthPageLayout title={t("title")}>
-      <div className="ll-mb-6 ll-flex ll-justify-end">
-        <select
-          value={selectedLanguage}
-          onChange={(event) => void changeAppLanguage(event.target.value)}
-          className="ll-rounded-md ll-border ll-border-gray-500 ll-bg-white-b ll-px-3 ll-py-2 ll-text-sm ll-text-gray-900 ll-outline-none ll-transition ll-focus-border-gray-600 ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-dark-border-gray-500 ll-dark-bg-gray-950 ll-dark-text-gray-50 ll-dark-focus-border-gray-300 ll-dark-focus-visible-outline-gray-300"
-          aria-label={t("settings.language.title")}
-        >
-          {SUPPORTED_LANGUAGES.map((language) => (
-            <option key={language} value={language}>
-              {LANGUAGE_DISPLAY_NAMES[language]}
-            </option>
-          ))}
-        </select>
-      </div>
-
+    <AuthPageLayout
+      title={t("title")}
+      headerEnd={
+        <span className="ll-settings-select-wrap ll-auth-language">
+          <select
+            value={selectedLanguage}
+            onChange={(event) => void changeAppLanguage(event.target.value)}
+            className="ll-settings-select"
+            aria-label={t("settings.language.title")}
+          >
+            {SUPPORTED_LANGUAGES.map((language) => (
+              <option key={language} value={language}>
+                {LANGUAGE_DISPLAY_NAMES[language]}
+              </option>
+            ))}
+          </select>
+        </span>
+      }
+    >
       {activeTab !== "reset" ? (
         <div
-          className="ll-mb-6 ll-grid ll-grid-cols-2 ll-gap-2 ll-rounded-xl ll-bg-gray-50 ll-p-1 ll-dark-bg-gray-950"
+          className="ll-auth-tabs"
+          data-active={activeTab}
           role="tablist"
           aria-label={t("title")}
         >
@@ -431,7 +438,7 @@ export function LoginPage() {
             aria-controls={
               activeTab === "signin" ? "auth-panel-signin" : undefined
             }
-            className={tabButtonClass(activeTab === "signin")}
+            className="ll-auth-tab"
             onClick={() => handleTabChange("signin")}
             onKeyDown={(event) => handleAuthTabKeyDown(event, "signin")}
           >
@@ -447,7 +454,7 @@ export function LoginPage() {
             aria-controls={
               activeTab === "signup" ? "auth-panel-signup" : undefined
             }
-            className={tabButtonClass(activeTab === "signup")}
+            className="ll-auth-tab"
             onClick={() => handleTabChange("signup")}
             onKeyDown={(event) => handleAuthTabKeyDown(event, "signup")}
           >
@@ -491,15 +498,19 @@ export function LoginPage() {
             <button
               type="submit"
               disabled={loading || !isOnline}
-              className={AUTH_PRIMARY_BUTTON_CLASS}
+              className={clsx(BUTTON_PRIMARY_CLASS, "ll-w-full")}
             >
               {loading ? t("auth.button.signingIn") : t("auth.button.signin")}
             </button>
           </form>
           <button
             type="button"
-            onClick={() => handleTabChange("reset")}
-            className={AUTH_SECONDARY_BUTTON_CLASS}
+            id="auth-forgot-password"
+            onClick={() => {
+              handleTabChange("reset");
+              focusAfterRender("reset-email");
+            }}
+            className={clsx(BUTTON_GHOST_CLASS, "ll-w-full")}
           >
             {t("auth.button.forgotPassword")}
           </button>
@@ -552,7 +563,7 @@ export function LoginPage() {
             <button
               type="submit"
               disabled={loading || !isOnline}
-              className={AUTH_PRIMARY_BUTTON_CLASS}
+              className={clsx(BUTTON_PRIMARY_CLASS, "ll-w-full")}
             >
               {loading ? t("auth.button.signingUp") : t("auth.button.signup")}
             </button>
@@ -567,7 +578,7 @@ export function LoginPage() {
               <Alert variant="success">{t("auth.passwordReset.success")}</Alert>
             ) : (
               <>
-                <p className="ll-text-sm ll-text-gray-600 ll-dark-text-gray-300">
+                <p className="ll-text-sm ll-muted-text">
                   {t("auth.passwordReset.instruction")}
                 </p>
                 <FormInput
@@ -588,7 +599,7 @@ export function LoginPage() {
                 <button
                   type="submit"
                   disabled={resetLoading || !isOnline}
-                  className={AUTH_PRIMARY_BUTTON_CLASS}
+                  className={clsx(BUTTON_PRIMARY_CLASS, "ll-w-full")}
                 >
                   {resetLoading
                     ? t("auth.button.sending")
@@ -599,8 +610,11 @@ export function LoginPage() {
           </form>
           <button
             type="button"
-            onClick={() => handleTabChange("signin")}
-            className={AUTH_SECONDARY_BUTTON_CLASS}
+            onClick={() => {
+              handleTabChange("signin");
+              focusAfterRender("auth-forgot-password");
+            }}
+            className={clsx(BUTTON_GHOST_CLASS, "ll-w-full")}
           >
             {t("auth.button.backToSignIn")}
           </button>
@@ -622,7 +636,7 @@ function HistoryBackButton() {
           window.location.assign("/app/");
         }
       }}
-      className="ll-pressable ll-rounded-full ll-p-2 ll-text-gray-600 ll-hover-bg-gray-50 ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-gray-600 ll-dark-text-gray-300 ll-dark-hover-bg-gray-900 ll-dark-focus-visible-outline-gray-300"
+      className="ll-pressable ll-rounded-full ll-p-2 ll-text-gray-600 ll-hover-bg-gray-50 ll-focus-visible-outline-2 ll-focus-visible-outline-offset-2 ll-focus-visible-outline-ring ll-dark-text-gray-300 ll-dark-hover-bg-gray-900"
       aria-label={t("common.back")}
     >
       <AppIcon
@@ -707,6 +721,7 @@ export function ShareCodePreviewPage() {
   const handleAddToOrder = async () => {
     if (!sharedTaskListId || !user || !sharecode) return;
 
+    const restoreFocus = rememberFocus();
     setAddToOrderLoading(true);
     setAddToOrderError(null);
     try {
@@ -719,6 +734,7 @@ export function ShareCodePreviewPage() {
       );
     } finally {
       setAddToOrderLoading(false);
+      restoreFocus();
     }
   };
 
@@ -732,7 +748,7 @@ export function ShareCodePreviewPage() {
   if (error) {
     return (
       <div className="ll-flex ll-h-full ll-flex-col ll-bg-gray-50 ll-dark-bg-gray-950">
-        <div className="ll-bg-white-b ll-p-4 ll-shadow-sm ll-dark-bg-gray-900b">
+        <div className="ll-p-4">
           <HistoryBackButton />
         </div>
         <main id={MAIN_CONTENT_ID} tabIndex={-1} className="ll-p-4">
@@ -747,7 +763,7 @@ export function ShareCodePreviewPage() {
 
   return (
     <div className="ll-flex ll-h-full ll-flex-col ll-bg-gray-50 ll-dark-bg-gray-950">
-      <header className="ll-flex ll-items-center ll-justify-between ll-border-b ll-border-gray-300 ll-bg-white-b ll-px-4 ll-py-3 ll-dark-border-gray-700 ll-dark-bg-gray-900b">
+      <header className="ll-flex ll-items-center ll-justify-between ll-px-4 ll-py-3">
         <HistoryBackButton />
         {user && !isMember && (
           <button

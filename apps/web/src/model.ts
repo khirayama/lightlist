@@ -501,6 +501,29 @@ export function resolveTaskSheetInput(
 
 export const REMINDER_TEXT_MAX_LENGTH = 200;
 
+const DEFAULT_REMINDER_TIME = "09:00";
+
+// 今日の既定時刻を過ぎていたら次の正時、23 時台は翌日の既定時刻から始める
+export const getInitialReminderDateTime = (
+  draftDate: string | undefined,
+  now: Date,
+): { date: Date; time: string } => {
+  const date = parseTaskDateValue(draftDate) ?? now;
+  if (formatDate(date) !== formatDate(now) || now.getHours() < 9) {
+    return { date, time: DEFAULT_REMINDER_TIME };
+  }
+  if (now.getHours() === 23) {
+    return {
+      date: new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1),
+      time: DEFAULT_REMINDER_TIME,
+    };
+  }
+  return {
+    date,
+    time: `${String(now.getHours() + 1).padStart(2, "0")}:00`,
+  };
+};
+
 export const truncateReminderText = (text: string) =>
   text.slice(0, REMINDER_TEXT_MAX_LENGTH).replace(/[\uD800-\uDBFF]$/, "");
 

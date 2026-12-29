@@ -15,7 +15,8 @@ type Occurrences = {
 
 // reminders.tsx が読み込む ui.tsx は、読み込み時に window へ listener を登録する
 Object.assign(globalThis, { window: new EventTarget() });
-const { formatDate, truncateReminderText } = await loadModel();
+const { formatDate, getInitialReminderDateTime, truncateReminderText } =
+  await loadModel();
 const { isReminderOccurrence } =
   await importSource<typeof import("../../src/reminders.tsx")>("reminders.tsx");
 
@@ -44,5 +45,26 @@ for (const { name, anchor, repeat, from, to, days } of readVectors<{
         actual.push(formatDate(day));
     }
     assert.deepEqual(actual, days);
+  });
+}
+
+for (const { name, draftDate, now, date, time } of readVectors<{
+  initialDateTimes: {
+    name: string;
+    draftDate: string | null;
+    now: string;
+    date: string;
+    time: string;
+  }[];
+}>("reminders").initialDateTimes) {
+  it(`新規作成の初期日時: ${name}`, () => {
+    const actual = getInitialReminderDateTime(
+      draftDate ?? undefined,
+      new Date(now),
+    );
+    assert.deepEqual(
+      { date: formatDate(actual.date), time: actual.time },
+      { date, time },
+    );
   });
 }

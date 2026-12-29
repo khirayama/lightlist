@@ -4,6 +4,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useRef,
   useState,
   Children,
@@ -33,6 +34,7 @@ import {
   type Language,
   type Theme,
   formatDate,
+  getLanguageDirection,
   isRecord,
   normalizeLanguage,
 } from "./model";
@@ -127,6 +129,58 @@ export function buildDndAccessibility(
 }
 
 export const MAIN_CONTENT_ID = "main-content";
+
+export const focusMainContent = () =>
+  document.getElementById(MAIN_CONTENT_ID)?.focus({ preventScroll: true });
+
+const focusFirstAvailable = (candidates: readonly (HTMLElement | null)[]) => {
+  for (const candidate of candidates) {
+    candidate?.focus();
+    if (candidate && document.activeElement === candidate) return;
+  }
+  focusMainContent();
+};
+
+export const focusAfterRender = (id: string) =>
+  requestAnimationFrame(() => document.getElementById(id)?.focus());
+
+export const focusInvalidField = (form: HTMLFormElement) =>
+  requestAnimationFrame(() =>
+    form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
+  );
+
+const getActiveElement = (): HTMLElement | null => {
+  const { activeElement } = document;
+  return activeElement instanceof HTMLElement && activeElement !== document.body
+    ? activeElement
+    : null;
+};
+
+const getParentDialog = (element: HTMLElement | null) =>
+  element?.closest<HTMLElement>('[role="dialog"]') ?? null;
+
+// 処理中に無効化・削除される部品のフォーカスを、処理の後に戻す
+export const rememberFocus = () => {
+  const focused = getActiveElement();
+  const dialog = getParentDialog(focused);
+  return () =>
+    requestAnimationFrame(() => {
+      if (focused && !getActiveElement()) {
+        focusFirstAvailable([focused, dialog]);
+      }
+    });
+};
+
+// 行が消えるときにフォーカスを移す先（次の行、なければ前の行の checkbox）
+export const getAdjacentRowControl = (row: Element): HTMLElement | null => {
+  const controls = [
+    ...(row.parentElement?.querySelectorAll<HTMLElement>(
+      'input[type="checkbox"]',
+    ) ?? []),
+  ];
+  const index = controls.findIndex((control) => row.contains(control));
+  return controls[index + 1] ?? controls[index - 1] ?? null;
+};
 
 export const applyTheme = (theme: Theme) => {
   const isDark =
@@ -405,6 +459,7 @@ const ICON_PATHS: Record<AppIconName, string> = {
 type AlertVariant = "error" | "success";
 
 interface AlertProps {
+  id?: string;
   children: ReactNode;
   variant: AlertVariant;
   className?: string;
@@ -417,11 +472,12 @@ const ALERT_VARIANT_CLASSES: Record<AlertVariant, string> = {
     "ll-border-red-200 ll-bg-red-50 ll-text-red-900 ll-dark-border-red-900-40 ll-dark-bg-red-900-20 ll-dark-text-red-100",
 };
 
-export function Alert({ children, variant, className }: AlertProps) {
+export function Alert({ id, children, variant, className }: AlertProps) {
   const isError = variant === "error";
 
   return (
     <div
+      id={id}
       role={isError ? "alert" : "status"}
       aria-live={isError ? "assertive" : "polite"}
       className={clsx(
@@ -518,44 +574,47 @@ function ColorPicker({
   colors,
   selectedColor,
   onSelect,
-  ariaLabelPrefix,
+  labelId,
 }: {
   colors: readonly ColorOption[];
   selectedColor: string | null;
   onSelect: (color: string | null) => void;
-  ariaLabelPrefix: string;
+  labelId: string;
 }) {
   const { t } = useTranslation();
+  const groupName = useId();
   return (
-    <div className="ll-flex ll-flex-wrap ll-gap-1">
+    <div
+      role="radiogroup"
+      aria-labelledby={labelId}
+      className="ll-flex ll-flex-wrap ll-gap-1"
+    >
       {colors.map((color) => {
-        const isSelected = selectedColor === color.value;
         const colorNameKey: ColorNameKey | undefined =
           color.value === null
             ? "taskList.backgroundNoneShort"
             : COLOR_NAME_KEYS[color.value];
-        const ariaLabel = colorNameKey
-          ? `${ariaLabelPrefix}: ${t(colorNameKey)}`
-          : `${ariaLabelPrefix} ${color.value ?? ""}`.trim();
         const previewColor =
           color.preview ?? color.value ?? "var(--tasklist-theme-bg)";
 
         return (
-          <button
-            key={color.value ?? "none"}
-            type="button"
-            aria-pressed={isSelected}
-            aria-label={ariaLabel}
-            onClick={() => onSelect(color.value)}
-            className="ll-color-swatch"
-          >
+          <label key={color.value ?? "none"} className="ll-color-swatch">
+            <input
+              type="radio"
+              name={groupName}
+              checked={selectedColor === color.value}
+              aria-label={
+                colorNameKey ? t(colorNameKey) : (color.value ?? undefined)
+              }
+              onChange={() => onSelect(color.value)}
+            />
             <span
               aria-hidden="true"
               className="ll-color-swatch-dot"
               data-empty={color.value === null ? "true" : undefined}
               style={{ backgroundColor: previewColor }}
             />
-          </button>
+          </label>
         );
       })}
     </div>
@@ -574,6 +633,7 @@ export function TaskListFields({
   onBackgroundChange: (color: string | null) => void;
 }) {
   const { t } = useTranslation();
+  const colorLabelId = useId();
   return (
     <>
       <label className="ll-flex ll-flex-col ll-gap-2">
@@ -587,12 +647,14 @@ export function TaskListFields({
         />
       </label>
       <div className="ll-flex ll-flex-col ll-gap-1">
-        <span className="ll-field-label">{t("taskList.selectColor")}</span>
+        <span id={colorLabelId} className="ll-field-label">
+          {t("taskList.selectColor")}
+        </span>
         <ColorPicker
           colors={COLORS}
           selectedColor={background}
           onSelect={onBackgroundChange}
-          ariaLabelPrefix={t("taskList.selectColor")}
+          labelId={colorLabelId}
         />
       </div>
     </>
@@ -728,6 +790,32 @@ function DialogOverlay({
   );
 }
 
+let latestDialogOpeners: readonly HTMLElement[] = [];
+
+// Radix は Trigger のない dialog を閉じてもフォーカスを戻さない。autoFocus が動く前の render 中に起点を記録し、
+// 起点が消えていれば、それを含んでいた dialog とその起点へ順にさかのぼる
+function DialogPanel(props: ComponentProps<typeof DialogPrimitive.Content>) {
+  const [openers] = useState<readonly HTMLElement[]>(() => {
+    const opener = getActiveElement();
+    if (!opener) return [];
+    const dialog = getParentDialog(opener);
+    return dialog ? [opener, dialog, ...latestDialogOpeners] : [opener];
+  });
+  useLayoutEffect(() => {
+    latestDialogOpeners = openers;
+  }, [openers]);
+  return (
+    <DialogPrimitive.Content
+      {...props}
+      onCloseAutoFocus={(event) => {
+        if (openers.length === 0) return;
+        event.preventDefault();
+        if (!getActiveElement()) focusFirstAvailable(openers);
+      }}
+    />
+  );
+}
+
 type DialogPanelProps = ComponentProps<typeof DialogPrimitive.Content> & {
   title: ReactNode;
   description?: ReactNode;
@@ -746,7 +834,7 @@ export function DialogContent({
       <DialogPrimitive.Close asChild>
         <DialogOverlay />
       </DialogPrimitive.Close>
-      <DialogPrimitive.Content
+      <DialogPanel
         {...props}
         ref={ref}
         className={clsx(
@@ -765,7 +853,7 @@ export function DialogContent({
           ) : null}
         </div>
         {children}
-      </DialogPrimitive.Content>
+      </DialogPanel>
     </DialogPrimitive.Portal>
   );
 }
@@ -783,7 +871,7 @@ export function ActionSheetContent({
       <DialogPrimitive.Close asChild>
         <DialogOverlay />
       </DialogPrimitive.Close>
-      <DialogPrimitive.Content
+      <DialogPanel
         {...props}
         ref={ref}
         className={clsx(
@@ -800,7 +888,7 @@ export function ActionSheetContent({
           </DialogPrimitive.Description>
         ) : null}
         {children}
-      </DialogPrimitive.Content>
+      </DialogPanel>
     </DialogPrimitive.Portal>
   );
 }
@@ -913,6 +1001,15 @@ export function ConfirmDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+export function CopiedStatus({ copied }: { copied: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <span role="status" className="ll-sr-only">
+      {copied ? t("common.copied") : null}
+    </span>
   );
 }
 
@@ -1067,6 +1164,7 @@ export function Carousel({
   getIndicatorLabel,
   scrollEnabled = true,
   fitContent = false,
+  jumpsToIndex = false,
   indicatorBackground,
   indicatorOnColoredBackground = false,
   onScrollStart,
@@ -1082,6 +1180,7 @@ export function Carousel({
   getIndicatorLabel?: (index: number, total: number) => string;
   scrollEnabled?: boolean;
   fitContent?: boolean;
+  jumpsToIndex?: boolean;
   indicatorBackground?: string | null;
   indicatorOnColoredBackground?: boolean;
   onScrollStart?: () => void;
@@ -1094,6 +1193,7 @@ export function Carousel({
   const currentIndexRef = useRef(0);
   const settledIndexRef = useRef(0);
   const skipSmoothSyncRef = useRef(false);
+  const isJumpingRef = useRef(false);
   const count = Children.count(children);
   const currentIndex =
     count === 0 ? 0 : Math.max(0, Math.min(index, count - 1));
@@ -1150,17 +1250,32 @@ export function Carousel({
       direction,
     );
     if (Math.abs(container.scrollLeft - targetScrollLeft) > 2) {
+      const reducesMotion = window.matchMedia(
+        "(prefers-reduced-motion: reduce)",
+      ).matches;
+      isJumpingRef.current = jumpsToIndex;
       container.scrollTo({
         left: targetScrollLeft,
         behavior:
-          skipSmoothSyncRef.current ||
-          window.matchMedia("(prefers-reduced-motion: reduce)").matches
+          jumpsToIndex || skipSmoothSyncRef.current || reducesMotion
             ? "instant"
             : "smooth",
       });
+      // 離れたリストへ移るとき、途中のリストの色を横切らせずに内容だけを差し替える
+      if (
+        jumpsToIndex &&
+        fitContent &&
+        !skipSmoothSyncRef.current &&
+        !reducesMotion
+      ) {
+        container.animate([{ opacity: 0 }, { opacity: 1 }], {
+          duration: 200,
+          easing: "ease-out",
+        });
+      }
     }
     skipSmoothSyncRef.current = false;
-  }, [count, currentIndex, direction]);
+  }, [count, currentIndex, direction, fitContent, jumpsToIndex]);
 
   useEffect(
     () => () => {
@@ -1180,6 +1295,11 @@ export function Carousel({
           direction,
         ) / container.clientWidth,
       );
+    }
+    // 位置を直接移したときのスクロールは、利用者の操作として扱わない
+    if (isJumpingRef.current) {
+      isJumpingRef.current = false;
+      return;
     }
     if (!isScrollingRef.current) {
       onScrollStart?.();
@@ -1492,6 +1612,7 @@ export function Calendar({
 
   return (
     <DayPicker
+      dir={getLanguageDirection(language)}
       showOutsideDays={showOutsideDays}
       navLayout="around"
       className={clsx("ll-w-full", className)}
@@ -1566,7 +1687,7 @@ const getMillisecondsUntilNextDay = (now: Date): number => {
   return nextDay.getTime() - now.getTime();
 };
 
-function useToday(): Date {
+export function useToday(): Date {
   const [today, setToday] = useState(() => new Date());
 
   useEffect(() => {
@@ -1638,6 +1759,70 @@ function CalendarDotDayButton(props: DayButtonProps) {
 
 export const CALENDAR_DOT_COMPONENTS = { DayButton: CalendarDotDayButton };
 
+export function RollingCountLabel({
+  label,
+  count,
+}: {
+  label: string;
+  count: number;
+}) {
+  const [roll, setRoll] = useState<{
+    count: number;
+    direction: "up" | "down" | null;
+  }>({ count, direction: null });
+  if (roll.count !== count) {
+    setRoll({ count, direction: count > roll.count ? "up" : "down" });
+  }
+  const countText = String(count);
+  const countIndex = label.indexOf(countText);
+  if (countIndex === -1) return label;
+  return (
+    <>
+      {label.slice(0, countIndex)}
+      <span
+        key={countText}
+        className="ll-count-roll"
+        data-direction={roll.direction ?? undefined}
+      >
+        {countText}
+      </span>
+      {label.slice(countIndex + countText.length)}
+    </>
+  );
+}
+
+export function CompletionCircle({ completed }: { completed: boolean }) {
+  return (
+    <div
+      data-completed={completed ? "true" : "false"}
+      className="ll-check-circle ll-task-completion-circle ll-flex ll-h-5 ll-w-5 ll-items-center ll-justify-center ll-rounded-full ll-border ll-bg-transparent ll-peer-focus-visible-ring-2 ll-peer-focus-visible-ring-ring"
+    >
+      <svg
+        viewBox="0 0 20 20"
+        aria-hidden="true"
+        focusable="false"
+        className="ll-task-completion-check"
+      >
+        <path d="M5.75 10.4 8.7 13.3 14.25 7.1" pathLength={1} />
+      </svg>
+    </div>
+  );
+}
+
+// 文言が変わってもボタンの幅を変えない
+export function CopyLabel({ copied }: { copied: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <span className="ll-copy-label">
+      <span data-hidden={copied ? "true" : undefined}>{t("common.copy")}</span>
+      <span data-hidden={copied ? undefined : "true"}>
+        <AppIcon name="check" size={18} aria-hidden="true" focusable="false" />
+        {t("common.copied")}
+      </span>
+    </span>
+  );
+}
+
 export function SwitchTrack({ checked }: { checked: boolean }) {
   return (
     <span
@@ -1646,12 +1831,12 @@ export function SwitchTrack({ checked }: { checked: boolean }) {
         "ll-settings-toggle ll-relative ll-inline-flex ll-h-7 ll-w-12 ll-shrink-0 ll-items-center ll-rounded-full ll-border",
         checked
           ? "ll-border-gray-900 ll-bg-gray-900 ll-dark-border-gray-50 ll-dark-bg-gray-50"
-          : "ll-border-gray-300 ll-bg-gray-300 ll-dark-border-gray-700 ll-dark-bg-gray-900",
+          : "ll-border-gray-500 ll-bg-transparent",
       )}
     >
       <span
         data-checked={checked ? "true" : "false"}
-        className="ll-settings-toggle-thumb ll-inline-block ll-h-5 ll-w-5 ll-rounded-full ll-bg-white-b ll-shadow-sm ll-dark-bg-gray-950"
+        className="ll-settings-toggle-thumb ll-inline-block ll-h-5 ll-w-5 ll-rounded-full"
       />
     </span>
   );

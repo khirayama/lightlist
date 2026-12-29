@@ -148,6 +148,66 @@ struct CompletionRipple: View {
     }
 }
 
+private nonisolated struct CompletionCheckShape: Shape {
+    var layoutDirectionBehavior: LayoutDirectionBehavior { .fixed }
+
+    func path(in rect: CGRect) -> Path {
+        let scale = rect.width / 20
+        var path = Path()
+        path.move(to: CGPoint(x: 5.75 * scale, y: 10.4 * scale))
+        path.addLine(to: CGPoint(x: 8.7 * scale, y: 13.3 * scale))
+        path.addLine(to: CGPoint(x: 14.25 * scale, y: 7.1 * scale))
+        return path
+    }
+}
+
+struct CompletionCircle: View {
+    let completed: Bool
+    let color: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            CompletionRipple(completed: completed, reduceMotion: reduceMotion)
+            Circle()
+                .strokeBorder(color, lineWidth: completed ? 0 : 1.5)
+                .background(
+                    Circle()
+                        .fill(completed ? color : Color.clear)
+                        .scaleEffect(completed ? 1.0 : 0.4)
+                )
+                .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.65), value: completed)
+            CompletionCheckShape()
+                .trim(from: 0, to: completed ? 1 : 0)
+                .stroke(AppPalette.onPrimary, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                .opacity(completed ? 1 : 0)
+                .animation(reduceMotion ? nil : .easeOut(duration: completed ? 0.22 : 0.12), value: completed)
+        }
+        .frame(width: TaskListDetailMetrics.completionDotSize, height: TaskListDetailMetrics.completionDotSize)
+    }
+}
+
+struct RemainingCountText: View {
+    let count: Int
+    @EnvironmentObject private var translations: Translations
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Text(remainingCountLabel(count, translations: translations))
+            .lineLimit(1)
+            .contentTransition(reduceMotion ? .identity : .numericText(value: Double(count)))
+            .animation(reduceMotion ? nil : .snappy(duration: 0.32), value: count)
+    }
+}
+
+@MainActor func remainingCountLabel(_ count: Int, translations: Translations) -> String {
+    let isOne = count == 1 || (count == 0 && ["fr", "pt-BR"].contains(translations.language))
+    let pluralKey = isOne ? "taskList.remainingCount_one" : "taskList.remainingCount_other"
+    let vars = ["count": "\(count)"]
+    let plural = translations.t(pluralKey, vars)
+    return plural != pluralKey ? plural : translations.t("taskList.remainingCount", vars)
+}
+
 struct StrikethroughText: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let text: String
@@ -189,9 +249,6 @@ struct TaskStateNotice: View {
         VStack(spacing: 8) {
             Image(systemName: icon)
                 .appIconFont(size: 24, weight: .regular)
-                .frame(width: 48, height: 48)
-                .background(color.opacity(0.08), in: Circle())
-                .padding(.bottom, 4)
                 .accessibilityHidden(true)
             Text(translations.t(titleKey))
                 .font(AppTypography.subheadlineSemibold)
@@ -401,11 +458,18 @@ struct AppFormField<Content: View>: View {
 
 extension View {
     func announcesMessage(_ message: String) -> some View {
-        onAppear { AccessibilityNotification.Announcement(message).post() }
+        onAppear { announce(message) }
             .onChange(of: message) { _, message in
-                AccessibilityNotification.Announcement(message).post()
+                announce(message)
             }
     }
+}
+
+// 操作の直後はフォーカス先の読み上げと重なるため、打ち消されない優先度で伝える
+@MainActor func announce(_ message: String) {
+    var announcement = AttributedString(message)
+    announcement.accessibilitySpeechAnnouncementPriority = .high
+    AccessibilityNotification.Announcement(announcement).post()
 }
 
 enum AppAlertVariant {
@@ -606,6 +670,7 @@ struct AppActionSheetHeader: View {
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
             Button(translations.t("common.close"), action: onClose)
+                .keyboardShortcut(.cancelAction)
                 .buttonStyle(AppButtonStyle(variant: .ghost))
                 .disabled(closeDisabled)
                 .padding(.trailing, -12)
@@ -722,12 +787,12 @@ struct OfflineNotice: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: syncFailures.hasFailure)
         .onChange(of: networkStatus.isOnline) { _, isOnline in
             if !isOnline {
-                AccessibilityNotification.Announcement(translations.t("common.offline")).post()
+                announce(translations.t("common.offline"))
             }
         }
         .onChange(of: syncFailures.hasFailure) { _, hasFailure in
             if hasFailure {
-                AccessibilityNotification.Announcement(translations.t("common.syncFailed")).post()
+                announce(translations.t("common.syncFailed"))
             }
         }
     }
@@ -850,9 +915,10 @@ nonisolated struct TaskRowHitShape: Shape {
     }
 }
 
-struct ScreenScaffold<Content: View>: View {
+struct ScreenScaffold<HeaderEnd: View, Content: View>: View {
     @EnvironmentObject var translations: Translations
     let title: String
+    @ViewBuilder let headerEnd: () -> HeaderEnd
     @ViewBuilder let content: () -> Content
 
     var body: some View {
@@ -864,20 +930,24 @@ struct ScreenScaffold<Content: View>: View {
                 ScrollView {
                     VStack(spacing: 24) {
                         VStack(spacing: 24) {
-                            Text(title)
-                                .font(AppTypography.pageTitle)
-                                .multilineTextAlignment(.center)
+                            HStack(spacing: 12) {
+                                HStack(spacing: 10) {
+                                    BrandLogo()
+                                    Text(title)
+                                        .font(AppTypography.brand)
+                                }
+                                .accessibilityElement(children: .combine)
                                 .accessibilityAddTraits(.isHeader)
+                                Spacer(minLength: 0)
+                                headerEnd()
+                            }
 
                             content()
                         }
-                        .padding(24)
+                        .padding([.horizontal, .bottom], 24)
+                        .padding(.top, 16)
                         .frame(maxWidth: AppMetrics.authCardMaxWidth)
-                        .background(AppPalette.cardSurface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                                .strokeBorder(AppPalette.border, lineWidth: 1)
-                        )
+                        .background(AppPalette.cardSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 
                         Text(translations.t("copyright"))
                             .font(AppTypography.caption)
@@ -1003,6 +1073,8 @@ struct TaskListColorPicker: View {
                 .accessibilityAddTraits(isSelected ? [.isSelected] : [])
             }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(translations.t("taskList.selectColor"))
     }
 }
 
@@ -1192,6 +1264,7 @@ struct MonthCalendarView: View {
                     .minimumScaleFactor(0.5)
                     .frame(maxWidth: .infinity)
                     .accessibilityAddTraits(.isHeader)
+                    .onChange(of: monthTitle) { _, title in announce(title) }
                 monthNavButton(systemName: "chevron.right", label: translations.t("app.calendarNextMonth")) {
                     shiftMonth(by: 1)
                 }

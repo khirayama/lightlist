@@ -66,6 +66,7 @@ struct SettingsSection<Content: View>: View {
                 .font(AppTypography.footnoteSemibold)
                 .foregroundStyle(AppPalette.mutedText)
                 .textCase(nil)
+                .accessibilityAddTraits(.isHeader)
         }
         .listRowBackground(AppPalette.cardSurface)
         .listRowSeparatorTint(AppPalette.border)
@@ -102,8 +103,18 @@ private extension View {
     }
 }
 
+private enum SettingsField {
+    case newEmail, emailChangePassword, currentPassword, newPassword, confirmPassword, deletePassword
+}
+
+private enum SettingsFormRow {
+    case emailChange, passwordChange
+}
+
 struct SettingsView: View {
     @EnvironmentObject var translations: Translations
+    @FocusState private var focusedField: SettingsField?
+    @AccessibilityFocusState private var focusedRow: SettingsFormRow?
     let currentUserId: String?
     var showsBackButton = true
     @EnvironmentObject private var viewModel: SettingsViewModel
@@ -216,6 +227,7 @@ struct SettingsView: View {
                         ) {
                             showEmailChangeForm = true
                         }
+                        .accessibilityFocused($focusedRow, equals: .emailChange)
                         if !networkStatus.isOnline {
                             ConnectionRequiredNote()
                         }
@@ -229,6 +241,7 @@ struct SettingsView: View {
                         ) {
                             showPasswordChangeForm = true
                         }
+                        .accessibilityFocused($focusedRow, equals: .passwordChange)
                     }
                     navigationRow(label: translations.t("settings.apiTokens.title"), disabled: actionsDisabled) {
                         showApiTokens = true
@@ -433,7 +446,9 @@ struct SettingsView: View {
                     prompt: Text(translations.t("auth.form.password")).foregroundStyle(AppPalette.placeholder)
                 )
                 .accessibilityLabel(translations.t("auth.form.password"))
+                .accessibilityHint(deleteError ?? "")
                 .textContentType(.password)
+                .focused($focusedField, equals: .deletePassword)
                 .submitLabel(.done)
                 .onSubmit(deleteAccount)
                 .disabled(isDeletingAccount)
@@ -445,6 +460,7 @@ struct SettingsView: View {
 
     private func deleteAccount() {
         guard !deletePassword.isEmpty, !isDeletingAccount, networkStatus.isOnline else { return }
+        let submittedField = focusedField
         isDeletingAccount = true
         deleteError = nil
         viewModel.deleteAccount(
@@ -456,6 +472,7 @@ struct SettingsView: View {
             },
             onError: { error in
                 isDeletingAccount = false
+                focusedField = submittedField
                 deleteError = resolveAuthErrorMessage(translations: translations, error: error)
             }
         )
@@ -483,14 +500,21 @@ struct SettingsView: View {
                     .keyboardType(.emailAddress)
                     .textInputAutocapitalization(.never)
                     .disableAutocorrection(true)
+                    .focused($focusedField, equals: .newEmail)
+                    .submitLabel(.next)
+                    .onSubmit { focusedField = .emailChangePassword }
+                    .onAppear { focusedField = .newEmail }
                     .disabled(isChangingEmail)
                     .appField()
                 }
                 passwordField(
                     labelKey: "settings.passwordChange.currentPasswordLabel",
                     text: $emailChangePassword,
+                    field: .emailChangePassword,
                     contentType: .password,
-                    disabled: isChangingEmail
+                    disabled: isChangingEmail,
+                    submitLabel: .done,
+                    onSubmit: submitEmailChange
                 )
                 HStack(spacing: 8) {
                     Spacer(minLength: 0)
@@ -504,10 +528,7 @@ struct SettingsView: View {
                         submitEmailChange()
                     }
                     .buttonStyle(AppButtonStyle(variant: .primary))
-                    .disabled(
-                        isChangingEmail || newEmail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                            || emailChangePassword.isEmpty || !networkStatus.isOnline
-                    )
+                    .disabled(!canSubmitEmailChange)
                 }
             }
         }
@@ -531,20 +552,28 @@ struct SettingsView: View {
                 passwordField(
                     labelKey: "settings.passwordChange.currentPasswordLabel",
                     text: $currentPassword,
+                    field: .currentPassword,
                     contentType: .password,
-                    disabled: isChangingPassword
+                    disabled: isChangingPassword,
+                    onSubmit: { focusedField = .newPassword }
                 )
+                .onAppear { focusedField = .currentPassword }
                 passwordField(
                     labelKey: "settings.passwordChange.newPasswordLabel",
                     text: $newPassword,
+                    field: .newPassword,
                     contentType: .newPassword,
-                    disabled: isChangingPassword
+                    disabled: isChangingPassword,
+                    onSubmit: { focusedField = .confirmPassword }
                 )
                 passwordField(
                     labelKey: "settings.passwordChange.confirmPasswordLabel",
                     text: $confirmPassword,
+                    field: .confirmPassword,
                     contentType: .newPassword,
-                    disabled: isChangingPassword
+                    disabled: isChangingPassword,
+                    submitLabel: .done,
+                    onSubmit: submitPasswordChange
                 )
                 HStack(spacing: 8) {
                     Spacer(minLength: 0)
@@ -559,10 +588,7 @@ struct SettingsView: View {
                         submitPasswordChange()
                     }
                     .buttonStyle(AppButtonStyle(variant: .primary))
-                    .disabled(
-                        isChangingPassword || currentPassword.isEmpty || newPassword.isEmpty || confirmPassword.isEmpty
-                            || !networkStatus.isOnline
-                    )
+                    .disabled(!canSubmitPasswordChange)
                 }
             }
         }
@@ -572,13 +598,19 @@ struct SettingsView: View {
     private func passwordField(
         labelKey: String,
         text: Binding<String>,
+        field: SettingsField,
         contentType: UITextContentType,
-        disabled: Bool
+        disabled: Bool,
+        submitLabel: SubmitLabel = .next,
+        onSubmit: @escaping () -> Void
     ) -> some View {
         AppFormField(label: translations.t(labelKey)) {
             SecureField("", text: text)
                 .accessibilityLabel(translations.t(labelKey))
                 .textContentType(contentType)
+                .focused($focusedField, equals: field)
+                .submitLabel(submitLabel)
+                .onSubmit(onSubmit)
                 .disabled(disabled)
                 .appField()
         }
@@ -600,20 +632,32 @@ struct SettingsView: View {
         emailChangePassword = ""
         emailChangeError = nil
         emailChangeSuccess = false
+        DispatchQueue.main.async { focusedRow = .emailChange }
+    }
+
+    private var canSubmitEmailChange: Bool {
+        !isChangingEmail && !newEmail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !emailChangePassword.isEmpty && networkStatus.isOnline
     }
 
     private func submitEmailChange() {
+        guard canSubmitEmailChange else { return }
+        let submittedField = focusedField
         isChangingEmail = true
         emailChangeError = nil
         let trimmedEmail = newEmail.trimmingCharacters(in: .whitespacesAndNewlines)
         if let error = emailValidationError(trimmedEmail, translations: translations, rejectBlockedDomain: true) {
             isChangingEmail = false
             emailChangeError = error
+            focusedField = .newEmail
             return
         }
         newEmail = trimmedEmail
         Task { @MainActor in
-            defer { isChangingEmail = false }
+            defer {
+                isChangingEmail = false
+                if !emailChangeSuccess { focusedField = submittedField }
+            }
             do {
                 try await viewModel.sendEmailChangeVerification(newEmail: trimmedEmail, password: emailChangePassword)
                 logAppEvent("email_change_requested")
@@ -630,6 +674,12 @@ struct SettingsView: View {
         clearPasswordChangeFields()
         passwordChangeError = nil
         passwordChangeSuccess = false
+        DispatchQueue.main.async { focusedRow = .passwordChange }
+    }
+
+    private var canSubmitPasswordChange: Bool {
+        !isChangingPassword && !currentPassword.isEmpty && !newPassword.isEmpty && !confirmPassword.isEmpty
+            && networkStatus.isOnline
     }
 
     private func clearPasswordChangeFields() {
@@ -639,17 +689,23 @@ struct SettingsView: View {
     }
 
     private func submitPasswordChange() {
-        guard !isChangingPassword else { return }
+        guard canSubmitPasswordChange else { return }
         passwordChangeError = nil
         if newPassword.count < 8 {
             passwordChangeError = translations.t("auth.validation.password.tooShort")
+            focusedField = .newPassword
         } else if newPassword != confirmPassword {
             passwordChangeError = translations.t("auth.validation.confirmPassword.notMatch")
+            focusedField = .confirmPassword
         }
         guard passwordChangeError == nil else { return }
+        let submittedField = focusedField
         isChangingPassword = true
         Task { @MainActor in
-            defer { isChangingPassword = false }
+            defer {
+                isChangingPassword = false
+                if !passwordChangeSuccess { focusedField = submittedField }
+            }
             do {
                 try await viewModel.changePassword(currentPassword: currentPassword, newPassword: newPassword)
                 logAppEvent("password_changed")
@@ -865,12 +921,12 @@ struct ApiTokensView: View {
                         .font(AppTypography.caption)
                         .foregroundStyle(AppPalette.mutedText)
                         .fixedSize(horizontal: false, vertical: true)
-                    copyField(value: createdToken)
+                    copyField(value: createdToken, label: translations.t("settings.apiTokens.tokenLabel"))
                 }
                 SettingsSection(title: translations.t("settings.apiTokens.setupLabel")) {
                     ForEach(mcpClientExamples(endpoint: mcpEndpointURL, token: createdToken)) { example in
                         DisclosureGroup {
-                            copyField(value: example.snippet, multiline: true)
+                            copyField(value: example.snippet, label: example.name, multiline: true)
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(example.name)
@@ -902,6 +958,8 @@ struct ApiTokensView: View {
                     .accessibilityLabel(translations.t("settings.apiTokens.nameLabel"))
                     .textInputAutocapitalization(.never)
                     .disableAutocorrection(true)
+                    .submitLabel(.done)
+                    .onSubmit(createToken)
                     .disabled(isCreating || isDeleting)
                     .appField()
                     .onChange(of: name) { _, next in
@@ -964,7 +1022,7 @@ struct ApiTokensView: View {
         }
     }
 
-    private func copyField(value: String, multiline: Bool = false) -> some View {
+    private func copyField(value: String, label: String, multiline: Bool = false) -> some View {
         HStack(alignment: multiline ? .top : .center, spacing: 8) {
             Text(value)
                 .lineLimit(multiline ? nil : 1)
@@ -976,8 +1034,10 @@ struct ApiTokensView: View {
                 UIPasteboard.general.string = value
                 copiedValue = value
                 copiedRevision += 1
+                announce(translations.t("common.copied"))
             }
             .buttonStyle(AppButtonStyle(variant: .secondary))
+            .accessibilityLabel("\(translations.t(copiedValue == value ? "common.copied" : "common.copy")), \(label)")
         }
     }
 
@@ -996,6 +1056,7 @@ struct ApiTokensView: View {
                 showDeleteAlert = true
             }
             .buttonStyle(AppButtonStyle(variant: .danger))
+            .accessibilityLabel("\(translations.t("settings.apiTokens.delete")), \(displayName(apiToken))")
             .disabled(isCreating || isDeleting || !networkStatus.isOnline)
         }
     }
@@ -1027,7 +1088,7 @@ struct ApiTokensView: View {
     }
 
     private func createToken() {
-        guard let uid = currentUserId, !isCreating, let token = makeApiToken() else { return }
+        guard let uid = currentUserId, !isCreating, !isDeleting, networkStatus.isOnline, let token = makeApiToken() else { return }
         let record = ApiTokenRecord(id: sha256Hex(token), name: truncatedApiTokenName(name), createdAt: nowMillis())
         isCreating = true
         errorMessage = nil

@@ -652,6 +652,7 @@ struct TaskListDetailPage: View {
     @State private var reminderDraft: ReminderDraft? = nil
     @State private var pendingReminderDraft: ReminderDraft? = nil
     @State private var showDeleteCompletedAlert = false
+    @State private var todayKey = formatTaskInputDate(Date())
     @State private var draggingTaskId: String? = nil
     @State private var taskDragOffset: CGFloat = 0
     @State private var taskDragStartLocationY: CGFloat? = nil
@@ -861,6 +862,10 @@ struct TaskListDetailPage: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private func isTaskDue(_ task: TaskSummary) -> Bool {
+        !task.completed && task.date <= todayKey
+    }
+
     private func formatDateDisplay(_ dateStr: String) -> String {
         guard let date = parseTaskInputDate(dateStr) else { return dateStr }
         return calendarTaskDateLabel(date, language: translations.language)
@@ -874,10 +879,18 @@ struct TaskListDetailPage: View {
             ? translations.t("pages.tasklist.noDate") : formatDateDisplay(task.date)
     }
 
+    private func taskActionAccessibilityLabel(_ task: TaskSummary) -> String {
+        let action =
+            task.pinned
+            ? translations.t("pages.tasklist.unpinTask")
+            : ([translations.t("pages.tasklist.setDate")] + (task.date.isEmpty ? [] : [formatDateDisplay(task.date)]))
+                .joined(separator: ": ")
+        let text = task.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? action : "\(action), \(text)"
+    }
+
     @ViewBuilder
     private func completionButton(_ task: TaskSummary) -> some View {
-        let strokeWidth = task.completed ? 0.0 : 1.5
-        let fillColor = task.completed ? mutedIconColor : Color.clear
         let toggle = {
             if !task.completed && displayTasks.allSatisfy({ $0.id == task.id || $0.completed }) {
                 triggerSuccessFeedback()
@@ -888,26 +901,14 @@ struct TaskListDetailPage: View {
         }
 
         Button(action: toggle) {
-            ZStack {
-                CompletionRipple(completed: task.completed, reduceMotion: reduceMotion)
-                    .frame(width: TaskListDetailMetrics.completionDotSize, height: TaskListDetailMetrics.completionDotSize)
-                Circle()
-                    .strokeBorder(mutedIconColor, lineWidth: strokeWidth)
-                    .background(
-                        Circle()
-                            .fill(fillColor)
-                            .scaleEffect(task.completed ? 1.0 : 0.4)
+            CompletionCircle(completed: task.completed, color: mutedIconColor)
+                .frame(width: TaskListDetailMetrics.completionTouchWidth, height: TaskListDetailMetrics.completionTouchHeight)
+                .contentShape(
+                    TaskRowHitShape(
+                        leading: TaskListDetailMetrics.completionHitLeadingOutset,
+                        trailing: TaskListDetailMetrics.completionHitTrailingOutset
                     )
-                    .frame(width: TaskListDetailMetrics.completionDotSize, height: TaskListDetailMetrics.completionDotSize)
-            }
-            .frame(width: TaskListDetailMetrics.completionTouchWidth, height: TaskListDetailMetrics.completionTouchHeight)
-            .contentShape(
-                TaskRowHitShape(
-                    leading: TaskListDetailMetrics.completionHitLeadingOutset,
-                    trailing: TaskListDetailMetrics.completionHitTrailingOutset
                 )
-            )
-            .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.65), value: task.completed)
         }
         .buttonStyle(CompletionPressStyle())
         .zIndex(1)
@@ -1035,6 +1036,8 @@ struct TaskListDetailPage: View {
     @State private var shareCopyRevision = 0
     @State private var shareError: String? = nil
     @State private var isHistoryPopoverPresented = false
+    @State private var highlightedHistoryOption: String? = nil
+    @AccessibilityFocusState private var focusedTaskTextId: String?
 
     private var historyOptions: [String] {
         let input = newTaskText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1058,6 +1061,47 @@ struct TaskListDetailPage: View {
 
     private func syncHistoryPopover() {
         isHistoryPopoverPresented = isNewTaskFocused && !historyOptions.isEmpty
+        highlightedHistoryOption = nil
+    }
+
+    // 変換中の矢印キー・Escape は IME の操作なので、候補の操作に使わない
+    private var isComposingText: Bool {
+        func firstResponder(in view: UIView) -> UIView? {
+            view.isFirstResponder ? view : view.subviews.lazy.compactMap(firstResponder).first
+        }
+        let input = taskScrollViewRef.flatMap(firstResponder) as? any UITextInput
+        return input?.markedTextRange != nil
+    }
+
+    private func handleHistoryKeyPress(_ key: KeyEquivalent) -> KeyPress.Result {
+        let options = historyOptions
+        guard isHistoryPopoverPresented, !options.isEmpty, !isComposingText else { return .ignored }
+        let index = highlightedHistoryOption.flatMap(options.firstIndex) ?? -1
+        switch key {
+        case .downArrow:
+            highlightedHistoryOption = options[min(index + 1, options.count - 1)]
+        case .upArrow:
+            highlightedHistoryOption = index > 0 ? options[index - 1] : nil
+        default:
+            highlightedHistoryOption = nil
+            isHistoryPopoverPresented = false
+        }
+        if let highlightedHistoryOption { announce(highlightedHistoryOption) }
+        return .handled
+    }
+
+    private func submitNewTask() {
+        if let highlightedHistoryOption {
+            submitHistoryOption(highlightedHistoryOption)
+        } else {
+            addTask()
+        }
+    }
+
+    private func submitHistoryOption(_ option: String) {
+        newTaskText = option
+        isHistoryPopoverPresented = false
+        addTask()
     }
 
     @ViewBuilder
@@ -1118,7 +1162,7 @@ struct TaskListDetailPage: View {
                             trailing: TaskListDetailMetrics.dragHitTrailingOutset
                         )
                     )
-                    .accessibilityLabel(translations.t("app.dragHint"))
+                    .accessibilityLabel("\(translations.t("app.dragHint")), \(taskAccessibilityText(task))")
                     .accessibilityActions {
                         if let index = displayTaskIndexes[task.id],
                             index > 0,
@@ -1166,8 +1210,8 @@ struct TaskListDetailPage: View {
                         Text(formatDateDisplay(task.date))
                         if onSubmitReminder != nil { ReminderBell(reminder: reminders.byTask["\(taskList.id):\(task.id)"]) }
                     }
-                    .font(AppTypography.caption)
-                    .foregroundStyle(mutedTextColor)
+                    .font(isTaskDue(task) ? AppTypography.captionSemibold : AppTypography.caption)
+                    .foregroundStyle(isTaskDue(task) ? Color.primary : mutedTextColor)
                     .padding(.bottom, TaskListDetailMetrics.taskDateBottomSpacing)
                 }
 
@@ -1177,14 +1221,20 @@ struct TaskListDetailPage: View {
                             .focused($isTextFieldFocused)
                             .accessibilityLabel(translations.t("a11y.editTask"))
                             .submitLabel(.done)
+                            .onSubmit {
+                                commitEdit(task)
+                                returnAccessibilityFocus(to: task)
+                            }
                             .onChange(of: editingText) { _, text in
                                 guard text.contains("\n") else { return }
                                 editingText = text.replacingOccurrences(of: "\n", with: "")
                                 commitEdit(task)
+                                returnAccessibilityFocus(to: task)
                             }
                             .onKeyPress(.escape) {
                                 editingTaskId = nil
                                 isTextFieldFocused = false
+                                returnAccessibilityFocus(to: task)
                                 return .handled
                             }
                             .font(task.pinned && !task.completed ? AppTypography.bodyBold : AppTypography.bodyMedium)
@@ -1206,8 +1256,11 @@ struct TaskListDetailPage: View {
                                     }
                                 }
                             )
+                            .accessibilityElement()
                             .accessibilityAddTraits(.isButton)
                             .accessibilityLabel("\(translations.t("a11y.editTask")), \(taskAccessibilityText(task))")
+                            .accessibilityAction { startEdit(task) }
+                            .accessibilityFocused($focusedTaskTextId, equals: task.id)
                     } else {
                         Button {
                             startEdit(task)
@@ -1217,6 +1270,7 @@ struct TaskListDetailPage: View {
                         .buttonStyle(.plain)
                         .disabled(!allowsTaskEditing)
                         .accessibilityLabel("\(translations.t("a11y.editTask")), \(taskAccessibilityText(task))")
+                        .accessibilityFocused($focusedTaskTextId, equals: task.id)
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: TaskListDetailMetrics.taskContentHeight, alignment: .leading)
@@ -1243,7 +1297,7 @@ struct TaskListDetailPage: View {
             .alignmentGuide(.taskRowContentCenter) { dimensions in
                 dimensions[VerticalAlignment.center]
             }
-            .accessibilityLabel(task.pinned ? translations.t("pages.tasklist.unpinTask") : translations.t("pages.tasklist.setDate"))
+            .accessibilityLabel(taskActionAccessibilityLabel(task))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, TaskListDetailMetrics.taskRowVerticalPadding)
@@ -1379,6 +1433,12 @@ struct TaskListDetailPage: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .taskListColorScheme(taskList.background)
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
+            todayKey = formatTaskInputDate(Date())
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+            todayKey = formatTaskInputDate(Date())
+        }
         .alert(translations.t("pages.tasklist.deleteCompletedConfirmTitle"), isPresented: $showDeleteCompletedAlert) {
             Button(translations.t("auth.button.delete"), role: .destructive) { confirmDeleteCompleted() }
             Button(translations.t("common.cancel"), role: .cancel) {}
@@ -1449,11 +1509,14 @@ struct TaskListDetailPage: View {
         .accessibilityLabel(translations.t("pages.tasklist.addTaskPlaceholder"))
         .focused($focusedNewTaskListId, equals: taskList.id)
         .onSubmit {
-            addTask()
+            submitNewTask()
             DispatchQueue.main.async { focusedNewTaskListId = taskList.id }
         }
         .onChange(of: focusedNewTaskListId) { _, _ in
             syncHistoryPopover()
+        }
+        .onKeyPress(keys: [.upArrow, .downArrow, .escape]) { press in
+            handleHistoryKeyPress(press.key)
         }
         .onChange(of: newTaskText) { _, text in
             guard text.contains("\n") else {
@@ -1461,7 +1524,7 @@ struct TaskListDetailPage: View {
                 return
             }
             newTaskText = text.replacingOccurrences(of: "\n", with: "")
-            addTask()
+            submitNewTask()
         }
         .font(AppTypography.body)
         .padding(.leading, TaskListDetailMetrics.inputHorizontalPadding)
@@ -1504,9 +1567,7 @@ struct TaskListDetailPage: View {
                 VStack(spacing: 0) {
                     ForEach(historyOptions, id: \.self) { option in
                         Button {
-                            newTaskText = option
-                            isHistoryPopoverPresented = false
-                            addTask()
+                            submitHistoryOption(option)
                         } label: {
                             Text(option)
                                 .font(AppTypography.subheadline)
@@ -1514,13 +1575,22 @@ struct TaskListDetailPage: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 10)
+                                .background(
+                                    option == highlightedHistoryOption ? AppPalette.rowActive : Color.clear,
+                                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                )
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityAddTraits(option == highlightedHistoryOption ? [.isSelected] : [])
                     }
                 }
+                .scrollTargetLayout()
                 .padding(4)
             }
+            .scrollPosition(id: Binding(get: { highlightedHistoryOption }, set: { _ in }))
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(translations.t("a11y.suggestions"))
             .frame(minWidth: 280, maxWidth: 420, maxHeight: 220, alignment: .topLeading)
             .presentationCompactAdaptation(.popover)
             .environment(\.colorScheme, colorScheme)
@@ -1737,6 +1807,7 @@ struct TaskListDetailPage: View {
                             Button(shareCopyRevision > 0 ? translations.t("common.copied") : translations.t("common.copy")) {
                                 UIPasteboard.general.string = shareCodeURLString(code)
                                 shareCopyRevision += 1
+                                announce(translations.t("common.copied"))
                             }
                             .buttonStyle(AppButtonStyle(variant: .secondary))
                         }
@@ -1786,6 +1857,10 @@ struct TaskListDetailPage: View {
                 }
             }
         )
+    }
+
+    private func returnAccessibilityFocus(to task: TaskSummary) {
+        DispatchQueue.main.async { focusedTaskTextId = task.id }
     }
 
     private func startEdit(_ task: TaskSummary) {
@@ -1961,6 +2036,7 @@ struct TaskListDetailPage: View {
         ordered.swapAt(index, target)
         triggerReorderFeedback()
         persistTaskOrder(ordered.map(\.id))
+        announce(translations.t("a11y.dragEnd", ["item": taskAccessibilityText(task), "position": "\(target + 1)"]))
     }
 
     private func persistTaskOrder(_ ids: [String]) {
@@ -2052,6 +2128,7 @@ struct TaskListMenu: View {
             }
             .appField()
         }
+        .accessibilityValue(selected?.name ?? (allowsNone ? placeholder : ""))
     }
 
     private func option(_ title: String, id: String) -> some View {
@@ -2115,6 +2192,5 @@ struct PinToggleButton: View {
         .buttonStyle(.plain)
         .disabled(disabled)
         .opacity(disabled ? 0.45 : 1)
-        .accessibilityAddTraits(pinned ? [.isSelected] : [])
     }
 }

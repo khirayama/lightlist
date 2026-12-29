@@ -96,9 +96,11 @@ final class AppFlowTests: XCTestCase {
         emailField.typeText(email)
         let passwordField = app.secureTextFields[try text("auth.form.password")]
         tap(passwordField)
-        // 最初の入力は「強力なパスワード」の提案に割り込まれて欠けるため、確認欄の後で入れ直す
+        // 最初の入力は「強力なパスワード」の提案に割り込まれて欠けるため、確認欄の後で入れ直す。
+        // 欠けたまま送信されると、フォーカスは不正なパスワード欄へ戻る
         passwordField.typeText(password + "\n")
         let confirmField = app.secureTextFields[try text("auth.form.confirmPassword")]
+        tap(confirmField)
         confirmField.typeText(password)
         tap(passwordField)
         passwordField.typeText(password + "\n")
@@ -131,18 +133,50 @@ final class AppFlowTests: XCTestCase {
         wait(milk)
         XCTAssertEqual(milk.value as? String, "1")
 
+        try await assertWorksWithHardwareKeyboard(app)
         try assertReminderReplacesTaskActions(app)
         tap(app.navigationBars.buttons.firstMatch)
         try await assertReminderCalendarIsFullyVisible(app)
     }
 
+    // 行の操作は「操作名, 対象」の名前で区別できる（操作名の後に日付が入ることがある）
+    private func button(_ app: XCUIApplication, action: String, item: String) throws -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", try text(action), ", \(item)"))
+            .firstMatch
+    }
+
+    private func assertWorksWithHardwareKeyboard(_ app: XCUIApplication) async throws {
+        let input = app.textFields[try text("pages.tasklist.addTaskPlaceholder")]
+        tap(input)
+        input.typeText("oat milk\n")
+        wait(app.switches["oat milk"])
+
+        input.typeText("oat")
+        wait(app.buttons["oat milk"])
+        app.typeKey(.downArrow, modifierFlags: [])
+        input.typeText("\n")
+        wait(app.switches.matching(identifier: "oat milk").element(boundBy: 1))
+        XCTAssertFalse(app.switches["oat"].exists, "候補ではなく入力中の文字が追加された")
+
+        input.typeText("oats\n")
+        wait(app.switches["oats"])
+        let editTask = try button(app, action: "a11y.editTask", item: "oats")
+        let editor = app.textFields[try text("a11y.editTask")]
+        tap(editTask)
+        wait(editor)
+        editor.typeText(" y\n")
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 20))
+        wait(app.switches["oats y"])
+        try await waitForServer("oats y")
+    }
+
     private func assertReminderReplacesTaskActions(_ app: XCUIApplication) throws {
         let addReminder = app.buttons[try text("reminders.add")]
-        tap(app.buttons[try text("pages.tasklist.setDate")].firstMatch)
+        tap(try button(app, action: "pages.tasklist.setDate", item: "eggs"))
         tap(addReminder)
         let input = app.textFields[try text("reminders.textPlaceholder")]
         wait(input)
-        XCTAssertTrue(["milk", "eggs"].contains(input.value as? String ?? ""))
+        XCTAssertEqual(input.value as? String, "eggs")
         XCTAssertFalse(addReminder.exists, "元のシートが残っている")
         tap(app.buttons[try text("common.close")])
         XCTAssertTrue(input.waitForNonExistence(timeout: 20))

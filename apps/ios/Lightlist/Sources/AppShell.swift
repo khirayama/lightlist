@@ -730,17 +730,9 @@ private struct TaskListsView: View {
         .accessibilityAddTraits(isActive ? [.isSelected] : [])
     }
 
-    private func remainingCountLabel(_ count: Int) -> String {
-        let isOne = count == 1 || (count == 0 && ["fr", "pt-BR"].contains(translations.language))
-        let pluralKey = isOne ? "taskList.remainingCount_one" : "taskList.remainingCount_other"
-        let vars = ["count": "\(count)"]
-        let plural = translations.t(pluralKey, vars)
-        return plural != pluralKey ? plural : translations.t("taskList.remainingCount", vars)
-    }
-
     private func taskListRow(_ taskList: TaskListSummary) -> some View {
         let isSelected = selectedTaskListId == taskList.id
-        let countLabel = remainingCountLabel(taskList.remainingTaskCount)
+        let countLabel = remainingCountLabel(taskList.remainingTaskCount, translations: translations)
         return Button {
             openTaskList(taskList.id)
         } label: {
@@ -752,12 +744,9 @@ private struct TaskListsView: View {
                         .font(isSelected ? AppTypography.subheadlineSemibold : AppTypography.subheadlineMedium)
                         .foregroundStyle(.primary)
                         .lineLimit(1)
-                    Text(countLabel)
+                    RemainingCountText(count: taskList.remainingTaskCount)
                         .font(AppTypography.caption)
                         .foregroundStyle(AppPalette.subtleText)
-                        .lineLimit(1)
-                        .contentTransition(reduceMotion ? .identity : .numericText(value: Double(taskList.remainingTaskCount)))
-                        .animation(reduceMotion ? nil : .snappy(duration: 0.32), value: taskList.remainingTaskCount)
                 }
                 Spacer(minLength: 0)
             }
@@ -836,6 +825,7 @@ private struct TaskListsView: View {
         triggerSelectionFeedback()
         pendingTaskListOrder = ordered.map(\.id)
         persistTaskListOrder(ordered.map(\.id))
+        announce(translations.t("a11y.dragEnd", ["item": taskList.name, "position": "\(target + 1)"]))
     }
 
     private func moveTaskLists(from source: IndexSet, to destination: Int) {

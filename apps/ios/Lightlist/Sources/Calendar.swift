@@ -5,7 +5,8 @@ import SwiftUI
 final class CalendarViewModel: OrderedTaskListViewModel<TaskListDetail> {
 
     @Published private(set) var calendarError: String?
-    @Published private var settlingTaskIds: Set<String> = []
+    // 完了した行は、消えるまで元の位置に保つ（リスト ID → タスク ID → 位置）
+    @Published private var settlingTaskIndexes: [String: [String: Int]] = [:]
     private var settleTasks: [String: Task<Void, Never>] = [:]
     private let db = Firestore.firestore()
     private var pendingTaskArrays: [String: [TaskSummary]] = [:]
@@ -24,7 +25,7 @@ final class CalendarViewModel: OrderedTaskListViewModel<TaskListDetail> {
         pendingTaskArrayRevisions = [:]
         pendingHistories = [:]
         pendingHistoryRevisions = [:]
-        settlingTaskIds = []
+        settlingTaskIndexes = [:]
         for task in settleTasks.values {
             task.cancel()
         }
@@ -74,8 +75,9 @@ final class CalendarViewModel: OrderedTaskListViewModel<TaskListDetail> {
         taskLists.enumerated().flatMap { taskListEntry in
             let taskListIndex = taskListEntry.offset
             let taskList = taskListEntry.element
-            return displayedTasks(for: taskList).enumerated().filter {
-                !$0.element.completed || settlingTaskIds.contains("\(taskList.id):\($0.element.id)")
+            let heldIndexes = settlingTaskIndexes[taskList.id] ?? [:]
+            return holdTaskPositions(displayedTasks(for: taskList), heldIndexes: heldIndexes).enumerated().filter {
+                !$0.element.completed || heldIndexes[$0.element.id] != nil
             }
             .map { taskEntry in
                 makeCalendarTask(
@@ -312,7 +314,7 @@ final class CalendarViewModel: OrderedTaskListViewModel<TaskListDetail> {
     func completeTask(_ task: CalendarTask, autoSort: Bool, translations: Translations, animated: Bool) {
         guard !task.completed else { return }
         logAppEvent("task_update", ["fields": "completed"])
-        settlingTaskIds.insert(task.id)
+        settlingTaskIndexes[task.taskListId, default: [:]][task.taskId] = task.taskIndex
         mutateTask(taskListId: task.taskListId, taskId: task.taskId, autoSort: autoSort, translations: translations) { current, _ in
             (current.updating(completed: true), [:])
         }
@@ -321,7 +323,7 @@ final class CalendarViewModel: OrderedTaskListViewModel<TaskListDetail> {
             try? await Task.sleep(nanoseconds: completionSettleNanoseconds)
             guard !Task.isCancelled else { return }
             withAnimation(animated ? .easeOut(duration: 0.12) : .none) {
-                _ = self?.settlingTaskIds.remove(task.id)
+                self?.settlingTaskIndexes[task.taskListId]?[task.taskId] = nil
                 self?.settleTasks.removeValue(forKey: task.id)
             }
         }
@@ -395,24 +397,12 @@ struct CalendarTaskRow: View {
                 triggerLightImpact()
                 onToggleComplete()
             } label: {
-                ZStack {
-                    CompletionRipple(completed: task.completed, reduceMotion: reduceMotion)
-                        .frame(width: TaskListDetailMetrics.completionDotSize, height: TaskListDetailMetrics.completionDotSize)
-                    Circle()
-                        .strokeBorder(AppPalette.subtleIcon, lineWidth: task.completed ? 0 : 1.5)
-                        .background(
-                            Circle()
-                                .fill(task.completed ? AppPalette.subtleIcon : Color.clear)
-                                .scaleEffect(task.completed ? 1.0 : 0.4)
-                        )
-                        .frame(width: TaskListDetailMetrics.completionDotSize, height: TaskListDetailMetrics.completionDotSize)
-                }
-                .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.65), value: task.completed)
-                .frame(
-                    width: CalendarTaskRowMetrics.sideColumnWidth,
-                    height: CalendarTaskRowMetrics.contentMinHeight
-                )
-                .contentShape(Rectangle())
+                CompletionCircle(completed: task.completed, color: AppPalette.subtleIcon)
+                    .frame(
+                        width: CalendarTaskRowMetrics.sideColumnWidth,
+                        height: CalendarTaskRowMetrics.contentMinHeight
+                    )
+                    .contentShape(Rectangle())
             }
             .buttonStyle(CompletionPressStyle())
             .accessibilityRepresentation {

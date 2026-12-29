@@ -87,6 +87,18 @@ private func isPastReminder(date: String, time: String, recurrence: ReminderRecu
     return dateTime <= Date()
 }
 
+// 今日の 09:00 を過ぎていたら次の正時、23 時台は翌日の 09:00 から始める
+func initialReminderDateTime(draftDate: String?, now: Date) -> (date: Date, time: String) {
+    let calendar = currentGregorianCalendar()
+    let date = parseTaskInputDate(draftDate ?? "") ?? now
+    let hour = calendar.component(.hour, from: now)
+    guard calendar.isDate(date, inSameDayAs: now), hour >= 9 else { return (date, "09:00") }
+    guard hour < 23 else {
+        return (calendar.date(byAdding: .day, value: 1, to: now) ?? now, "09:00")
+    }
+    return (date, "\(hour + 1):00")
+}
+
 private func isoWeekday(of date: Date, calendar: Calendar = currentGregorianCalendar()) -> Int {
     (calendar.component(.weekday, from: date) + 5) % 7 + 1
 }
@@ -670,6 +682,7 @@ struct ReminderEditorSheet: View {
     @EnvironmentObject var translations: Translations
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var isTextFocused: Bool
+    @AccessibilityFocusState private var isDateFieldFocused: Bool
     let reminder: ReminderItem?
     let taskLists: [TaskListSummary]
     let isTaskListsReady: Bool
@@ -704,14 +717,17 @@ struct ReminderEditorSheet: View {
         self.onSubmit = onSubmit
         self.onDelete = onDelete
         self.onCancel = onCancel
-        let initialDate = parseTaskInputDate(reminder?.date ?? draft?.date ?? "") ?? Date()
+        let initialDateTime =
+            reminder.map { (date: parseTaskInputDate($0.date) ?? Date(), time: $0.time) }
+            ?? initialReminderDateTime(draftDate: draft?.date, now: Date())
+        let initialDate = initialDateTime.date
         let initialPreset = reminder.map { detectRepeatPreset($0.recurrence, date: initialDate) } ?? .none
         let custom =
             initialPreset == .custom
             ? reminder?.recurrence ?? .none
             : ReminderRecurrence(freq: "weekly", interval: 1, weekdays: [isoWeekday(of: initialDate)], monthlyBy: "day")
         _text = State(initialValue: reminder?.text ?? draft.map { truncateReminderText($0.text) } ?? "")
-        let timeParts = (reminder?.time ?? "09:00").split(separator: ":").compactMap { Int($0) }
+        let timeParts = initialDateTime.time.split(separator: ":").compactMap { Int($0) }
         _time = State(
             initialValue: currentGregorianCalendar().date(
                 bySettingHour: timeParts.first ?? 9, minute: timeParts.last ?? 0, second: 0, of: Date()) ?? Date()
@@ -805,6 +821,10 @@ struct ReminderEditorSheet: View {
                     }
                 }
                 .focused($isTextFocused)
+                .submitLabel(.done)
+                .onSubmit {
+                    if canSubmit { onSubmit(values) }
+                }
                 .appField()
                 .onAppear {
                     if reminder == nil && text.isEmpty {
@@ -847,6 +867,7 @@ struct ReminderEditorSheet: View {
                     .buttonStyle(.plain)
                     .id(Self.dateFieldId)
                     .accessibilityLabel("\(dateLabel), \(calendarTaskDateLabel(date, language: translations.language))")
+                    .accessibilityFocused($isDateFieldFocused)
                     if showsCalendar {
                         MonthCalendarView(
                             displayedMonth: $displayedMonth,
@@ -857,6 +878,7 @@ struct ReminderEditorSheet: View {
                                 guard let next else { return }
                                 date = next
                                 showsCalendar = false
+                                isDateFieldFocused = true
                             }
                         )
                         .padding(.horizontal, 8)
@@ -948,6 +970,7 @@ struct ReminderEditorSheet: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .appField()
         .accessibilityLabel(label)
+        .accessibilityValue(title(selection.wrappedValue))
     }
 
     private var weekdayButtons: some View {
@@ -971,5 +994,7 @@ struct ReminderEditorSheet: View {
                 .accessibilityAddTraits(isSelected ? [.isSelected] : [])
             }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(translations.t("reminders.repeat.title"))
     }
 }

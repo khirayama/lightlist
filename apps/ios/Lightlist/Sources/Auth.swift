@@ -145,11 +145,10 @@ struct AuthTextField: View {
             .disabled(disabled)
             .appField()
             .accessibilityLabel(label)
+            .accessibilityHint(error ?? "")
         }
     }
 }
-
-private let authButtonCornerRadius: CGFloat = 8
 
 struct AuthView: View {
     let language: String
@@ -158,51 +157,46 @@ struct AuthView: View {
     @State private var selectedLanguage = "ja"
     @State private var email = ""
 
+    private var languageMenu: some View {
+        Menu {
+            Picker(
+                translations.t("settings.language.title"),
+                selection: Binding(
+                    get: { selectedLanguage },
+                    set: { code in
+                        let normalized = normalizeLanguageCode(code)
+                        selectedLanguage = normalized
+                        logAppEvent("settings_language_change", ["language": normalized])
+                        translations.load(language: normalized)
+                    }
+                )
+            ) {
+                ForEach(supportedLanguages.indices, id: \.self) { index in
+                    Text(supportedLanguages[index].name).tag(supportedLanguages[index].code)
+                }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Text(supportedLanguages.first(where: { $0.code == selectedLanguage })?.name ?? selectedLanguage)
+                Image(systemName: "chevron.down")
+                    .accessibilityHidden(true)
+                    .appIconFont(size: 12, weight: .semibold)
+                    .foregroundStyle(AppPalette.subtleIcon)
+            }
+            .font(AppTypography.subheadlineMedium)
+            .foregroundStyle(AppPalette.mutedText)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel(translations.t("settings.language.title"))
+        .accessibilityValue(supportedLanguages.first(where: { $0.code == selectedLanguage })?.name ?? selectedLanguage)
+    }
+
     var body: some View {
         ScreenScaffold(title: translations.t("title")) {
+            languageMenu
+        } content: {
             VStack(spacing: 24) {
-                HStack {
-                    Spacer()
-                    Menu {
-                        Picker(
-                            translations.t("settings.language.title"),
-                            selection: Binding(
-                                get: { selectedLanguage },
-                                set: { code in
-                                    let normalized = normalizeLanguageCode(code)
-                                    selectedLanguage = normalized
-                                    logAppEvent("settings_language_change", ["language": normalized])
-                                    translations.load(language: normalized)
-                                }
-                            )
-                        ) {
-                            ForEach(supportedLanguages.indices, id: \.self) { index in
-                                Text(supportedLanguages[index].name).tag(supportedLanguages[index].code)
-                            }
-                        }
-                    } label: {
-                        HStack(spacing: 8) {
-                            Text(supportedLanguages.first(where: { $0.code == selectedLanguage })?.name ?? selectedLanguage)
-                            Image(systemName: "chevron.down")
-                                .accessibilityHidden(true)
-                                .appIconFont(size: 12, weight: .semibold)
-                                .foregroundStyle(AppPalette.subtleIcon)
-                        }
-                        .font(AppTypography.subheadline)
-                        .foregroundStyle(Color.primary)
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 36)
-                        .background(AppPalette.cardSurface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .strokeBorder(AppPalette.inputBorder, lineWidth: 1)
-                        )
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                    }
-                    .accessibilityLabel(translations.t("settings.language.title"))
-                }
-
                 if selectedScreen != .reset {
                     Picker(translations.t("title"), selection: $selectedScreen) {
                         Text(translations.t("auth.tabs.signin")).tag(AuthScreen.signIn)
@@ -288,7 +282,7 @@ struct SignInView: View {
             Button(isLoading ? translations.t("auth.button.signingIn") : translations.t("auth.button.signin")) {
                 signIn()
             }
-            .buttonStyle(AppButtonStyle(variant: .primary, fullWidth: true, cornerRadius: authButtonCornerRadius))
+            .buttonStyle(AppButtonStyle(variant: .primary, fullWidth: true))
             .disabled(isLoading || !networkStatus.isOnline)
             .onDisappear {
                 signInTimeoutTask?.cancel()
@@ -300,7 +294,7 @@ struct SignInView: View {
                 signInTimeoutTask = nil
                 onShowReset()
             }
-            .buttonStyle(AppButtonStyle(variant: .secondary, fullWidth: true, cornerRadius: authButtonCornerRadius))
+            .buttonStyle(AppButtonStyle(variant: .ghost, fullWidth: true))
         }
     }
 
@@ -310,9 +304,11 @@ struct SignInView: View {
         emailError = emailValidationError(trimmedEmail, translations: translations)
         passwordError = password.isEmpty ? translations.t("auth.validation.password.required") : nil
         guard emailError == nil, passwordError == nil else {
+            focusedField = emailError != nil ? .email : .password
             return
         }
 
+        let submittedField = focusedField
         isLoading = true
         errorMessage = nil
         var didComplete = false
@@ -323,6 +319,7 @@ struct SignInView: View {
             guard !Task.isCancelled, !didComplete else { return }
             didComplete = true
             isLoading = false
+            focusedField = submittedField
             logException(operation: "auth_sign_in", errorCategory: "timeout")
             errorMessage = translations.t("auth.error.general")
         }
@@ -338,6 +335,7 @@ struct SignInView: View {
                 }
                 isLoading = false
                 if let error {
+                    focusedField = submittedField
                     errorMessage = resolveAuthErrorMessage(translations: translations, error: error)
                 } else if result == nil {
                     errorMessage = translations.t("auth.error.general")
@@ -415,7 +413,7 @@ struct SignUpView: View {
             Button(isLoading ? translations.t("auth.button.signingUp") : translations.t("auth.button.signup")) {
                 signUp()
             }
-            .buttonStyle(AppButtonStyle(variant: .primary, fullWidth: true, cornerRadius: authButtonCornerRadius))
+            .buttonStyle(AppButtonStyle(variant: .primary, fullWidth: true))
             .disabled(isLoading || !networkStatus.isOnline)
         }
     }
@@ -433,9 +431,11 @@ struct SignUpView: View {
             ? translations.t("auth.validation.confirmPassword.required")
             : (password != confirmPassword ? translations.t("auth.validation.confirmPassword.notMatch") : nil)
         guard emailError == nil, passwordError == nil, confirmPasswordError == nil else {
+            focusedField = emailError != nil ? .email : (passwordError != nil ? .password : .confirmPassword)
             return
         }
 
+        let submittedField = focusedField
         isLoading = true
         errorMessage = nil
         let normalizedLanguage = normalizeLanguageCode(language)
@@ -444,6 +444,7 @@ struct SignUpView: View {
             Task { @MainActor in
                 if let error {
                     isLoading = false
+                    focusedField = submittedField
                     errorMessage = resolveAuthErrorMessage(translations: translations, error: error)
                     return
                 }
@@ -509,14 +510,14 @@ struct PasswordResetRequestView: View {
                 Button(isLoading ? translations.t("auth.button.sending") : translations.t("auth.button.sendResetEmail")) {
                     sendResetEmail()
                 }
-                .buttonStyle(AppButtonStyle(variant: .primary, fullWidth: true, cornerRadius: authButtonCornerRadius))
+                .buttonStyle(AppButtonStyle(variant: .primary, fullWidth: true))
                 .disabled(isLoading || !networkStatus.isOnline)
             }
 
             Button(translations.t("auth.button.backToSignIn")) {
                 onBackToSignIn()
             }
-            .buttonStyle(AppButtonStyle(variant: .secondary, fullWidth: true, cornerRadius: authButtonCornerRadius))
+            .buttonStyle(AppButtonStyle(variant: .ghost, fullWidth: true))
         }
     }
 
@@ -525,9 +526,11 @@ struct PasswordResetRequestView: View {
         let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
         emailError = emailValidationError(trimmedEmail, translations: translations)
         guard emailError == nil else {
+            focusedField = .email
             return
         }
 
+        let submittedField = focusedField
         isLoading = true
         errorMessage = nil
         successMessage = nil
@@ -539,6 +542,7 @@ struct PasswordResetRequestView: View {
                 auth.languageCode = previousLanguageCode
                 isLoading = false
                 if let error, !isMissingAccountAuthError(error) {
+                    focusedField = submittedField
                     errorMessage = resolveAuthErrorMessage(translations: translations, error: error)
                 } else {
                     logAppEvent("password_reset_email_sent")

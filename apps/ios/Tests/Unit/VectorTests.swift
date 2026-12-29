@@ -106,7 +106,15 @@ final class VectorTests: XCTestCase {
             let to: String
             let days: [String]
         }
+        struct InitialDateTime: Decodable {
+            let name: String
+            let draftDate: String?
+            let now: String
+            let date: String
+            let time: String
+        }
         let occurrences: [Occurrence]
+        let initialDateTimes: [InitialDateTime]
     }
 
     private struct OrderVector: Decodable {
@@ -259,6 +267,19 @@ final class VectorTests: XCTestCase {
                 day = try XCTUnwrap(calendar.date(byAdding: .day, value: 1, to: day))
             }
             XCTAssertEqual(days, vector.days, vector.name)
+        }
+    }
+
+    func testInitialReminderDateTimes() throws {
+        for vector in try read("reminders", as: ReminderVectors.self).initialDateTimes {
+            let parts = vector.now.split(separator: "T")
+            let time = parts[1].split(separator: ":").compactMap { Int($0) }
+            let day = try XCTUnwrap(parseTaskInputDate(String(parts[0])))
+            let now = try XCTUnwrap(
+                currentGregorianCalendar().date(bySettingHour: time[0], minute: time[1], second: 0, of: day))
+            let actual = initialReminderDateTime(draftDate: vector.draftDate, now: now)
+            XCTAssertEqual(formatTaskInputDate(actual.date), vector.date, vector.name)
+            XCTAssertEqual(actual.time, vector.time, vector.name)
         }
     }
 

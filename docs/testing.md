@@ -11,8 +11,8 @@
 | `just web unit` | 入力解析・並び順・保存差分・繰り返し規則・Worker・全言語の文言 |
 | `just web e2e [名前]` | production build を実際の Worker と `_headers`（CSP）で配信し、Chrome で操作する。引数でテスト名を絞る |
 | `just firebase test` | Firestore Rules の許可 / 拒否、Functions の trigger・通知・リマインダー配信・MCP |
-| `just ios test [機種]` | 共通ベクタと、simulator でのログイン → 追加 → 完了 → 再起動、リマインダーの日付選択で月カレンダーが見切れないこと、タスクの操作 sheet を閉じてからリマインダーの sheet が開くこと、アプリ内での新規登録と退会 |
-| `just android test` | 共通ベクタと、同じ画面操作（操作 sheet からのリマインダーを除く）。R8 を通した release build の起動 |
+| `just ios test [機種]` | 共通ベクタと、simulator でのログイン → 追加 → 完了 → 再起動、リマインダーの日付選択で月カレンダーが見切れないこと、タスクの操作 sheet を閉じてからリマインダーの sheet が開くこと、アプリ内での新規登録と退会、キーボードでの候補の選択と本文の編集 |
+| `just android test` | 共通ベクタと、同じ画面操作（操作 sheet からのリマインダーを除く）、キーボードでの候補・本文の編集・並び替えとフォーカスの復帰、カレンダーで完了した行の位置。R8 を通した release build の起動 |
 
 必要なもの: `firebase` CLI、Java（Firestore emulator）、Google Chrome、Xcode の simulator、Android SDK。Android の端末は Gradle Managed Devices が作り、初回だけ system image を取得する。
 
@@ -21,7 +21,7 @@
 `shared/test-vectors/` は、複数の実装に複製している規則（`AGENTS.md`）の入力と期待値で、Web / iOS / Android / Functions のテストが同じファイルを読む。規則を変えるときは先にベクタを変え、全プラットフォームのテストを通す。
 
 - `model.json`: ID・日付・共有コード・memberKey・全言語の入力解析・`order` の割り当て・入力候補。手で編集する。
-- `reminders.json`: 繰り返しの通知日と、時間帯・夏時間を含む次回時刻。手で編集する。
+- `reminders.json`: 繰り返しの通知日、時間帯・夏時間を含む次回時刻、新規作成の初期日時。手で編集する。
 - `task-orders.json`: 並び替えの組み合わせ。Web の実装（正本）から生成する。並び順の仕様を変えたときだけ `cd apps/web && node tests/unit/order-vectors.ts` で作り直し、差分を確認する。
 
 ## 構成と制約

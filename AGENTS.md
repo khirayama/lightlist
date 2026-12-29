@@ -62,7 +62,7 @@ Web（`apps/web/src/`）をアプリ仕様の正とし、iOS / Android は同じ
 - UI は書き込みのサーバー応答を待たない。SDK へ投入した時点で sheet / dialog を閉じ、応答は taskListId 単位の mutation queue で追跡して、pending の解放と同期失敗の通知（ルートの `OfflineNotice`）にだけ使う。サーバー判定が必要な操作（認証・メールアドレス変更・パスワード変更・退会・共有コードの生成 / 解除 / 解決・共有参加）だけはオンライン必須にして応答を待つ。
 - task 更新は「現在表示中の task 群（pending を含む）→ 正規化済みの next 群 → pending 表示 → queue 経由の差分保存」を操作ごとに 1 回だけ行う。完了・ピンの反転も現在の表示値から計算する。`tasks` map の列挙順は順序に使わず、必ず `order` 順の配列にしてから計算する。
 - 表示の優先順は `dragOrdered* → pending* → listener`。pending は操作世代を持ち、最新世代の queue がドレインしたときだけ解放する（listener の内容一致で早期解放しない）。drag overlay はキャンセルだけでなく正常終了でも必ず解放する。
-- autoSort の完了直後の位置保持（`holdTaskPositions`）は描画用の配列だけに適用し、pending・保存差分・並び替え可否の基準配列に混ぜない（混ぜると保持中の順序が `order` として保存される）。
+- autoSort の完了直後の位置保持（`holdTaskPositions`。タスクリスト詳細とカレンダーで使う）は描画用の配列だけに適用し、pending・保存差分・並び替え可否の基準配列に混ぜない（混ぜると保持中の順序が `order` として保存される）。
 - 書き込み前の読み取りは cache 優先（Web `getDocFromCache` → `getDoc`、iOS / Android `cacheFirstDocument`）。server read はサーバー判定が必要な操作だけに使う。
 - taskLists の snapshot は `docChanges()` / `documentChanges`（metadata の変化を含めない）に載った doc だけを再デコードし、それ以外は前回の結果を再利用する。metadata だけの snapshot では UI へ流さない。cache は listener を張るたびに作り直す（差分は同じ listener の前回 snapshot が基準で、再試行で張り直すと全件が added になる）。
 - taskLists は `memberKeys` の `array-contains` 単一クエリで購読し、taskListOrder の変化で張り直さない。listener の再試行は共通部品（Web `listenWithRetry` / iOS `ListenerRetryScheduler` / Android `SyncListenerRetryController`）を使い、同じ参照を同じ画面ツリーで二重に購読しない。

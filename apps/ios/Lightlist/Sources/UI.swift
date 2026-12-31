@@ -1112,13 +1112,13 @@ extension View {
         modifier(TaskListColorSchemeModifier(background: background))
     }
 
-    func taskListNavigationBar(_ background: String?, plainVisibility: Visibility) -> some View {
+    func taskListNavigationBar(_ background: String?) -> some View {
         let isColored = hasTaskListBackgroundColor(background)
         return toolbarBackground(
             isColored ? AnyShapeStyle(resolveTaskListBackgroundColor(background)) : AnyShapeStyle(.bar),
             for: .navigationBar
         )
-        .toolbarBackground(isColored ? .visible : plainVisibility, for: .navigationBar)
+        .toolbarBackground(isColored ? .visible : .automatic, for: .navigationBar)
         .toolbarColorScheme(isColored ? .light : nil, for: .navigationBar)
     }
 }

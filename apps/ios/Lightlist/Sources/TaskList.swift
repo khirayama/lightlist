@@ -90,8 +90,8 @@ struct TaskListIndicatorRow: View {
     }
 }
 
-// ページの背景はインジケータ行の下へ届かないため、スワイプ量に合わせて移動元・移動先の 2 色に分けて描く
-struct TaskListTopChromeBackground: View {
+// ページの背景はナビゲーションバー・インジケータ行・下端の safe area へ届かないため、画面全体に敷いてスワイプ量に合わせて移動元・移動先の 2 色に分けて描く
+struct TaskListPagerBackground: View {
     let taskLists: [TaskListDetail]
     let progress: TaskListPagerProgress
 
@@ -143,7 +143,6 @@ struct TaskListTopChrome: View {
         }
         .frame(maxWidth: .infinity)
         .taskListColorScheme(currentBackground)
-        .background(TaskListTopChromeBackground(taskLists: taskLists, progress: progress))
     }
 }
 
@@ -263,13 +262,12 @@ struct DetailPagerContent: View {
                     )
                     .mask {
                         if showsIndicator {
-                            Rectangle().ignoresSafeArea(edges: .bottom)
+                            Rectangle().ignoresSafeArea(edges: [.bottom, .horizontal])
                         } else {
                             Rectangle().ignoresSafeArea()
                         }
                     }
                     .background(PagerBackSwipeEnabler())
-                    .background(resolveTaskListBackgroundColor(taskList.background))
                     .background(
                         GeometryReader { proxy in
                             Color.clear.preference(
@@ -295,6 +293,7 @@ struct DetailPagerContent: View {
                         }
                 }
             )
+            .ignoresSafeArea(.container, edges: ignoresSafeAreaBackground ? .horizontal : [])
             .onPreferenceChange(TaskListPageFrameKey.self) { frames in
                 pagerProgress.pageFrames = frames
                 updatePagerProgress()
@@ -319,7 +318,10 @@ struct DetailPagerContent: View {
                 onSelect: { selectedTaskListId = $0 }
             )
         }
-        .background(backgroundView)
+        .background {
+            TaskListPagerBackground(taskLists: taskLists, progress: pagerProgress)
+                .ignoresSafeArea(edges: ignoresSafeAreaBackground ? .all : .vertical)
+        }
     }
 
     private func updatePagerProgress() {
@@ -328,16 +330,6 @@ struct DetailPagerContent: View {
             selectedId: selectedTaskListId,
             isRightToLeft: layoutDirection == .rightToLeft
         )
-    }
-
-    @ViewBuilder
-    private var backgroundView: some View {
-        let background = resolveTaskListBackgroundColor(currentTaskList?.background)
-        if ignoresSafeAreaBackground {
-            background.ignoresSafeArea()
-        } else {
-            background.ignoresSafeArea(edges: .vertical)
-        }
     }
 
     private var currentTaskList: TaskListDetail? {
@@ -469,10 +461,9 @@ struct TaskListDetailPagerView: View {
         )
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { TodayDateToolbarItem(isOnColoredBackground: hasTaskListBackgroundColor(navigationBarBackground)) }
-        .taskListNavigationBar(
-            navigationBarBackground,
-            plainVisibility: .hidden
-        )
+        .toolbarBackground(Color.clear, for: .navigationBar)
+        .toolbarBackground(hasTaskListBackgroundColor(navigationBarBackground) ? .visible : .hidden, for: .navigationBar)
+        .toolbarColorScheme(hasTaskListBackgroundColor(navigationBarBackground) ? .light : nil, for: .navigationBar)
         .onChange(of: selectedTaskListId, initial: true) { _, taskListId in
             if taskListId != "__initial__" { onSelectedTaskListChange(taskListId) }
         }

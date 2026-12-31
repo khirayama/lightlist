@@ -765,7 +765,7 @@ struct SharedTaskListPreviewView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(resolveTaskListBackgroundColor(viewModel.taskList?.background).ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
-        .taskListNavigationBar(viewModel.isLoading ? nil : viewModel.taskList?.background, plainVisibility: .automatic)
+        .taskListNavigationBar(viewModel.isLoading ? nil : viewModel.taskList?.background)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button(translations.t("common.close"), action: onDismiss)

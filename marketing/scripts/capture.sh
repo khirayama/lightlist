@@ -12,7 +12,7 @@ if [[ ${1:-} != --reuse-build ]]; then
   ln -sfn "$root/shared" "$scratch/shared"
   cp -R ../apps/ios/{Lightlist,project.yml,license_plist.yml,Justfile} "$ios/"
   cp -R ../apps/ios/Tests/Unit "$ios/Tests/"
-  sed '/        let list = app.buttons/,$d' ../apps/ios/Tests/UI/AppFlowTests.swift > "$ios/Tests/UI/AppFlowTests.swift"
+  sed '/^        try signIn(app, email: email)$/q' ../apps/ios/Tests/UI/AppFlowTests.swift > "$ios/Tests/UI/AppFlowTests.swift"
   sed -i '' 's/locales\["ja"\]/locales[ProcessInfo.processInfo.environment["DEMO_LANG"] ?? "ja"]/;s/        app.launchArguments = /        let english = ProcessInfo.processInfo.environment["DEMO_LANG"] == "en"\
         app.launchArguments = english ? ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"] : /' "$ios/Tests/UI/AppFlowTests.swift"
   cat scripts/flow.swift >> "$ios/Tests/UI/AppFlowTests.swift"

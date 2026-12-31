@@ -18,6 +18,8 @@
             let to = app.coordinate(withNormalizedOffset: CGVector(dx: pad ? 0.38 : 0.08, dy: 0.72))
             from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0)
         }
+        wait(app.textFields[try text("pages.tasklist.addTaskPlaceholder")].firstMatch)
+        if !pad { tap(app.navigationBars.buttons.firstMatch) }
         wait(matching(try text("app.initialTaskListName")))
         try await cue("seed")
         let personal = app.buttons[en ? "Personal, 5 remaining" : "自分のこと, 未完了 5件"]

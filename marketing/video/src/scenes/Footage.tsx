@@ -16,10 +16,10 @@ export type FilmProps = {
   music: string;
 };
 export const timing = {
-  "iphone-ja": [1.09, 1, 1.28, 8.29],
-  "iphone-en": [1.15, 1, 1.33, 7.66],
-  "ipad-ja": [1.47, 1.05, 2.1, 6.36],
-  "ipad-en": [1.57, 1.05, 1.65, 6.8],
+  "iphone-ja": [1.09, 1, 1.28, 7.2],
+  "iphone-en": [1.09, 1, 1.28, 7.2],
+  "ipad-ja": [1.3, 1.05, 1.55, 5.95],
+  "ipad-en": [1.4, 1.05, 1.55, 5.9],
 };
 type Beat =
   | "intro"

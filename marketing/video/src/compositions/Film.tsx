@@ -31,8 +31,8 @@ export const Film = ({ language, kind, music }: FilmProps) => {
         <Sequence name="Calendar & reminders" from={522} durationInFrames={116}>
           <Scene
             source={path + "calendar.mov"}
-            rate={kind === "ipad" ? 0.92 : 0.77}
-            start={kind === "ipad" ? 55 : 59}
+            rate={kind === "ipad" ? 0.92 : 0.62}
+            start={kind === "ipad" ? 61 : 60}
           />
         </Sequence>
         <Sequence name="Reminder list" from={638} durationInFrames={82}>
